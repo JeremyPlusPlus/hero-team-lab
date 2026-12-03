@@ -41,8 +41,16 @@ attacker profiles to load all nine measured skills. The preset enables
 Grand Master and switches off the synergy event and Snow Fort. To compare
 on Snow, enable Apply Snow Fort map bonuses after loading the preset.
 Its +33% mastery perk then applies to the off-map attacker masteries.
-Set Warden's distance to the boss, Gladiator kills during Killjoy (starts
-at 20) and Assassin executions during Execute (starts at 0) for your fight.
+Set Warden's distance to the boss for your fight. In the Damage focus,
+use Enemy kill stacks under Set your progression to compare 0 to 100
+stacks. It starts at 1 for Gladiator's Killjoy, Assassin's successful
+executions, and the kill-based masteries of Battlemage and Spelldancer.
+Use Stat roll % beside it for Necromancer's buffs and Dicemaster's ordinary
+rolls. Choose 0% for the minimum, 50% for the midpoint, or 100% for the
+maximum. Dicemaster's mastery can still give a maximum roll at any setting.
+Use Seconds of accumulated mastery for Apprentice, Druid, Witch and
+Templar. New setups start at 20 seconds. Drag from 0 to 60 seconds in
+tenths, or type a longer time. Both Damage teams use the selected time.
 Open Focus explanations > Attacker skills > Attackers compared with Deadeye.
 Each attacker takes the same slot and level with the same supports.
 The ratios show the single-target Damage index relative to Deadeye.

@@ -425,7 +425,7 @@
   function makeScorer(settings={},config={}) {
     // A fresh single Immortal provides no prior kills or executions.
     // Those counters belong to the attacker and reset when its skill expires.
-    const s=E.settingsFor({...settings,experienceLeveler:null,damageSupportMode:'all',damageAttackerKills:0,damageAssassinExecutions:0}),c=normalize(config);
+    const s=E.settingsFor({...settings,experienceLeveler:null,damageSupportMode:'all',damageKillStacks:null,damageRollPercent:null,damageAttackerKills:0,damageAssassinExecutions:0}),c=normalize(config);
     const map=E.mapFor(s),swap=swappedBuffs(s,c);
     const records=new Map(heroes.map(hero=>{
       const prepare=effects=>effects.map(effect=>({...effect,stat:indexByStat.get(E.canonicalType(effect.type,s))}))

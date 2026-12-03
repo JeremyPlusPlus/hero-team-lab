@@ -85,6 +85,7 @@
   const comparisonAttackerIds = damageDefinitions.map(def => def.id);
   const nineGmProfiles = Object.fromEntries(damageDefinitions.flatMap(def => def.fields.map(field => [field.key, field.nineGmValue])));
   const attackerKillInputs = [['damage-attacker-kills','damageAttackerKills'], ['damage-assassin-executions','damageAssassinExecutions']];
+  const damageScenarioInputs = [['damage-kill-stacks','damageKillStacks'], ['damage-roll-percent','damageRollPercent'], ['damage-mastery-seconds','damageSupportSeconds']];
   const damageProfileFields = damageDefinitions.flatMap(def => def.fields);
   const damageSupportDefinitions = ENGINE.damageSupportDefinitions || [];
   const damageSupportFields = damageSupportDefinitions.flatMap(def => def.fields);
@@ -119,9 +120,11 @@
     const skillSlot = tag && base.find(slot => slot.tile === 'skill');
     if (skillSlot) [base[0].tile, skillSlot.tile] = [skillSlot.tile, base[0].tile];
     const teams = { a: base.map(slot => ({ ...slot })), b: base.map(slot => ({ ...slot })) };
-    const attackers = tag ? {a: 0, b: 0} : { a: bestAttacker(teams.a, defaults, focus), b: bestAttacker(teams.b, defaults, focus) };
+    const damageScenario = focus === 'damage' ? Object.fromEntries(damageScenarioInputs.map(([, key]) => [key, ENGINE.defaults[key]])) : {};
+    const settings = {...defaults, ...damageScenario};
+    const attackers = tag ? {a: 0, b: 0} : { a: bestAttacker(teams.a, settings, focus), b: bestAttacker(teams.b, settings, focus) };
     const names = {a: defaultTeamName(focus, 'a'), b: defaultTeamName(focus, 'b')};
-    const panel = { teams, names, attackers, teamAReady: false, showTeamB: false, chooseAttacker: false, levelingTargets: focus === 'experience' ? { ...attackers } : { a: null, b: null } };
+    const panel = { teams, names, attackers, ...damageScenario, teamAReady: false, showTeamB: false, chooseAttacker: false, levelingTargets: focus === 'experience' ? { ...attackers } : { a: null, b: null } };
     if (focus === 'experience') {
       panel.experienceOptions = {a: xpOptions(), b: xpOptions()};
       for (const key of ['a', 'b']) teams[key][attackers[key]].level = 1;
@@ -228,6 +231,7 @@
   const isDamageFocus = () => objectiveFor(state.focus) === 'damage';
   const hasAttacker = () => isDamageFocus() || state.focus === 'gold';
   function settingsForLineup(settings, panel, key) {
+    if (panel.damageKillStacks !== undefined) settings = {...settings, damageKillStacks:panel.damageKillStacks, damageRollPercent:panel.damageRollPercent, damageSupportSeconds:panel.damageSupportSeconds};
     const overrides = panel.ascensionOverrides?.[key];
     if (!overrides) return settings;
     const heroAscensions = {...settings.heroAscensions};
@@ -357,6 +361,14 @@
       const source = boss ? candidate.immortal?.teams?.[focus] : previousVersion && !tagFor(focus) ? candidate : candidate.focusTeams?.[sourceFocus];
       if (!source?.teams) throw new Error(`The setup is missing its ${focusNames[focus] || immortalModes[focus] + ' Immortal'} teams.`);
       const panel = { teams: {}, names: {}, attackers: {}, chooseAttacker: source.chooseAttacker === true, levelingTargets: {} };
+      if (focus === 'damage') {
+        const damageScenario = ENGINE.settingsFor({
+          damageKillStacks: source.damageKillStacks ?? ENGINE.defaults.damageKillStacks,
+          damageRollPercent: source.damageRollPercent ?? (clean.settings.damageNecromancerRoll === 'maximum' ? 100 : ENGINE.defaults.damageRollPercent),
+          damageSupportSeconds: source.damageSupportSeconds ?? clean.settings.damageSupportSeconds
+        });
+        for (const [, key] of damageScenarioInputs) panel[key] = damageScenario[key];
+      }
       if (focus === 'gold') for (const [, field] of rateFields) {
         if (source[field]) panel[field] = {a: measuredRate(source[field].a), b: measuredRate(source[field].b)};
       }
@@ -462,7 +474,7 @@
       const legacyPair = candidate.version === undefined || candidate.version < 3;
       const upgradedEnergy = legacyPair && (candidate.settings?.baseEnergy == null || Number(candidate.settings.baseEnergy) === 1);
       $('migration-title').textContent = 'Experience leveling plans are ready';
-      $('migration-description').textContent = `Your saved leveling targets and levels were kept. Experience now compares direct kills with Veteran’s Exp Share and checks the target’s style and synergy unlocks.${candidate.version < 11 ? ' Damage · Buff swap starts with its own copy of your Damage teams.' : ''}${candidate.version === undefined || candidate.version < 10 ? ' Damage kill stacks are now 0 for pushing high levels. Battlemage and Spelldancer keep their active buffs; time-based mastery is independent of kills.' : ''} Timed mastery uses ${number(state.settings.damageSupportSeconds)} seconds and standard Damage uses ${number(state.settings.damageSupportTeleports)} Skymage teleports.${legacyPair ? ' Your existing A/B teams were copied into each focus.' : ''}${candidate.version === undefined || candidate.version < 6 ? ' Energy + Power Mages starts with independent copies of your Energy A/B teams.' : ''}${candidate.version === undefined || candidate.version < 5 ? ' Damage, Gold and XP use one attacker per team. Gold includes Boss Gold and suggestions require Hunter, Rogue and Sovereign.' : ''}${upgradedEnergy ? ' Base energy income is now 10,000.' : ''}${candidate.version === undefined || candidate.version === 1 ? ' Grand Master milestones now use the screenshot-supported compounded stacking (1.1ⁿ).' : ''}`;
+      $('migration-description').textContent = `Your saved leveling targets and levels were kept. Experience now compares direct kills with Veteran’s Exp Share and checks the target’s style and synergy unlocks.${candidate.version < 11 ? ' Damage · Buff swap starts with its own copy of your Damage teams.' : ''}${candidate.version === undefined || candidate.version < 10 ? ' The Enemy kill stacks slider in Damage starts at 1. Battlemage and Spelldancer use it for kill-based mastery.' : ''} Standard Damage uses ${number(state.focusTeams.damage.damageSupportSeconds)} seconds of accumulated mastery and ${number(state.settings.damageSupportTeleports)} Skymage teleports.${legacyPair ? ' Your existing A/B teams were copied into each focus.' : ''}${candidate.version === undefined || candidate.version < 6 ? ' Energy + Power Mages starts with independent copies of your Energy A/B teams.' : ''}${candidate.version === undefined || candidate.version < 5 ? ' Damage, Gold and XP use one attacker per team. Gold includes Boss Gold and suggestions require Hunter, Rogue and Sovereign.' : ''}${upgradedEnergy ? ' Base energy income is now 10,000.' : ''}${candidate.version === undefined || candidate.version === 1 ? ' Grand Master milestones now use the screenshot-supported compounded stacking (1.1ⁿ).' : ''}`;
     }
   }
   function alert(message) { $('alert').textContent = message; $('alert').hidden = !message; }
@@ -1594,6 +1606,11 @@
       ? `${reference.label || 'Chance reference'} · ${reference.mode === 'preTeam' ? 'Pre-team totals' : 'Recorded team totals'} · Additional spillover ${number(reference.extraOverflow ?? 0)}%. ${gold && state.settings.goldMimicFarming ? 'Mimic payouts use separate Super and Ultra overflow factors. Additional pooled spillover applies only to the legacy Gold index.' : 'The shared extra-overflow setting is replaced by this reference’s additional spillover.'}`
       : 'No account chance totals are recorded for this focus. The existing calculation assumes every tier is already at 100%; all modeled added chance points count as excess. The shared extra-overflow setting still applies.';
     if (gold && state.settings.goldMimicFarming && !reference) context = 'The already-capped assumption starts both Gold tiers at 100%. Additional tier-specific chance increases the corresponding tier payout.';
+    if (focus === 'damage' && reference?.mode === 'recorded' && reference.captureSettings?.damageKillStacks != null && reference.captureSettings.damageRollPercent != null) {
+      const {damageKillStacks, damageRollPercent, damageSupportSeconds} = reference.captureSettings;
+      const timing = damageSupportSeconds == null ? '' : ` after ${number(damageSupportSeconds)} seconds of mastery`;
+      context += ` Captured with ${number(damageKillStacks)} enemy kill ${damageKillStacks === 1 ? 'stack' : 'stacks'} and a ${number(damageRollPercent)}% stat roll${timing}.`;
+    }
     if (draft.mode !== 'legacy' && !reference) context += ' Reference pending: enter totals and apply them or capture the team to replace that assumption.';
     if (reference && draft.mode !== reference.mode) context += ` Current ${reference.mode === 'preTeam' ? 'pre-team' : 'recorded team'} reference remains active until you apply or capture the new reference.`;
     if (reference && (draft.values.some((value, i) => value.trim() === '' || Number(value) !== reference.totals[i]) || Number(draft.extraOverflow) !== (reference.extraOverflow ?? 0))) context += ' Input changes are not applied yet.';
@@ -1621,7 +1638,10 @@
     renderDamageSupportControls();
     $('damage-settings').hidden = !isDamageFocus() && !isImmortal();
     $('damage-skills').checked = state.settings.damageSkills;
-    $('attacker-kill-settings').hidden = !isDamageFocus();
+    $('damage-kill-stack-settings').hidden = $('damage-roll-settings').hidden = $('damage-mastery-time-settings').hidden = state.focus !== 'damage';
+    $('damage-mastery-seconds').max = Math.max(60, state.focusTeams.damage.damageSupportSeconds);
+    for (const [id, key] of damageScenarioInputs) $(id).value = $(id + '-value').value = state.focusTeams.damage[key];
+    $('attacker-kill-settings').hidden = state.focus !== 'damageBuffSwap';
     $('damage-nine-gm-profiles').hidden = $('damage-nine-gm-help').hidden = !isDamageFocus();
     for (const [id,key] of attackerKillInputs) {
       $(id).max = Math.max(200,state.settings[key]);
@@ -1653,6 +1673,9 @@
     $('damage-support-toggle-label').textContent = buffSwap ? 'Include Witch and Apprentice debuffs' : 'Include global support skills and mastery';
     $('damage-support-mode-help').textContent = buffSwap ? 'Only deployed Witch and Apprentice debuffs count, using each hero’s first copy and its tile. Both use elapsed time independently of kills. Captured profiles and this toggle are shared with standard Damage.' : 'Each hero contributes once, using its first deployed copy and that copy’s tile. All buffs are assumed active and in range of the attacker.';
     $('damage-full-support-scenario').hidden = buffSwap;
+    $('damage-support-stack-settings').hidden = state.focus === 'damage';
+    $('damage-necromancer-roll-setting').hidden = state.focus === 'damage';
+    $('damage-support-seconds-setting').hidden = state.focus === 'damage';
     $('damage-support-skills').checked = state.settings.damageSupportSkills;
     for (const [id, key] of [['damage-support-seconds', 'damageSupportSeconds'], ['damage-support-stacks', 'damageSupportStacks'], ['damage-support-teleports', 'damageSupportTeleports'], ['damage-necromancer-roll', 'damageNecromancerRoll']]) {
       $(id).value = state.settings[key];
@@ -1674,8 +1697,10 @@
       return skills.length ? skills.map(skill => `<tr data-damage-support="${key}:${skill.id}"><th scope="row">Team ${key.toUpperCase()} · ${esc(skill.name)}<span class="subline">${esc(skill.skillName)} · Slot ${skill.ownerIndex + 1} · first copy</span></th><td>${effects(skill.activeEffects)}</td><td>${effects(skill.masteryEffects)}</td><td>×${number(skill.tileBoost)} active / ×${number(skill.masteryTileBoost)} mastery<span class="subline">${(skill.notes || []).map(esc).join(' ')}</span></td></tr>`).join('') : `<tr><th>Team ${key.toUpperCase()}</th><td colspan="3">${state.settings.damageSupportSkills ? 'No captured support skills in this lineup.' : 'Support skills off.'}</td></tr>`;
     }).join('');
     const buffSwap = state.focus === 'damageBuffSwap';
-    const scenario = buffSwap ? `Only Witch and Apprentice are counted while deployed and in range, with ${number(state.settings.damageSupportSeconds)} seconds of accumulated mastery. Other support skills come from your separate buff team and are omitted from this index.` : `All buffs are assumed active and in range: ${number(state.settings.damageSupportSeconds)} seconds, ${number(state.settings.damageSupportStacks)} kill stacks, and ${number(state.settings.damageSupportTeleports)} Skymage teleports.`;
-    const details = buffSwap ? 'Each debuff applies once to the attacker. Witch’s active curse and accumulated mastery multiply separately. Apprentice’s mastery builds with elapsed time.' : `Each buff applies once to the attacker. Chance bonuses feed damage spillover. Wizard caps at ×3 attacks. Necromancer uses ${state.settings.damageNecromancerRoll === 'maximum' ? 'maximum rolls' : 'the midpoint of each range'}. Templar’s active and timed mastery add to the attacker’s own splash. An ordinary single-target volley uses the greater of its normal damage and the combined splash damage.`;
+    const stacks = comparison().damageKillStacks;
+    const seconds = comparison().damageSupportSeconds ?? state.settings.damageSupportSeconds;
+    const scenario = buffSwap ? `Only Witch and Apprentice are counted while deployed and in range, with ${number(seconds)} seconds of accumulated mastery. Other support skills come from your separate buff team and are omitted from this index.` : `All buffs are assumed active and in range with ${number(seconds)} seconds of accumulated mastery, ${number(stacks)} enemy kill ${stacks === 1 ? 'stack' : 'stacks'}, and ${number(state.settings.damageSupportTeleports)} Skymage teleports.`;
+    const details = buffSwap ? 'Each debuff applies once to the attacker. Witch’s active curse and accumulated mastery multiply separately. Apprentice’s mastery builds with elapsed time.' : `Each buff applies once to the attacker. Chance bonuses feed damage spillover. Wizard caps at ×3 attacks. Necromancer’s buffs use a ${number(comparison().damageRollPercent)}% stat roll within each range. Templar’s active and timed mastery add to the attacker’s own splash. An ordinary single-target volley uses the greater of its normal damage and the combined splash damage.`;
     section.innerHTML = `<h3>${buffSwap ? 'Damage from Witch & Apprentice debuffs' : 'Damage from support skills'}</h3><p>${scenario} Only the first copy of each hero supplies its buff; later copies cannot add or replace it.</p><div class="table-scroll"><table><thead><tr><th>Buff owner</th><th>Active bonuses used</th><th>Mastery bonuses used</th><th>Tile / assumptions</th></tr></thead><tbody>${rows}</tbody></table></div><p class="gold-formula-note">${details} Skill tiles boost both active and mastery bonuses by 20%; captured values do not receive account or raw Skill Power boosts again.</p>`;
   }
   function renderExperiencePlacements() {
@@ -1737,8 +1762,11 @@
     const profileNote = matched ? 'Using the nine measured attacker profiles.'
       : 'Using your saved skill values. For the nine-GM comparison, select “Use nine-GM attacker profiles” under Damage skills &amp; attacker tile.';
     const snow = state.settings.snowFort ? `on (+${number(state.settings.mapMastery)}% map mastery)` : 'off';
-    const conditions = `Synergy event ${state.settings.synergyEvent ? 'on' : 'off'} · Snow Fort ${snow} · Warden at ${number(state.settings.damageWardenDistance)} m.`;
-    return `<h3>Attackers compared with Deadeye</h3><p>${profileNote} ${conditions} Each hero takes the selected attacker’s slot, level and tile, and team synergies recalculate. Gladiator has ${number(state.settings.damageAttackerKills)} kills and Assassin has ${number(state.settings.damageAssassinExecutions)} executions.</p><div class="table-scroll"><table><thead><tr><th>Attacker</th>${keys.map(key => `<th class="numeric">Team ${key.toUpperCase()} damage index</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
+    const roll = panel.damageRollPercent == null ? '' : ` · Dicemaster ordinary roll ${number(panel.damageRollPercent)}%`;
+    const conditions = `Synergy event ${state.settings.synergyEvent ? 'on' : 'off'} · Snow Fort ${snow} · Warden at ${number(state.settings.damageWardenDistance)} m${roll}.`;
+    const kills = panel.damageKillStacks ?? state.settings.damageAttackerKills;
+    const executions = panel.damageKillStacks ?? state.settings.damageAssassinExecutions;
+    return `<h3>Attackers compared with Deadeye</h3><p>${profileNote} ${conditions} Each hero takes the selected attacker’s slot, level and tile, and team synergies recalculate. Gladiator has ${number(kills)} ${kills === 1 ? 'kill' : 'kills'} and Assassin has ${number(executions)} ${executions === 1 ? 'execution' : 'executions'}.</p><div class="table-scroll"><table><thead><tr><th>Attacker</th>${keys.map(key => `<th class="numeric">Team ${key.toUpperCase()} damage index</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
   }
   function renderDamageSkills() {
     const section = $('damage-skill-breakdown');
@@ -2483,6 +2511,14 @@
     if (option) { comparison().teams[key] = option.team; edited(); }
   });
   $('damage-skills').addEventListener('change', event => { state.settings.damageSkills = event.target.checked; edited(); });
+  for (const [id, key] of damageScenarioInputs) {
+    $(id).addEventListener('input', event => { $(id + '-value').value = event.target.value; });
+    for (const control of [$(id), $(id + '-value')]) control.addEventListener('change', event => {
+      if (state.focus !== 'damage') return;
+      comparison()[key] = ENGINE.settingsFor({[key]:event.target.value})[key];
+      edited();
+    });
+  }
   for (const [id,key] of attackerKillInputs) {
     $(id).addEventListener('input', event => { $(id + '-value').value = event.target.value; });
     for (const control of [$(id), $(id + '-value')]) control.addEventListener('change', event => {

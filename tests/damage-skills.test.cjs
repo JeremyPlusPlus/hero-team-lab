@@ -292,6 +292,27 @@ test('Killjoy uses personal kills and Execute uses independent successful execut
   near(none.heroes[1].metrics.damage,1);
 });
 
+test('Damage focus applies each earned kill stack to both attackers and both support masteries', () => {
+  const R = load(['gladiator', 'assassin', 'battlemage', 'spelldancer'].map(id => ({id})));
+  const members = ['gladiator', 'assassin', 'battlemage', 'spelldancer'].map(id => slot(id));
+  for (const [input, stacks] of [[-1, 0], [0, 0], [1, 1], [7.9, 7], [100, 100], [125, 100]]) {
+    const config = {...plain, damageSupportSkills: true, damageKillStacks: input};
+    const result = R.evaluate(members, config);
+    const support = factor(8070) * factor(123.6 * stacks) * (1 + (1619 + 8.2 * stacks) * .05);
+    const expected = [
+      support * factor(1864 * stacks) * factor(1084 * stacks),
+      support * factor(1549 * stacks) * factor(50 * stacks)
+    ];
+    for (const [index, score] of expected.entries()) {
+      assert.equal(result.heroes[index].damageSkill.attackerKills, stacks);
+      near(result.heroes[index].metrics.damage, score);
+      near(R.makeScorer({...config, damageHero: index}, 'damage', members)(members), score);
+    }
+    near(result.heroes[2].metrics.damage, support, 'personal kill effects stay with the attacker');
+    assert.equal(result.damageSupportSkills.stacks, stacks);
+  }
+});
+
 test('Champion and Militia replace normal volleys at their cast cadence and count only their own same-target packets',()=>{
   const ids=['champion','militia','wizard','warlock','templar'];
   const R=load(ids.map(id=>({id,observedBaseStats:{attackSpeed:4,damage:10}})));

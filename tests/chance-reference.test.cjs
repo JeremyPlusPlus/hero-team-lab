@@ -144,6 +144,26 @@ test('Dicemaster averages excess after each roll crosses the cap, including the 
   near(optimized.score,brutePlacements(E,team,settings,'damage'),'Dice exact tile search');
 });
 
+test('the Damage roll slider sets all three ordinary Dice rolls and applies each cap before averaging mastery', () => {
+  const E = load([{id:'dicemaster'}]);
+  const ranges = [[0, 200], [20, 40], [10, 90]];
+  const background = [25, 70, 15];
+  const settings = {...plain, snowFort:true, damageSkills:true, damageDicemasterMaxRollChance:25,
+    damageDicemasterCritMin:0, damageDicemasterCritMax:200, damageDicemasterSuperCritMin:40, damageDicemasterSuperCritMax:20,
+    damageDicemasterUltraCritMin:10, damageDicemasterUltraCritMax:90, chanceReferences:{damage:reference(background)}};
+  for (const tile of ['normal', 'skill']) for (const percent of [0, 25, 50, 75, 100]) {
+    const scale = tile === 'skill' ? 1.2 : 1, mastery = .25 * scale;
+    const normal = ranges.map(([low, high]) => scale * (low + (high - low) * percent / 100));
+    const maximum = ranges.map(([, high]) => high * scale);
+    const excess = normal.reduce((sum, value, index) => sum
+      + (1 - mastery) * Math.max(0, background[index] + value - 100)
+      + mastery * Math.max(0, background[index] + maximum[index] - 100), 0);
+    const result = check(E, [slot('dicemaster', tile)], {...settings, damageRollPercent:percent}, 'damage', 1 + .05 * excess);
+    const types = ['Crit Chance', 'Super Crit Chance', 'Ultra Crit Chance'];
+    types.forEach((type, i) => near(result.heroes[0].damageSkill.chanceByType[type], (1 - mastery) * normal[i] + mastery * maximum[i], type));
+  }
+});
+
 test('Sovereign skill chance is capped separately and never enters Crusader generated gold',()=>{
   const E=load([{id:'crusader'},{id:'sovereign'}]),team=[slot('crusader'),slot('sovereign')];
   const settings={...plain,snowFort:true,goldSkills:true,goldSovereignChance:20,goldSovereignAmount:25,

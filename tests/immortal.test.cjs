@@ -81,7 +81,7 @@ test('off-type heroes buff the attacking class; attack frequency multiplies afte
 test('fresh Immortals provide no Killjoy or Execute stacks from the ordinary farming profile',()=>{
   const I=load([{id:'gladiator'},{id:'assassin'}]),team=[slot('gladiator'),slot('assassin')];
   const s={...neutral,damageSkills:true};
-  const farming={...s,damageAttackerKills:20,damageAssassinExecutions:20,damageSupportStacks:50};
+  const farming={...s,damageKillStacks:100,damageAttackerKills:20,damageAssassinExecutions:20,damageSupportStacks:50};
   for(const mode of ['melee','skill']) {
     const c={...noCrit,mode,buffTeam:'warlock'};
     const base=I.evaluate(team,{...s,damageAttackerKills:0,damageAssassinExecutions:0},c);
@@ -194,6 +194,11 @@ test('Dicemaster’s varying rolls can leave its effective Ultra below 100% even
   assert.ok(result.lowestUltraProbability>0 && result.lowestUltraProbability<1);
   assert.equal(result.guaranteedUltraHeroes,0);
   near(result.ultraHitsPerSecond,result.totalHitRate*result.lowestUltraProbability,'expected hits');
+  for (const damageRollPercent of [0, 100]) {
+    const isolated = {...s, damageRollPercent};
+    near(I.evaluate(team, isolated, c).score, result.score, 'Immortal keeps its own Dice distribution');
+    near(I.makeScorer(isolated, c).details(team).ultraHitsPerSecond, result.ultraHitsPerSecond);
+  }
   const forced=I.evaluate(team,{...s,damageDicemasterMaxRollChance:100},c);
   assert.equal(forced.guaranteedUltraHeroes,1);
   assert.equal(forced.guaranteedPassiveUltraHeroes,0);

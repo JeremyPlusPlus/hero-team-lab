@@ -117,7 +117,7 @@
     goldSkills:true, goldKillGoldTile:2475, goldRogueBonus:8070, goldHunterBonus:28720,
     goldSovereignChance:325.8, goldSovereignAmount:1629, goldCrusaderBonus:6420, goldCrusaderMastery:20.6, goldCrusaderAttacks:1,
     goldMimicFarming:false, goldMimicGoldBonus:340, goldWaveBossGoldBonus:0,
-    damageSkills:true, damageTile:2475, damageSkillTileBoost:20, damageMasteryTileBoost:20, damageWardenDistance:10.7,damageAttackerKills:20,damageAssassinExecutions:0,
+    damageSkills:true, damageTile:2475, damageSkillTileBoost:20, damageMasteryTileBoost:20, damageWardenDistance:10.7,damageKillStacks:1,damageRollPercent:50,damageAttackerKills:20,damageAssassinExecutions:0,
     damageSupportSkills:true, damageSupportMode:'all', damageSupportSeconds:20, damageSupportStacks:0, damageSupportTeleports:3, damageNecromancerRoll:'midpoint'};
   for(const def of [...damageSkillDefinitions,...damageSupportDefinitions]) for(const field of def.fields) defaults[field.key]=field.value;
   const tileTypes = ['normal','milestone','synergy','skill','killGold','damage','experience'];
@@ -291,7 +291,7 @@
       ['synergyGlobalBonus1',0,10000], ['synergyGlobalBonus2',0,10000], ['synergyGlobalBonus3',0,10000],
       ['baseOverflow',0,1e9], ['baseEnergy',0,1e9], ['mapT56',0,10000], ['mapT7',0,10000], ['mapMastery',0,10000], ['mapAttackSpeed',-99,10000],
       ['archerTagBasePower',0,1e9], ['hunterTagBasePower',0,1e9],
-      ['damageTile',0,1e9],['damageSkillTileBoost',0,10000],['damageMasteryTileBoost',0,10000],['damageWardenDistance',0,1e6],['damageAttackerKills',0,1e6],['damageAssassinExecutions',0,1e6],
+      ['damageTile',0,1e9],['damageSkillTileBoost',0,10000],['damageMasteryTileBoost',0,10000],['damageWardenDistance',0,1e6],['damageKillStacks',0,100],['damageRollPercent',0,100],['damageAttackerKills',0,1e6],['damageAssassinExecutions',0,1e6],
       ['damageSupportSeconds',0,1e6],['damageSupportStacks',0,200],['damageSupportTeleports',0,1e6],['experienceVeteranStacks',0,100],['experienceBaseRankXp',1,1e100],['experienceSupportLevel',0,1e6],
       ...['experienceArcherBonus','experienceArcherMasteryPerWave','experienceWave','experienceBallistaBonus','experienceBallistaMasteryPerStack',
         'experienceVeteranSuperChance','experienceVeteranShareChance','experienceVeteranSuperAmountPerStack'].map(key=>[key,0,1e9]),
@@ -319,6 +319,12 @@
     s.damageSupportSkills = s.damageSupportSkills !== false;
     s.damageSupportMode = s.damageSupportMode === 'debuffs' ? 'debuffs' : 'all';
     s.damageSupportStacks = Math.floor(s.damageSupportStacks);
+    // Only standard Damage supplies the shared skill assumptions. Other
+    // focuses and older recorded profiles keep their original skill settings.
+    for (const key of ['damageKillStacks','damageRollPercent']) {
+      if (input[key] != null && s.damageSupportMode === 'all') s[key] = Math.floor(s[key]);
+      else delete s[key];
+    }
     s.damageSupportTeleports = Math.floor(s.damageSupportTeleports);
     s.experienceVeteranStacks = Math.floor(s.experienceVeteranStacks);
     s.experienceSkills = s.experienceSkills !== false;
@@ -440,15 +446,18 @@
     if (!reference) throw new Error('Enter a finite displayed chance for every tier.');
     return reference;
   }
-  function expectedChanceExcess(background,roll) {
-    const cut = 100-background, {min,max,maxRollProbability:p} = roll;
-    const uniform = cut<=min ? (min+max)/2-cut : cut>=max ? 0 : (max-cut)**2/(2*(max-min));
-    return p*Math.max(0,max-cut)+(1-p)*uniform;
+  function meanChanceRoll({min,max,ordinary,maxRollProbability:p}) {
+    return p*max+(1-p)*(ordinary ?? (min+max)/2);
   }
   function excessForChance(total,roll) {
     if (!roll) return Math.max(0,total-100);
-    const mean = roll.maxRollProbability*roll.max+(1-roll.maxRollProbability)*(roll.min+roll.max)/2;
-    return expectedChanceExcess(total-mean,roll);
+    const {min,max,ordinary,maxRollProbability:p} = roll;
+    const cut = 100-(total-meanChanceRoll(roll));
+    // Cap each outcome before averaging the mastery and ordinary branches.
+    // Historical captures use a uniform distribution for the ordinary roll.
+    const ordinaryExcess = ordinary !== undefined ? Math.max(0,ordinary-cut)
+      : cut<=min ? (min+max)/2-cut : cut>=max ? 0 : (max-cut)**2/(2*(max-min));
+    return p*Math.max(0,max-cut)+(1-p)*ordinaryExcess;
   }
   // Search scores need only the factor. Avoid building explanatory arrays for
   // every attacker in hundreds of thousands of candidate placements.
@@ -634,17 +643,17 @@
       result.woundFactor=value('WoundDamage')*masteryTileBoost/100;
       result.notes.push('Spin deals '+result.spinDamage+'% damage. Each of up to three one-second wound ticks deals '+Number((result.woundFactor*100).toFixed(2))+'% of the spin.');
     } else if(slot.id==='gladiator') {
-      result.attackerKills=s.damageAttackerKills;
+      result.attackerKills=s.damageKillStacks ?? s.damageAttackerKills;
       add('Damage',skillPowerTileBonus(value('DamagePerKill'),40,4,tileBoost)*result.attackerKills);
       add('Super Crit Damage',value('SuperCritDamagePerKill')*masteryTileBoost*result.attackerKills,'mastery');
-      result.notes.push(result.attackerKills+' personal kills during Killjoy. Stacks add within each stat.');
+      result.notes.push(result.attackerKills+' personal '+(result.attackerKills===1?'kill':'kills')+' during Killjoy. Stacks add within each stat.');
     } else if(slot.id==='assassin') {
-      result.attackerKills=s.damageAssassinExecutions;
+      result.attackerKills=s.damageKillStacks ?? s.damageAssassinExecutions;
       result.executeThreshold=Math.min(100,Math.min(60,skillPowerTileBonus(value('Threshold'),10,1,tileBoost))+value('ExtraThreshold'));
       result.bossExecuteThreshold=result.executeThreshold/2;
       add('Damage',value('DamagePerExecution')*masteryTileBoost*result.attackerKills,'mastery');
       add('Attack Speed',value('AttackSpeedPerExecution')*result.attackerKills,'mastery');
-      result.notes.push(result.attackerKills+' successful executions in the active window. Execute triggers below '+result.executeThreshold+'% HP ('+result.bossExecuteThreshold+'% on bosses). The damage index counts the buffs earned from executions.');
+      result.notes.push(result.attackerKills+' successful '+(result.attackerKills===1?'execution':'executions')+' in the active window. Execute triggers below '+result.executeThreshold+'% HP ('+result.bossExecuteThreshold+'% on bosses). The damage index counts the buffs earned from executions.');
     } else if(slot.id==='warlord') {
       add('Damage',skillPowerTileBonus(value('Damage'),100,10,tileBoost));
       add('Attack Speed',skillPowerTileBonus(value('AttackSpeed'),50,5,tileBoost));
@@ -663,10 +672,13 @@
       for(const [suffix,type] of [['Crit','Crit Chance'],['SuperCrit','Super Crit Chance'],['UltraCrit','Ultra Crit Chance']]) {
         const min=Math.min(value(suffix+'Min'),value(suffix+'Max'))*tileBoost;
         const max=Math.max(value(suffix+'Min'),value(suffix+'Max'))*tileBoost;
-        result.chanceRolls[type]={min,max,maxRollProbability:p};
-        add(type,p*max+(1-p)*(min+max)/2);
+        const roll={min,max,maxRollProbability:p};
+        if(s.damageRollPercent!=null) roll.ordinary=min+(max-min)*s.damageRollPercent/100;
+        result.chanceRolls[type]=roll;
+        add(type,meanChanceRoll(roll));
       }
-      result.notes.push('Expected roll: maximum-roll mastery chance, otherwise a uniform roll between the captured limits.');
+      result.notes.push(s.damageRollPercent==null?'Maximum-roll mastery applies to a uniform roll between the captured limits.'
+        :'Ordinary rolls use '+s.damageRollPercent+'% of each range from minimum to maximum. Mastery grants the maximum on '+Number(result.maxRollChance.toFixed(2))+'% of rolls.');
     } else if(slot.id==='warden') {
       add('Attack Speed',value('AttackSpeed')*tileBoost);
       add('Damage',value('Damage')*tileBoost);
@@ -720,6 +732,9 @@
     return s.damageSupportSkills && damageSupportDefinitionMap.has(id)
       && (s.damageSupportMode !== 'debuffs' || id === 'witch' || id === 'apprentice');
   }
+  function necromancerRollLabel(s) {
+    return s.damageRollPercent==null?s.damageNecromancerRoll:s.damageRollPercent+'%';
+  }
   function damageSupportFor(slot,s) {
     const definition=damageSupportDefinitionMap.get(slot.id);
     if(!damageSupportEnabled(slot.id,s)) return null;
@@ -728,6 +743,7 @@
     const result={id:slot.id,name:definition.name,skillName:definition.skillName,tileBoost,masteryTileBoost,
       activeEffects:[],masteryEffects:[],notes:[],factor:1,nonSplashFactor:1,speedFactor:1,volleyFactor:1,splashPercent:0,chance:0,chanceByType:{}};
     const prefix='damageSupport'+slot.id[0].toUpperCase()+slot.id.slice(1),value=suffix=>s[prefix+suffix];
+    const killStacks=s.damageKillStacks ?? s.damageSupportStacks;
     function add(type,amount,stage='active') {
       if(!amount) return;
       result[stage==='mastery'?'masteryEffects':'activeEffects'].push({type,value:amount,global:true,stage,unit:'percent'});
@@ -741,18 +757,19 @@
       }
     }
     if(slot.id==='necromancer') {
+      const rollPercent=s.damageRollPercent ?? (s.damageNecromancerRoll==='maximum'?100:50);
       for(const [suffix,type,stage] of [['Damage','Damage','active'],['AttackSpeed','Attack Speed','active'],
         ['CritDamage','Crit Damage','mastery'],['SuperCritDamage','Super Crit Damage','mastery'],['UltraCritDamage','Ultra Crit Damage','mastery']]) {
         const lo=Math.min(value(suffix+'Min'),value(suffix+'Max')),hi=Math.max(value(suffix+'Min'),value(suffix+'Max'));
-        add(type,(s.damageNecromancerRoll==='maximum'?hi:(lo+hi)/2)*(stage==='mastery'?masteryTileBoost:tileBoost),stage);
+        add(type,(lo+(hi-lo)*rollPercent/100)*(stage==='mastery'?masteryTileBoost:tileBoost),stage);
       }
-      result.roll=s.damageNecromancerRoll;
-      result.notes.push(s.damageNecromancerRoll==='maximum'?'Maximum roll in every captured range.':'Midpoint scenario for each captured range; not an exact expected damage calculation.');
+      result.roll=necromancerRollLabel(s);
+      result.notes.push('Each bonus uses '+rollPercent+'% of its range from minimum to maximum.');
     } else for(const field of definition.fields) {
       const stage=field.stage,boost=stage==='mastery'?masteryTileBoost:tileBoost;
       let amount=s[field.key]*boost,type=field.label;
       if(field.key.endsWith('PerSecond')) {amount*=s.damageSupportSeconds;type=type.replace(' per second','');}
-      if(field.key.endsWith('PerStack')) {amount*=s.damageSupportStacks;type=type.replace(' per stack','');}
+      if(field.key.endsWith('PerStack')) {amount*=killStacks;type=type.replace(' per stack','');}
       if(field.key.endsWith('PerTeleport')) {amount*=s.damageSupportTeleports;type=type.replace(' per teleport','');}
       if(field.key.endsWith('TripleShotChance')) {
         result.tripleShotChance=Math.min(100,amount);
@@ -761,7 +778,7 @@
       } else add(type,amount,stage);
     }
     if(['apprentice','druid','witch'].includes(slot.id)) result.notes.push('Mastery uses '+s.damageSupportSeconds+' seconds; accumulated stacks form one additional multiplier.');
-    if(['battlemage','spelldancer'].includes(slot.id)) result.notes.push(s.damageSupportStacks===0?'No kill-based mastery bonus at 0 kills; the active buff still applies.':'Mastery uses '+s.damageSupportStacks+' additive kill stacks, capped at 200.');
+    if(['battlemage','spelldancer'].includes(slot.id)) result.notes.push(killStacks===0?'The active buff applies at zero kill stacks.':'Mastery uses '+killStacks+' additive kill '+(killStacks===1?'stack.':'stacks.'));
     if(slot.id==='skymage') result.notes.push('Mastery uses '+s.damageSupportTeleports+' teleports.');
     result.factor=result.nonSplashFactor*singleTargetSplash(result.splashPercent);
     if(slot.id==='templar') result.notes.push('Active and mastery splash add to '+Number(result.splashPercent.toFixed(2))+'% after '+s.damageSupportSeconds+' seconds. Ordinary attacks use the full splash pool when it exceeds 100%.');
@@ -777,8 +794,8 @@
     chances.damage.forEach((type,k)=>{globals[damageChanceStart+k]+=support.chanceByType[type]||0;});
   }
   function damageSupportsFor(team,s) {
-    const result={enabled:s.damageSupportSkills,mode:s.damageSupportMode,seconds:s.damageSupportSeconds,stacks:s.damageSupportStacks,
-      teleports:s.damageSupportTeleports,necromancerRoll:s.damageNecromancerRoll,skills:[],factor:1,chance:0};
+    const result={enabled:s.damageSupportSkills,mode:s.damageSupportMode,seconds:s.damageSupportSeconds,stacks:s.damageKillStacks ?? s.damageSupportStacks,
+      teleports:s.damageSupportTeleports,necromancerRoll:necromancerRollLabel(s),skills:[],factor:1,chance:0};
     if(!s.damageSupportSkills) return result;
     const seen=new Set();
     team.forEach((slot,ownerIndex)=>{
@@ -846,7 +863,7 @@
     baseline.experience = xpReference.spilloverFactor;
     const supportSettings = {...s,snowFort:true};
     const damageSupportContext = {enabled:s.damageSupportSkills,mode:s.damageSupportMode,seconds:s.damageSupportSeconds,
-      stacks:s.damageSupportStacks,teleports:s.damageSupportTeleports,necromancerRoll:s.damageNecromancerRoll,
+      stacks:s.damageKillStacks ?? s.damageSupportStacks,teleports:s.damageSupportTeleports,necromancerRoll:necromancerRollLabel(s),
       tileBoost:tile==='skill'?1+s.damageSkillTileBoost/100:1,
       masteryTileBoost:tile==='skill'?1+s.damageMasteryTileBoost/100:1};
     for (const focus of focuses) if (baseline[focus] === 0) warnings.push(

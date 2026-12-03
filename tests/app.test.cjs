@@ -194,6 +194,9 @@ function fixture() {
   };
   saved.focusTeams.gold.enemiesPerHour = {a:null,b:null};
   saved.focusTeams.gold.mimicKillsPerHour = {a:null,b:null};
+  saved.focusTeams.damage.damageKillStacks = 1;
+  saved.focusTeams.damage.damageRollPercent = 50;
+  saved.focusTeams.damage.damageSupportSeconds = 20;
   for (const panel of [...Object.values(saved.focusTeams), ...Object.values(saved.immortal.teams)]) {
     panel.teamAReady = true;
     panel.showTeamB = true;
@@ -207,7 +210,12 @@ function legacySettingsAfterMigration(settings) {
 
 function migratedFocusTeams(candidate) {
   const teams = clone(candidate.focusTeams);
-  if (candidate.version < 11) teams.damageBuffSwap = clone(teams.damage);
+  if (candidate.version < 11) {
+    teams.damageBuffSwap = clone(teams.damage);
+    delete teams.damageBuffSwap.damageKillStacks;
+    delete teams.damageBuffSwap.damageRollPercent;
+    delete teams.damageBuffSwap.damageSupportSeconds;
+  }
   return teams;
 }
 
@@ -1997,6 +2005,7 @@ test('recorded chance captures freeze contributions and persist separately for G
   const app = load(initial), captures = {};
   for (const [focus,totals] of [['gold',[600,700]],['damage',[140,160,190]],['damageBuffSwap',[240,260,290]]]) {
     await app.focus(focus);
+    if (focus === 'damage') await app.change('damage-roll-percent', null, 70);
     await app.change('chance-reference-mode', null, 'recorded');
     const ids = focus === 'gold' ? ['super','ultra'] : ['crit','super','ultra'];
     for (let i=0;i<ids.length;i++) await app.change('chance-reference-' + ids[i], null, totals[i]);
@@ -2006,6 +2015,7 @@ test('recorded chance captures freeze contributions and persist separately for G
     assert.deepEqual(captures[focus].totals, totals);
     assert.deepEqual(captures[focus].team, app.state().focusTeams[focus].teams.b);
     assert.equal(captures[focus].attackerIndex, app.state().focusTeams[focus].attackers.b);
+    assert.equal(captures[focus].captureSettings.damageRollPercent, focus === 'damage' ? 70 : undefined);
     if (focus !== 'gold') assert.equal(captures[focus].captureSettings.damageSupportMode, focus === 'damage' ? 'all' : 'debuffs');
     await app.change('teams', {level:'b:0'}, 1234);
     assert.deepEqual(app.state().settings.chanceReferences[focus], captures[focus]);
@@ -2104,18 +2114,22 @@ test('only the original default XP capture upgrades to the confirmed Archer 5000
   assert.deepEqual(load(initial).state().settings.experienceReference, initial.settings.experienceReference);
 });
 
-test('Damage chance report averages Dicemaster excess after each roll crosses the cap', () => {
+test('Damage chance report applies the cap separately to the selected Dice roll and mastery maximum', async () => {
   const initial = fixture(); initial.focus = 'damage';
   Object.assign(initial.settings,{damageSkills:true,damageSupportSkills:false,damageDicemasterCritMin:0,damageDicemasterCritMax:200,
-    damageDicemasterSuperCritMin:0,damageDicemasterSuperCritMax:0,damageDicemasterUltraCritMin:0,damageDicemasterUltraCritMax:0,damageDicemasterMaxRollChance:0});
+    damageDicemasterSuperCritMin:0,damageDicemasterSuperCritMax:0,damageDicemasterUltraCritMin:0,damageDicemasterUltraCritMax:0,damageDicemasterMaxRollChance:25});
   initial.settings.chanceReferences.damage = {mode:'preTeam',totals:[0,0,0],contributions:[0,0,0],extraOverflow:0,label:'Zero baseline'};
   initial.focusTeams.damage.teams = {a:[slot('dicemaster',0)],b:[slot('dicemaster',0)]};
   initial.focusTeams.damage.attackers = {a:0,b:0};
-  const app = load(initial), hero = app.evaluationCalls.at(-1).result.heroes[0];
-  assert.equal(hero.overflow.damage, 2.25);
-  assert.match(app.elements.get('chance-reference-report').innerHTML, /data-chance-factor="b" title="2.25"/);
-  assert.match(app.elements.get('chance-reference-report').innerHTML, /data-chance-excess="b" title="25"/);
-  assert.match(app.elements.get('chance-reference-warning').textContent, /averaged after applying the caps to each roll/);
+  const app = load(initial);
+  const report = app.elements.get('chance-reference-report');
+  assert.equal(app.evaluationCalls.at(-1).result.heroes[0].overflow.damage, 2.25);
+  assert.match(report.innerHTML, /data-chance-factor="b" title="2.25"/);
+  assert.match(report.innerHTML, /data-chance-excess="b" title="25"/);
+  await app.change('damage-roll-percent', null, 75);
+  assert.equal(app.evaluationCalls.at(-1).result.heroes[0].overflow.damage, 4.125);
+  assert.match(report.innerHTML, /data-chance-factor="b" title="4.125"/);
+  assert.match(report.innerHTML, /data-chance-excess="b" title="62.5"/);
 });
 
 test('a fixed Veteran attacker and fixed leveler permit a suggestion with no optional supports', async () => {
@@ -2801,6 +2815,7 @@ function assertSupportRankingValues(app) {
   const damage = ['damage','damageBuffSwap'].includes(state.focus);
   const metric = damage ? 'damageWithSupport' : state.focus;
   const report = app.engine.rankMilestoneSupport({...state.settings, heroAscensions,
+    ...(state.focus === 'damage' ? {damageKillStacks:panel.damageKillStacks, damageRollPercent:panel.damageRollPercent, damageSupportSeconds:panel.damageSupportSeconds} : {}),
     damageSupportMode: state.focus === 'damageBuffSwap' ? 'debuffs' : 'all'}, state.supportRanking);
   const rows = supportRankingRows(app);
   assert.ok(rows.length > 0);
@@ -2944,7 +2959,7 @@ test('the two Damage focuses honor their support skill rules and reflect profile
   await app.change('damage-support-profile-hero', null, 'druid');
   await app.change('damage-support-profile-fields', {damageSupportField: 'damageSupportDruidDamage'}, 9000);
   await app.change('damage-support-profile-fields', {damageSupportField: 'damageSupportDruidDamagePerSecond'}, 100);
-  await app.change('damage-support-seconds', null, 7.5);
+  await app.change('damage-mastery-seconds', null, 7.5);
   assertSupportRankingValues(app);
   const edited = druid();
   assert.ok(Math.abs(edited / swapped - 91 * 8.5) < 0.01);
@@ -2964,7 +2979,7 @@ test('the two Damage focuses honor their support skill rules and reflect profile
     assert.equal(restored.elements.get('support-tile').value, 'skill');
     assert.deepEqual(supportRankingRows(restored), supportRankingRows(app));
   }
-  assert.deepEqual(app.state().focusTeams, teams);
+  assert.deepEqual(app.state().focusTeams, {...teams, damage:{...teams.damage, damageSupportSeconds:7.5}});
 });
 
 test('the Damage reference recalculates the selected damage ranking independently of team and XP inputs', async () => {
@@ -3430,8 +3445,8 @@ test('nine-GM comparison uses the same slot, preserves the lineup, and feeds the
   assert.equal(app.optimizationCalls.at(-1).settings.synergyEvent, false);
 });
 
-test('personal kill sliders update Damage and Buff swap independently of support stacks and survive export', async () => {
-  const app = load(damageFixture('gladiator')), panel = app.elements.get('damage-skill-breakdown');
+test('Buff swap keeps independent personal kill sliders and preserves them on export', async () => {
+  const app = load(buffSwapFixture([], 'gladiator')), panel = app.elements.get('damage-skill-breakdown');
   assert.match(panel.innerHTML, /Gladiator has 20 kills and Assassin has 0 executions/);
   const atTwenty = app.evaluationCalls.at(-2).result.metrics.damage;
   await app.change('damage-attacker-kills', null, 0);
@@ -3440,7 +3455,6 @@ test('personal kill sliders update Damage and Buff swap independently of support
   assert.equal(Number(app.elements.get('damage-assassin-executions').value), 250);
   assert.ok(Number(app.elements.get('damage-assassin-executions').max) >= 250);
   assert.equal(app.state().settings.damageSupportStacks, 0);
-  await app.focus('damageBuffSwap');
   assert.match(panel.innerHTML, /Gladiator has 0 kills and Assassin has 250 executions/);
   await app.click('optimize'); await app.flush();
   assert.equal(app.optimizationCalls.at(-1).settings.damageAssassinExecutions, 250);
@@ -3657,6 +3671,9 @@ function buffSwapFixture(supports = ['titan', 'witch', 'apprentice'], attacker =
   const initial = damageSupportFixture(supports, attacker);
   initial.focus = 'damageBuffSwap';
   initial.focusTeams.damageBuffSwap = clone(initial.focusTeams.damage);
+  delete initial.focusTeams.damageBuffSwap.damageKillStacks;
+  delete initial.focusTeams.damageBuffSwap.damageRollPercent;
+  delete initial.focusTeams.damageBuffSwap.damageSupportSeconds;
   initial.focusTeams.damageBuffSwap.names = {a: 'Buff swap A', b: 'Buff swap B'};
   return initial;
 }
@@ -3674,7 +3691,7 @@ test('version 10 adds independent buff-swap copies of Damage A/B and preserves e
   assert.equal(migrated.settings.damageSupportStacks, 37);
   assert.deepEqual(migrated.settings, {...legacySettingsAfterMigration(initial.settings), chanceReferences:clone(app.engine.defaultChanceReferences())});
   assert.deepEqual(migrated.focusTeams, migratedFocusTeams(initial));
-  assert.deepEqual(migrated.focusTeams.damageBuffSwap, migrated.focusTeams.damage);
+  assert.deepEqual(migrated.focusTeams.damageBuffSwap.teams, migrated.focusTeams.damage.teams);
   assert.equal(app.elements.get('migration-notice').hidden, false);
   assert.match(app.elements.get('migration-description').textContent, /Buff swap starts with its own copy/);
   const imported = load(); await imported.import(initial);
@@ -3834,27 +3851,18 @@ test('version 8 migration adds Damage support profiles without changing teams or
 
 test('Damage support settings persist across focuses reload export import and both suggestion paths', async () => {
   const app = load(damageSupportFixture()), originalTeams = clone(app.state().focusTeams);
-  await app.change('damage-support-seconds', null, 7.5);
-  await app.change('damage-support-stacks', null, 150);
   await app.change('damage-support-teleports', null, 4);
-  await app.change('damage-necromancer-roll', null, 'maximum');
   await app.check('damage-support-skills', false);
   await app.focus('gold'); await app.focus('damage');
   assert.equal(app.elements.get('damage-support-skills').checked, false);
-  assert.equal(Number(app.elements.get('damage-support-seconds').value), 7.5);
-  assert.equal(Number(app.elements.get('damage-support-stacks').value), 150);
   assert.equal(Number(app.elements.get('damage-support-teleports').value), 4);
-  assert.equal(app.elements.get('damage-necromancer-roll').value, 'maximum');
   assert.deepEqual(app.state().focusTeams, originalTeams);
   await app.click('teams', {suggestTiles: 'a'}); await app.flush();
   await app.click('optimize'); await app.flush();
   for (const call of app.optimizationCalls.slice(-2)) {
     assert.equal(call.focus, 'damage');
     assert.equal(call.settings.damageSupportSkills, false);
-    assert.equal(call.settings.damageSupportSeconds, 7.5);
-    assert.equal(call.settings.damageSupportStacks, 150);
     assert.equal(call.settings.damageSupportTeleports, 4);
-    assert.equal(call.settings.damageNecromancerRoll, 'maximum');
     assert.equal(call.settings.damageWardenDistance, 10.7);
     assert.equal(call.settings.damageWardenReferenceBonus, 180249);
   }
@@ -3882,6 +3890,7 @@ test('pre-10 saves adopt zero kill stacks once while keeping time, teleports, pr
     for (const call of app.evaluationCalls.slice(-2)) assert.equal(call.settings.damageSupportStacks, 0);
     const imported = load(); await imported.import(initial);
     assert.deepEqual(imported.state(), migrated, 'Import uses the same one-time migration as local saves');
+    await app.focus('immortal');
     await app.change('damage-support-stacks', null, 25);
     const exported = await app.export();
     assert.equal(exported.version, 21);
@@ -3894,32 +3903,125 @@ test('pre-10 saves adopt zero kill stacks once while keeping time, teleports, pr
   }
 });
 
-test('zero-kill pushing default reaches comparisons, rankings and both Damage suggestion paths', async () => {
-  const app = load(damageSupportFixture(['battlemage', 'spelldancer', 'druid']));
-  assert.equal(app.state().settings.damageSupportStacks, 0);
-  assert.equal(app.state().settings.damageSupportSeconds, 20);
-  assert.equal(app.state().settings.damageSupportTeleports, 3);
-  assert.equal(Number(app.elements.get('damage-support-stacks').value), 0);
-  for (const call of app.evaluationCalls.slice(-2)) {
-    const skills = call.result.damageSupportSkills.skills;
-    for (const id of ['battlemage', 'spelldancer']) {
-      const skill = skills.find(entry => entry.id === id);
-      assert.equal(skill.masteryEffects.length, 0, `${id} has no kill-earned mastery`);
-      assert.ok(skill.activeEffects.length > 0, `${id} still contributes its active buff`);
+test('Damage mastery time scales all four timed supports in both teams and suggestions', async () => {
+  const rates = {apprentice:41.2, druid:82.4, witch:82.4, templar:41.2};
+  const app = load(damageSupportFixture(Object.keys(rates), 'scout'));
+  const slider = app.elements.get('damage-mastery-seconds');
+  assert.equal(Number(slider.value), 20);
+  assert.equal(Number(slider.max), 60);
+  const scores = [];
+  for (const seconds of [0, 6.1, 60]) {
+    await app.change('damage-mastery-seconds', null, seconds);
+    assert.equal(Number(app.elements.get('damage-mastery-seconds-value').value), seconds);
+    for (const call of app.evaluationCalls.slice(-2)) {
+      const support = call.result.damageSupportSkills;
+      assert.equal(support.seconds, seconds);
+      for (const [id, rate] of Object.entries(rates)) {
+        const skill = support.skills.find(skill => skill.id === id);
+        assert.equal(skill.masteryEffects.length, seconds === 0 ? 0 : 1);
+        if (seconds > 0) assert.equal(skill.masteryEffects[0].value, seconds * rate);
+      }
+      const score = app.engine.makeScorer(call.settings, 'damage', call.team)(call.team);
+      assert.ok(Math.abs(score / call.result.metrics.damage - 1) < 1e-10);
     }
-    assert.ok(Math.abs(skills.find(entry => entry.id === 'druid').factor - 72.8 * 17.48) < 1e-8,
-      'Twenty seconds of Druid buildup does not require kills');
+    scores.push(app.evaluationCalls.at(-1).result.metrics.damage);
+  }
+  assert.ok(scores[0] < scores[1] && scores[1] < scores[2]);
+  await app.click('teams', {suggestTiles:'a'}); await app.flush();
+  await app.click('optimize'); await app.flush();
+  assert.deepEqual(app.optimizationCalls.slice(-2).map(call => call.settings.damageSupportSeconds), [60, 60]);
+});
+
+test('Damage inherits saved mastery time and stores its own exact duration independently of other controls', async () => {
+  const initial = damageSupportFixture(['witch']);
+  delete initial.focusTeams.damage.damageSupportSeconds;
+  initial.settings.damageSupportSeconds = 93.7;
+  initial.focusTeams.damage.damageKillStacks = 12;
+  initial.focusTeams.damage.damageRollPercent = 37;
+  const app = load(initial), slider = app.elements.get('damage-mastery-seconds');
+  assert.equal(Number(slider.value), 93.7);
+  assert.equal(Number(slider.max), 93.7);
+  for (const [input, expected] of [[110.3, 110.3], [1000001, 1000000], [0, 0]]) {
+    await app.change('damage-mastery-seconds-value', null, input);
+    assert.equal(Number(slider.max), Math.max(60, expected));
+    assert.equal(Number(slider.value), expected);
+    assert.equal(app.state().focusTeams.damage.damageSupportSeconds, expected);
+    assert.equal(app.state().settings.damageSupportSeconds, 93.7);
+    assert.equal(app.evaluationCalls.at(-1).result.damageSupportSkills.seconds, expected);
+    assert.equal(Number(app.elements.get('damage-kill-stacks').value), 12);
+    assert.equal(Number(app.elements.get('damage-roll-percent').value), 37);
+  }
+  const exported = await app.export(), imported = load(); await imported.import(exported);
+  for (const restored of [load(exported), imported]) assert.equal(Number(restored.elements.get('damage-mastery-seconds-value').value), 0);
+  await app.focus('damageBuffSwap');
+  assert.equal(app.elements.get('damage-mastery-time-settings').hidden, true);
+  assert.equal(app.evaluationCalls.at(-1).result.damageSupportSkills.seconds, 93.7);
+  await app.change('damage-support-seconds', null, 15);
+  await app.focus('damage');
+  assert.equal(app.evaluationCalls.at(-1).result.damageSupportSkills.seconds, 0);
+  assert.equal(app.state().settings.damageSupportSeconds, 15);
+});
+
+test('Damage kill stacks default to one on older saves and apply to both teams, rankings and suggestions', async () => {
+  const initial = damageSupportFixture(['battlemage', 'spelldancer', 'druid'], 'gladiator');
+  initial.focusTeams.damage.teams.b[0].id = 'assassin';
+  delete initial.focusTeams.damage.damageKillStacks;
+  const app = load(initial);
+  const control = app.elements.get('damage-kill-stacks');
+  assert.equal(Number(control.value), 1);
+  const atOne = app.evaluationCalls.slice(-2).map(call => call.result.metrics);
+  for (const [count, id] of [[0, 'damage-kill-stacks'], [100, 'damage-kill-stacks-value']]) {
+    await app.change(id, null, count);
+    assert.equal(Number(control.value), count);
+    assert.equal(Number(app.elements.get('damage-kill-stacks-value').value), count);
+    for (const [index, call] of app.evaluationCalls.slice(-2).entries()) {
+      assert.equal(call.result.heroes[0].damageSkill.attackerKills, count);
+      assert.equal(call.result.damageSupportSkills.stacks, count);
+      for (const hero of ['battlemage', 'spelldancer']) {
+        const skill = call.result.damageSupportSkills.skills.find(entry => entry.id === hero);
+        assert.equal(skill.masteryEffects.length, count === 0 ? 0 : 1);
+        assert.ok(skill.activeEffects.length > 0);
+      }
+      const druid = call.result.damageSupportSkills.skills.find(skill => skill.id === 'druid');
+      assert.ok(Math.abs(druid.factor - 72.8 * 17.48) < 1e-8);
+      const metrics = call.result.metrics;
+      assert.ok(count === 0 ? metrics.damage < atOne[index].damage : metrics.damage > atOne[index].damage);
+      for (const focus of ['gold', 'experience', 'energy', 'powerMageEnergy']) assert.equal(metrics[focus], atOne[index][focus]);
+    }
   }
   await app.click('support-rankings', {supportHero: 'spelldancer'});
   const report = assertSupportRankingValues(app);
-  assert.equal(report.damageSupportContext.stacks, 0);
+  assert.equal(report.damageSupportContext.stacks, 100);
   assert.equal(report.damageSupportContext.seconds, 20);
   await app.click('teams', {suggestTiles: 'a'}); await app.flush();
   await app.click('optimize'); await app.flush();
   for (const call of app.optimizationCalls.slice(-2)) {
     assert.equal(call.focus, 'damage');
-    assert.equal(call.settings.damageSupportStacks, 0);
+    assert.equal(call.settings.damageKillStacks, 100);
     assert.equal(call.settings.damageSupportSeconds, 20);
+  }
+});
+
+test('the Damage slider preserves zero and 100 across reload, import and focus changes', async () => {
+  const app = load(damageFixture());
+  for (const value of [0, 100]) {
+    await app.change('damage-kill-stacks', null, value);
+    const exported = await app.export();
+    assert.equal(exported.focusTeams.damage.damageKillStacks, value);
+    const imported = load();
+    await imported.import(exported);
+    assert.equal(load(exported).state().focusTeams.damage.damageKillStacks, value);
+    assert.equal(Number(imported.elements.get('damage-kill-stacks').value), value);
+  }
+  for (const focus of [...allFocuses, 'immortal']) {
+    await app.focus(focus);
+    assert.equal(app.elements.get('damage-kill-stack-settings').hidden, focus !== 'damage');
+    assert.equal(app.elements.get('damage-mastery-time-settings').hidden, focus !== 'damage');
+    if (focus !== 'immortal') {
+      const settings = app.evaluationCalls.at(-1).settings;
+      assert.equal(settings.damageKillStacks, focus === 'damage' ? 100 : undefined);
+      assert.equal(settings.damageRollPercent, focus === 'damage' ? 50 : undefined);
+    }
   }
 });
 
@@ -3993,15 +4095,35 @@ test('Damage support profile edits affect the score and survive editor switches 
   }
 });
 
-test('Necromancer defaults to midpoint bonuses and maximum roll is an explicit Damage scenario', async () => {
+test('Damage rolls default to 50%, update the Necromancer scores for both teams, and reach suggestions', async () => {
   const app = load(damageSupportFixture(['necromancer'])), midpoint = app.evaluationCalls.at(-2).result.metrics.damage;
-  assert.equal(app.elements.get('damage-necromancer-roll').value, 'midpoint');
-  await app.change('damage-necromancer-roll', null, 'maximum');
+  assert.equal(Number(app.elements.get('damage-roll-percent').value), 50);
+  await app.change('damage-roll-percent', null, 100);
   const expected = (81.7 * 81.7 * 11.3 * 7.18 * 3.06) / (41.475 * 41.475 * 6.175 * 4.105 * 2.035);
-  assert.ok(Math.abs(app.evaluationCalls.at(-2).result.metrics.damage / midpoint - expected) < 1e-10);
-  assert.equal(app.evaluationCalls.at(-2).result.damageSupportSkills.necromancerRoll, 'maximum');
-  await app.change('damage-necromancer-roll', null, 'midpoint');
-  assert.equal(app.evaluationCalls.at(-2).result.metrics.damage, midpoint);
+  for (const call of app.evaluationCalls.slice(-2)) assert.ok(Math.abs(call.result.metrics.damage / midpoint - expected) < 1e-10);
+  await app.change('damage-roll-percent-value', null, 27);
+  assert.equal(Number(app.elements.get('damage-roll-percent').value), 27);
+  await app.click('support-rankings', {supportHero:'necromancer'});
+  assertSupportRankingValues(app);
+  await app.click('teams', {suggestTiles:'a'}); await app.flush();
+  await app.click('optimize'); await app.flush();
+  assert.deepEqual(app.optimizationCalls.slice(-2).map(call => call.settings.damageRollPercent), [27, 27]);
+});
+
+test('Damage rolls migrate prior Necromancer choices once and preserve an explicit zero on reload and import', async () => {
+  for (const [legacy, percent] of [['midpoint', 50], ['maximum', 100]]) {
+    const initial = damageSupportFixture(['necromancer']);
+    delete initial.focusTeams.damage.damageRollPercent;
+    initial.settings.damageNecromancerRoll = legacy;
+    const app = load(initial);
+    assert.equal(Number(app.elements.get('damage-roll-percent').value), percent);
+    await app.change('damage-roll-percent', null, 0);
+    const exported = await app.export();
+    assert.equal(exported.focusTeams.damage.damageRollPercent, 0);
+    assert.equal(exported.settings.damageNecromancerRoll, legacy);
+    const imported = load(); await imported.import(exported);
+    for (const restored of [load(exported), imported]) assert.equal(Number(restored.elements.get('damage-roll-percent').value), 0);
+  }
 });
 
 test('Wizard triple-shot chance caps at a three-times factor when the support gets a skill tile', async () => {

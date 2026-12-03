@@ -184,6 +184,31 @@ test('Necromancer uses the chosen midpoint or maximum scenario independently for
   parity(E, [slot('other'), slot('necromancer')], {...edited, damageNecromancerRoll: 'maximum'}, 3 * 2);
 });
 
+test('the Damage roll slider interpolates every Necromancer range in comparisons, search, and rankings', () => {
+  const ranges = [
+    ['Damage', 25, 8070], ['Attack Speed', 25, 8070], ['Crit Damage', 5, 1030],
+    ['Super Crit Damage', 3, 618], ['Ultra Crit Damage', 1, 206]
+  ];
+  for (const [input, percent] of [[-5, 0], [0, 0], [35, 35], [50, 50], [100, 100], [125, 100]]) {
+    for (const tile of ['normal', 'skill']) {
+      const config = {...plain, damageRollPercent:input, damageSkillTileBoost:20, damageMasteryTileBoost:10};
+      const team = [slot('other'), slot('necromancer', tile)];
+      const values = ranges.map(([, min, max], index) => {
+        const boost = tile === 'normal' ? 1 : index < 2 ? 1.2 : 1.1;
+        return (min + (max - min) * percent / 100) * boost;
+      });
+      const expected = values.reduce((score, value) => score * f(value), 1);
+      const result = parity(E, team, config, expected, `Necromancer ${percent}% ${tile}`);
+      const skill = result.damageSupportSkills.skills[0];
+      for (const effect of [...skill.activeEffects, ...skill.masteryEffects]) {
+        near(effect.value, values[ranges.findIndex(([type]) => type === effect.type)], effect.type);
+      }
+      const ranking = E.rankMilestoneSupport(config, {tile, grandMasterCount:0});
+      near(ranking.heroes.find(hero => hero.id === 'necromancer').multipliers.damageWithSupport, expected);
+    }
+  }
+});
+
 test('attacker skills remain personal and combine with shared support chance exactly once', () => {
   const members = [slot('praetorian', 'damage'), slot('titan', 'skill'), slot('battlemage'), slot('other')];
   const titan = captured('titan', 1.2, 1.2), battlemage = captured('battlemage');
