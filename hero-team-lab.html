@@ -1020,7 +1020,7 @@
         <p id="damage-mastery-seconds-help" class="hint">Both teams use this time for Apprentice, Druid, Templar, and Witch mastery while their skills are active. Enter a number for longer durations.</p>
       </section>
       <section class="sidebar-section"><label class="check-label setting-check"><input id="synergy-event" type="checkbox" checked aria-describedby="synergy-event-status"> Synergy event · +25% milestones / +10% synergies</label><p id="synergy-event-status" class="hint" role="status"></p></section>
-      <details class="sidebar-section settings-details"><summary>Calculation settings</summary><div class="details-content"><label class="check-label setting-check"><input id="requirement-reduction" type="checkbox"> Inherit −1 partner for 3- and 4-hero synergies</label><label class="check-label setting-check"><input id="grand-master" type="checkbox" checked> Apply Grand Master to eligible heroes</label><label class="field">Grand Master milestone stacking<select id="grand-master-stacking"><option value="multiply">Multiply per hero · 1.1ⁿ</option><option value="add">Add per hero · 1 + 0.1n</option></select></label><label class="field">Grand Master synergy stacking<select id="synergy-grand-master-stacking"><option value="multiply">Multiply per hero · 1.1ⁿ</option><option value="add">Add per hero · 1 + 0.1n</option></select></label><p class="hint setting-help">Both Grand Master bonuses compound by default.</p><label class="field">Permanent milestone multiplier before ascension<input id="milestone-scale" type="number" min="0" max="100" step="0.0001"></label><p class="hint setting-help">The default ×1.875 includes talent ×1.5 and a global bonus of ×1.25. Each owner’s Milestone Bonus multiplies that strength.</p><label class="field">Inherited Milestone Bonus level<input id="default-milestone-level" type="number" min="0" max="5" step="1"></label><label class="field">Other synergy strength multiplier<input id="synergy-scale" type="number" min="0" max="100" step="0.01"></label><label class="field">Spillover bonus per excess point (%)<input id="overflow-rate" type="number" min="0" max="100" step="0.1"></label><label class="field">Shared extra spillover (%)<input id="base-overflow" type="number" min="0" max="1000000" step="1"></label><label class="field">Base energy income<input id="base-energy" type="number" min="0.001" max="1000000" step="0.1"></label><p class="hint setting-help">Defaults to 10,000 before added Energy Income and energy multipliers. Account settings are shared across all focuses.</p><p class="hint">For legacy Gold and Damage, shared extra spillover is used only in the already-capped assumption mode. A legacy Gold or Damage chance reference uses its own Additional spillover value instead, so recorded totals are not counted twice. Other synergy strength defaults to ×1. Enter only additional boosts beyond the event, account bonuses, Grand Master and map settings. No extra calibration multiplier is applied.</p></div></details>
+      <details class="sidebar-section settings-details"><summary>Calculation settings</summary><div class="details-content"><label class="check-label setting-check"><input id="requirement-reduction" type="checkbox"> Inherit −1 partner for 3- and 4-hero synergies</label><label class="check-label setting-check"><input id="grand-master" type="checkbox" checked> Apply Grand Master to eligible heroes</label><label class="field">Grand Master milestone stacking<select id="grand-master-stacking"><option value="multiply">Multiply per hero · 1.1ⁿ</option><option value="add">Add per hero · 1 + 0.1n</option></select></label><label class="field">Grand Master synergy stacking<select id="synergy-grand-master-stacking"><option value="multiply">Multiply per hero · 1.1ⁿ</option><option value="add">Add per hero · 1 + 0.1n</option></select></label><p class="hint setting-help">Both Grand Master bonuses compound by default.</p><label class="field">Permanent milestone multiplier before ascension<input id="milestone-scale" type="number" min="0" max="100" step="0.0001"></label><p class="hint setting-help">The default ×1.875 includes talent ×1.5 and a global bonus of ×1.25. Each owner’s Milestone Bonus multiplies that strength.</p><label class="field">Inherited Milestone Bonus level<input id="default-milestone-level" type="number" min="0" max="5" step="1"></label><label class="field">Other synergy strength multiplier<input id="synergy-scale" type="number" min="0" max="100" step="0.01"></label><label class="field">Spillover bonus per excess point (%)<input id="overflow-rate" type="number" min="0" max="100" step="0.1"></label><label class="field">Shared extra spillover (%)<input id="base-overflow" type="number" min="0" max="1000000" step="1"></label><label class="field">Base energy income<input id="base-energy" type="number" min="0.001" max="1000000" step="0.1"></label><p class="hint setting-help">Defaults to 10,000 before added Energy Income and energy multipliers. Account settings are shared across all focuses.</p><p class="hint">XP applies shared extra spillover once to the expected payout. For legacy Gold and Damage, shared extra spillover is used only in the already-capped assumption mode. A legacy Gold or Damage chance reference uses its own Additional spillover value instead, so recorded totals are not counted twice. Other synergy strength defaults to ×1. Enter only additional boosts beyond the event, account bonuses, Grand Master and map settings. No extra calibration multiplier is applied.</p></div></details>
       <details id="ascension-settings" class="sidebar-section"><summary>My ascensions</summary><div class="details-content">
         <label class="field">Edit levels for<select id="ascension-scope"><option value="account">My ascensions · account baseline</option><option value="a">Team A build</option><option id="ascension-scope-b" value="b" hidden disabled>Team B build</option></select></label>
         <p id="ascension-scope-note" class="hint setting-help"></p>
@@ -1140,7 +1140,7 @@
           <label id="support-slot-field" class="field" hidden>Trial slot<select id="support-slot"></select></label>
         </div>
         <div id="support-xp-controls" class="support-controls" hidden>
-          <label class="field">Rank heroes by<select id="support-xp-mode"><option value="climb">Whole climb · 1–4,500</option><option value="team">XP per boss at one level</option><option value="milestones">Global milestones</option></select></label>
+          <label class="field">Rank heroes by<select id="support-xp-mode"><option value="climb">Climb effort · 1,500–4,500</option><option value="team">XP per boss at one level</option><option value="milestones">Global milestones</option></select></label>
           <label id="xp-climb-cycle-field" class="field">Ascension for the climb<select id="xp-climb-cycle"><option value="current">Current ascension</option><option value="nextEligible">Ascend rank-5,000+ heroes first</option></select></label>
           <label id="xp-climb-level-mode-field" class="field">Levels used for the climb<select id="xp-climb-level-mode"><option value="suggest">Match Suggest team</option><option value="permanent">Keep bought run levels</option></select></label>
           <label id="xp-climb-support-level-field" class="field">Support run level<input id="xp-climb-support-level" type="number" min="1" max="1000000" step="1" value="15000"></label>
@@ -1174,8 +1174,8 @@
           <p>Use the leveling hero’s displayed stats. Each score shows the gain from adding one copy’s global milestones to that payout.</p>
           <div class="support-controls">
             <label class="field">Current Rank XP<input id="support-rank-xp" type="text" placeholder="6.98T" aria-describedby="support-xp-format"></label>
-            <label class="field">Total Super XP chance (%)<input id="support-super-xp-chance" type="number" min="100" max="1000000000" step="any"></label>
-            <label class="field">Total Ultra XP chance (%)<input id="support-ultra-xp-chance" type="number" min="100" max="1000000000" step="any"></label>
+            <label class="field">Total Super XP chance (%)<input id="support-super-xp-chance" type="number" min="0" max="1000000000" step="any"></label>
+            <label class="field">Total Ultra XP chance (%)<input id="support-ultra-xp-chance" type="number" min="0" max="1000000000" step="any"></label>
           </div>
           <p id="support-xp-format">Rank XP accepts K, M, B, T or scientific notation (for example, 6.98T or 6.98e12).</p>
           <p id="support-xp-context"></p>
@@ -1295,8 +1295,8 @@
     <section class="lab-reference" aria-label="Calculation references">
       <details id="milestone-review" class="milestone-review" hidden><summary><span><strong>Milestone screenshot review</strong><small id="review-summary">Screenshot milestones are active through level 10,000.</small></span><span id="review-progress"></span></summary><div class="review-body"><p id="review-status-message" class="review-pending">Captured milestones are active with the confirmed account multiplier.</p><p id="review-changes" class="review-changes"></p><div class="review-toolbar"><label class="field compact">Review hero<select id="review-hero"></select></label><span id="review-context" class="hint">Captured with zero heroes deployed. The permanent multiplier is applied separately from inferred base values.</span></div><div id="review-table"></div><p id="review-caption" class="detail-caption">Screenshot signs, units and scopes are preserved. Active bases are inferred from rounded account displays.</p></div></details>
       <details class="methods"><summary>How the comparison works <span>Formulas & source</span></summary>
-        <p id="standard-model-note" class="model-note">Experience compares boss XP received by the leveler, including XP shared by Veteran. Damage and Gold compare the attacker’s bonuses. Energy compares wave income, and Energy + Power Mages compares energy per Power Mage kill. These relative scores include configured styles, milestones, synergies, map, tiles and captured skills. Mimic farming weights Normal, Super and Ultra Gold by their chances. The legacy Gold index and other resource scores use guaranteed tiers. Chance references supply the chances for the selected attacker.</p>
-        <div class="method-grid"><div><h3>Milestones and synergies</h3><p>Active heroes have updated milestones through level 10,000, unlocked at or below each hero’s level. Integer bases are inferred from rounded screenshot displays. Permanent milestone strength defaults to talent ×1.5 × global ×1.25 = ×1.875. Each owner gains 10% of that strength per Milestone Bonus level, up to +50%. A synergy activates when enough listed teammate copies are deployed and its tier is unlocked. Buying Synergy Heroes Required reduces the partner count by one for 3- and 4-hero synergies. The owner is always required. Independent percentage effects multiply; additive effects stay in a shared total. Synergy values are rounded to whole numbers after strength boosts. The XP team model also rounds each owner’s XP milestone after applying its boosts. Style bonuses do not amplify themselves.</p></div><div><h3>Account synergy bonuses</h3><p>The enabled account profile multiplies three independent +5% global bonuses to ×1.157625, then applies ×6.25 to tiers 1–2 and ×2.5 to tiers 3–4 independently of map boosts. Each owner starts with a 0% Synergy Bonus. Each purchased level adds 5%, up to +25%. It scales effects emitted by that owner, including global effects, without stacking the owners into another global pool. An off-tile owner with a purchased +25% bonus and nine Grand Masters has 1.05³ × 1.25 × 1.1⁹ = 3.412023994742347 before tier factors. No extra calibration multiplier is applied.</p><p id="synergy-method-summary"></p></div><div><h3>Chance spillover</h3><p>Mimic Gold checks Super first and then rolls Ultra on Super drops. Super overflow boosts both Super and Ultra amounts. Ultra overflow boosts Ultra amounts. The other objectives add each tier’s excess above 100% to its outcome’s shared spillover pool. Gold defaults to 50% Super and 50% Ultra before heroes; Damage defaults to 135% Crit, 109% Super and 48% Ultra before heroes. Pre-team mode adds candidate bonuses before checking the caps. Recorded-team mode uses observed total + candidate contribution − captured contribution. Each reference has its own Additional spillover value, replacing the shared existing-overflow input. At 5% per point, 20 excess points give one ×2 factor, not twenty separate ×1.05 multipliers. The already-capped assumption mode retains the earlier calculation explicitly. Mimic farming weights the three payout tiers by their probabilities. The legacy Gold index and Damage index assume guaranteed tiers.</p></div><div><h3>Comparing the indexes</h3><p>Each hero receives global bonuses plus its own personal bonuses. The standard comparison cards use one attacker. Damage, Gold and XP scores all use that same attacker’s personal bonuses plus team globals. Support heroes’ personal kill bonuses are excluded. Energy remains wave income and is independent of the attacker. Damage includes uncapped attack-speed and crit-damage bonus factors; hero base attack speeds and the 10 APS cap are not modeled. In the Damage focus, each team has its own selected attacker. Its damage index includes its personal milestones, active personal synergies and configured active/mastery skills along with all global bonuses; teammates’ personal bonuses do not transfer to it. The strongest current damage index is selected initially; choose another attacker in either team editor. Suggestions preserve that attacker and its level by default. Enable “Choose the best attacker too” to search attacker and support combinations together, scoring the strongest attacker in each candidate lineup with its personal milestones and active synergies. User locks still preserve heroes and levels; unlocked slots may change heroes. Suggest tiles retains the selected attacker. The same attacker also supplies the Gold and XP scores in every focus, including the side cards on Energy. Gold also has a separate attacker per team: only that attacker’s personal gold milestones and synergies combine with all global Gold bonuses. Gold suggestions preserve the chosen attacker by default, or search attackers and supports together when “Choose the best attacker too” is enabled. Mimic farming values the expected Normal, Super and Ultra Gold drops on a killed Mimic. Account and team Boss Gold scale the wave-boss reward, and the Mimic chest adds its own multiplier. Suggestions assume equal farming speed. Enter an observed Mimic rate or an enemy clear rate to estimate each team’s Gold index per hour. The legacy Gold index multiplies Kill Gold, Boss Gold, Super Gold Amount, Ultra Gold Amount and shared spillover. Each mode adds Golden Arrows once when Crusader is the attacker. Golden Arrows defaults to one attack on a wave boss at 50% efficiency, with zero prior-hit mastery stacks. Its separate payout uses passive Kill Gold and excludes Boss Gold; unconfirmed Super/Ultra and on-kill support interactions are excluded from that component. Its attack count and captured active/mastery bonuses are editable, and a skill tile boosts both bonuses by 1.20. The payout progression rows show cumulative Boss, Super and Ultra amounts as relative indexes. Configured active Rogue, Hunter and Sovereign skills apply once each when present; their captured no-tile bonuses are editable. +20% skill tiles multiply those bonuses by 1.20. Sovereign’s skill increases Super Gold chance. Farming estimates use the configured skill window and a relative base payout. Gold suggestions require at least one Hunter, Rogue and Sovereign for their skills, even if excluded from the optional roster; locks and a fixed attacker remain protected. A lineup with too few slots or conflicting locks receives an explanation instead of an invalid suggestion. Energy defaults to (10,000 base income + added Energy Income) × percentage Energy Income multiplier × super energy amount × ultra energy amount × shared energy spillover. The base income is editable in Calculation settings. Energy + Power Mages multiplies that complete wave-energy index by the product of global Power Mage Energy bonuses. It compares relative energy per Power Mage kill and is independent of the attacker. It does not include Power Mage spawn frequency or kill rate. Its A/B teams are saved separately, and both team and tile suggestions optimize this combined score. Team suggestions require at least one Captain for his Power Mage mastery skill, even when excluded from the optional roster. Saved teams missing Captain are flagged without changing their lineups. The mastery skill’s additive stack bonus is not included in the payout index. Experience scores boss XP received by the leveler. The attacker’s personal bonuses and all team globals determine the payout for both direct kills and Veteran’s Exp Share. Recorded team totals compare changes from the captured lineup, with +66M Rank EXP and approximately 260% Super / 450% Ultra EXP chance as the Wizard/Viking reference, with Archer at level 5,000 and all ten heroes on Grand Master. These displayed totals already include that team. Only the candidate’s change in modeled Rank EXP and chance is applied. Chance above each 100% cap contributes to spillover. The reference settings show its assumptions and any mismatch between modeled contributions and recorded totals. Manual pre-team baseline mode retains (base Rank XP + flat bonuses) / base Rank XP with a default of 100. Boss EXP, Super and Ultra EXP amounts, configured XP skill rewards and chance spillover multiply the Rank EXP factor. Level 1,000 grants the attacker a personal ×2 Boss EXP bonus. The plan searches teams across levels 1–4,500 when style unlocks, synergy eligibility or XP milestones change. The index compares payouts per kill. Timing the climb would also require kill speed and XP costs.</p></div><div><h3>Grand Master and the leveling hero</h3><p>In Experience the leveler starts without a style. Commander unlocks at 300, Exp Factory at 500, Tycoon at 1,250, Industrialist at 2,500 and Magnate at 4,000. Tycoon adds 5% global Rank EXP and synergy strength; Magnate adds 12% global Rank EXP and 8% synergy strength, so both can benefit Veteran-shared kills. Best available and the leveling plan compare them with the other unlocked styles. All copies of the leveling hero share its level and combat style. The Grand Master setting applies to unassigned support heroes. Experience supports can instead use Tycoon or Magnate, sharing their choice across copies. The style-search checkbox allows suggestions to compare those support styles; disabling it retains manual assignments. Locks protect heroes and levels while styles can change like tiles. The current comparison uses the displayed assignments. Two leveling copies leave at most eight Grand Masters on a full team and three leave at most seven; the bonus uses the actual count. Each Grand Master gives +150% global Damage, +150% global Kill Gold, +5% global Skill Power, +5% global Mastery Power, +10% global Milestone Bonus and +10% global Synergy Bonus. Each owner also gets −90% Attack Speed (×0.1 once). Damage and Kill Gold factors multiply per copy. Both milestone and synergy strength compound by default as 1.1ⁿ. The captured Militia has Milestone Bonus level 5 and nine Grand Masters. Its 17 milestone displays match ×2.8125 × 1.1⁹ = ×6.631727880937506. Ten Grand Masters give ×2.5937424601 for each style factor, giving ×7.294900669031256 before tiles for a hero with Milestone Bonus level 5. Synergies separately receive account, owner, tier and map bonuses. The two stacking controls can be changed independently. Immortal Boss Damage compounds each Grand Master’s Skill Power and mastery power by ×1.05. The ordinary bonus table displays the raw style entries.</p></div><div><h3>Snow Fort and tile placements</h3><p>Snow Fort applies +115% to tier 5–6 synergy effects, +77% to tier 7, +33% Mastery Skill Power, and −20% Attack Speed once. Milestone tiles add 0.2 to the milestone Grand Master factor and synergy tiles add 0.1 to the separate, compounded synergy factor. This preserves your selected additive tile rule; the captured off-tile effects do not verify tile interaction. Final milestone strength is permanent multiplier × (Grand Master factor + milestone tile). With ten Grand Masters, the factor is 2.5937424601 + 0.2 = 2.7937424601, giving ×7.857400669031256 under the retained, unverified tile rule. Synergies receive the three global account modifiers, the owner bonus and the separate manual, account-tier and map-tier multipliers. The placed owner emits the boosted effects, including global effects, before synergy rounding. These boosts are not applied a second time to recipients. There are up to three milestone, three synergy and three skill-power tiles, plus one personal Kill Gold tile, one personal Damage tile and one XP +20% tile in Experience. Each hero occupies one tile; all heroes are assumed in range.</p><p>Gold tile suggestions compare the attacker’s Kill Gold tile with milestone and synergy boosts and the captured active support skill payouts. Duplicate heroes provide each named skill only once. Damage suggestions compare Damage, milestone, synergy and skill-power placements using the selected attacker’s captured active/mastery bonuses and each unique support hero’s global buffs. The nine-GM preset loads the nine measured attacker profiles and compares all nine with the synergy event and Snow Fort off. Skill tiles strengthen the parts of each skill that scale with Skill Power or Mastery Power. Warden’s matchup uses the selected target distance. Her nine-GM tooltip shows +929% damage per 0.30 m. The earlier +180,249% reading at 10.7 m belongs to a different profile; Dicemaster averages mastery-granted maximum rolls with ordinary rolls. Standard Damage uses Stat roll % for his ordinary rolls. Buff swap averages ordinary rolls across the full range. Ordinary volleys use the greater of 100% and all splash percentages added together. Deadeye’s extra targets apply to other enemies. Warden’s range controls which targets she can reach. Support skills use only the first deployed copy of each hero, including its tile. Standard Damage starts at one enemy kill stack. The Enemy kill stacks slider sets the count for Killjoy kills, Execute executions, and the kill-based mastery of Battlemage and Spelldancer on both teams. Elapsed mastery time defaults to 20 seconds and Skymage teleports to three. Damage · Buff swap has separate controls for Gladiator and Assassin. Druid, Witch, Spelldancer and Templar active and accumulated mastery bonuses form separate multipliers. Wizard’s triple-shot chance caps at 100% for ×3 attacks without spillover. In standard Damage, Stat roll % also sets where each Necromancer buff falls between its minimum and maximum. The default of 50% uses the midpoint. Captured skill values include their account and roster bonuses. Snow Fort adjusts eligible mastery effects on matching nine-GM personal profiles. Other attacker and support captures use their entered mastery values. Personal buffs use their active-window bonuses. Champion and Militia each replace a normal attack when their skill fires. The comparison models their casts against one enemy and counts wound ticks until the next refresh. Experience compares XP +20% on the killer, skill tiles on Archer, Ballista and Veteran, and milestone and synergy placements. With Snow Fort enabled, a hero on the XP tile earns 20% more XP when it lands the kill. Veteran’s Exp Share passes the boosted reward to every hero in range on a successful share. The Energy focuses retain their primary milestone and synergy score. Remaining skill tiles favor XP abilities, then Skill Power and Damage; one copy per hero. Skill DPS is not modeled. Hero locks retain identity and level, while tiles remain movable.</p></div><div><h3>Suggestions are a search</h3><p>Suggest team A searches the allowed roster while respecting locked slots. Once Team A is built, Suggest team B opens a second lineup for comparison. Damage and Gold suggestions preserve the selected attacker unless “Choose the best attacker too” is enabled. Experience suggestions require at least one Archer, Ballista and Veteran; extra copies are allowed. Gold requires Hunter, Rogue and Sovereign, and Energy + Power Mages requires Captain. Energy, Damage, Buff swap and all four Immortal modes have no XP-hero minimum. Immortal keeps the supports required by its selected buff preset. Run a suggestion on either lineup to apply its focus-specific requirements. Experience suggestions keep the leveler. At its current level you can pin a style or an attacker. The leveling plan searches all eligible styles and attackers for each range. Fixed targets remain even when outside the support roster; automatically chosen attackers use eligible team members from the allowed roster or locked slots. This is a heuristic search, not a proof of the globally best lineup. Review the active bonuses before adopting a team.</p></div><div class="source-info"><h3>Source & limitations</h3><p id="source-description"></p><p>The source simulator contains broken references. This tool calculates from the underlying hero records, preserving the bonus stacking rules and applying the late-game assumptions above. Screenshot-confirmed type, scope and sign corrections, plus bases inferred under recorded capture profiles, are included in the audit summary. The updated Sovereign screenshot identifies its level 3,000 bonus as Ultra Exp Amount, now included in the experience index. Milestone updates do not verify the older synergy records. Heroes without complete milestone and synergy records remain outside the comparison.</p><a id="source-link" target="_blank" rel="noopener noreferrer">Open the original spreadsheet ↗</a></div></div></details>
+        <p id="standard-model-note" class="model-note">Experience compares boss XP received by the leveler, including XP shared by Veteran. Damage and Gold compare the attacker’s bonuses. Energy compares wave income, and Energy + Power Mages compares energy per Power Mage kill. These relative scores include configured styles, milestones, synergies, map, tiles and captured skills. Mimic Gold and boss XP weight Normal, Super and Ultra payouts by their chances. The legacy Gold, Energy and Damage indexes assume guaranteed tiers. Chance references supply the chances for the selected attacker.</p>
+        <div class="method-grid"><div><h3>Milestones and synergies</h3><p>Active heroes have updated milestones through level 10,000, unlocked at or below each hero’s level. Integer bases are inferred from rounded screenshot displays. Permanent milestone strength defaults to talent ×1.5 × global ×1.25 = ×1.875. Each owner gains 10% of that strength per Milestone Bonus level, up to +50%. A synergy activates when enough listed teammate copies are deployed and its tier is unlocked. Buying Synergy Heroes Required reduces the partner count by one for 3- and 4-hero synergies. The owner is always required. Independent percentage effects multiply; additive effects stay in a shared total. Synergy values are rounded to whole numbers after strength boosts. The XP team model also rounds each owner’s XP milestone after applying its boosts. Style bonuses do not amplify themselves.</p></div><div><h3>Account synergy bonuses</h3><p>The enabled account profile multiplies three independent +5% global bonuses to ×1.157625, then applies ×6.25 to tiers 1–2 and ×2.5 to tiers 3–4 independently of map boosts. Each owner starts with a 0% Synergy Bonus. Each purchased level adds 5%, up to +25%. It scales effects emitted by that owner, including global effects, without stacking the owners into another global pool. An off-tile owner with a purchased +25% bonus and nine Grand Masters has 1.05³ × 1.25 × 1.1⁹ = 3.412023994742347 before tier factors. No extra calibration multiplier is applied.</p><p id="synergy-method-summary"></p></div><div><h3>Chance spillover</h3><p>Boss XP and Mimic Gold roll Super first. A successful Super roll can upgrade to Ultra. Chance above 100% boosts that tier’s payout. An Ultra reward receives both overflow multipliers. Energy, legacy Gold and Damage each combine excess chance points in one pool. Gold defaults to 50% Super and 50% Ultra before heroes; Damage defaults to 135% Crit, 109% Super and 48% Ultra before heroes. Pre-team mode adds candidate bonuses before checking the caps. Recorded-team mode uses observed total + candidate contribution − captured contribution. Each reference has its own Additional spillover value, replacing the shared existing-overflow input. At 5% per point, 20 excess points give one ×2 factor, not twenty separate ×1.05 multipliers. The already-capped assumption mode retains the earlier calculation explicitly. Mimic farming weights the three payout tiers by their probabilities. The legacy Gold index and Damage index assume guaranteed tiers.</p></div><div><h3>Comparing the indexes</h3><p>Each hero receives global bonuses plus its own personal bonuses. The standard comparison cards use one attacker. Damage, Gold and XP scores all use that same attacker’s personal bonuses plus team globals. Support heroes’ personal kill bonuses are excluded. Energy remains wave income and is independent of the attacker. Damage includes uncapped attack-speed and crit-damage bonus factors; hero base attack speeds and the 10 APS cap are not modeled. In the Damage focus, each team has its own selected attacker. Its damage index includes its personal milestones, active personal synergies and configured active/mastery skills along with all global bonuses; teammates’ personal bonuses do not transfer to it. The strongest current damage index is selected initially; choose another attacker in either team editor. Suggestions preserve that attacker and its level by default. Enable “Choose the best attacker too” to search attacker and support combinations together, scoring the strongest attacker in each candidate lineup with its personal milestones and active synergies. User locks still preserve heroes and levels; unlocked slots may change heroes. Suggest tiles retains the selected attacker. The same attacker also supplies the Gold and XP scores in every focus, including the side cards on Energy. Gold also has a separate attacker per team: only that attacker’s personal gold milestones and synergies combine with all global Gold bonuses. Gold suggestions preserve the chosen attacker by default, or search attackers and supports together when “Choose the best attacker too” is enabled. Mimic farming values the expected Normal, Super and Ultra Gold drops on a killed Mimic. Account and team Boss Gold scale the wave-boss reward, and the Mimic chest adds its own multiplier. Suggestions assume equal farming speed. Enter an observed Mimic rate or an enemy clear rate to estimate each team’s Gold index per hour. The legacy Gold index multiplies Kill Gold, Boss Gold, Super Gold Amount, Ultra Gold Amount and shared spillover. Each mode adds Golden Arrows once when Crusader is the attacker. Golden Arrows defaults to one attack on a wave boss at 50% efficiency, with zero prior-hit mastery stacks. Its separate payout uses passive Kill Gold and excludes Boss Gold; unconfirmed Super/Ultra and on-kill support interactions are excluded from that component. Its attack count and captured active/mastery bonuses are editable, and a skill tile boosts both bonuses by 1.20. The payout progression rows show cumulative Boss, Super and Ultra amounts as relative indexes. Configured active Rogue, Hunter and Sovereign skills apply once each when present; their captured no-tile bonuses are editable. +20% skill tiles multiply those bonuses by 1.20. Sovereign’s skill increases Super Gold chance. Farming estimates use the configured skill window and a relative base payout. Gold suggestions require at least one Hunter, Rogue and Sovereign for their skills, even if excluded from the optional roster; locks and a fixed attacker remain protected. A lineup with too few slots or conflicting locks receives an explanation instead of an invalid suggestion. Energy defaults to (10,000 base income + added Energy Income) × percentage Energy Income multiplier × super energy amount × ultra energy amount × shared energy spillover. The base income is editable in Calculation settings. Energy + Power Mages multiplies that complete wave-energy index by the product of global Power Mage Energy bonuses. It compares relative energy per Power Mage kill and is independent of the attacker. It does not include Power Mage spawn frequency or kill rate. Its A/B teams are saved separately, and both team and tile suggestions optimize this combined score. Team suggestions require at least one Captain for his Power Mage mastery skill, even when excluded from the optional roster. Saved teams missing Captain are flagged without changing their lineups. The mastery skill’s additive stack bonus is not included in the payout index. Experience scores boss XP received by the leveler. The attacker’s personal bonuses and all team globals determine the payout for both direct kills and Veteran’s Exp Share. Recorded team totals compare changes from the captured lineup, with +66M Rank EXP and approximately 260% Super / 450% Ultra EXP chance as the Wizard/Viking reference, with Archer at level 5,000 and all ten heroes on Grand Master. These displayed totals already include that team. Only the candidate’s change in modeled Rank EXP and chance is applied. Chance above each 100% cap contributes to spillover. The reference settings show its assumptions and any mismatch between modeled contributions and recorded totals. Manual pre-team baseline mode retains (base Rank XP + flat bonuses) / base Rank XP with a default of 100. Boss EXP and XP skills scale the Rank EXP factor. The expected payout weights Normal, Super-only and Ultra kills. Super pays a base ×3 and Ultra adds another ×3. The XP index uses an unboosted guaranteed Ultra kill as ×1. Level 1,000 grants the attacker a personal ×2 Boss EXP bonus. The plan searches teams across levels 1–4,500 when style unlocks, synergy eligibility or XP milestones change. The index compares payouts per kill. Timing the climb would also require kill speed and XP costs.</p></div><div><h3>Grand Master and the leveling hero</h3><p>In Experience the leveler starts without a style. Commander unlocks at 300, Exp Factory at 500, Tycoon at 1,250, Industrialist at 2,500 and Magnate at 4,000. Tycoon adds 5% global Rank EXP and synergy strength; Magnate adds 12% global Rank EXP and 8% synergy strength, so both can benefit Veteran-shared kills. Best available and the leveling plan compare them with the other unlocked styles. All copies of the leveling hero share its level and combat style. The Grand Master setting applies to unassigned support heroes. Experience supports can instead use Tycoon or Magnate, sharing their choice across copies. The style-search checkbox allows suggestions to compare those support styles; disabling it retains manual assignments. Locks protect heroes and levels while styles can change like tiles. The current comparison uses the displayed assignments. Two leveling copies leave at most eight Grand Masters on a full team and three leave at most seven; the bonus uses the actual count. Each Grand Master gives +150% global Damage, +150% global Kill Gold, +5% global Skill Power, +5% global Mastery Power, +10% global Milestone Bonus and +10% global Synergy Bonus. Each owner also gets −90% Attack Speed (×0.1 once). Damage and Kill Gold factors multiply per copy. Both milestone and synergy strength compound by default as 1.1ⁿ. The captured Militia has Milestone Bonus level 5 and nine Grand Masters. Its 17 milestone displays match ×2.8125 × 1.1⁹ = ×6.631727880937506. Ten Grand Masters give ×2.5937424601 for each style factor, giving ×7.294900669031256 before tiles for a hero with Milestone Bonus level 5. Synergies separately receive account, owner, tier and map bonuses. The two stacking controls can be changed independently. Immortal Boss Damage compounds each Grand Master’s Skill Power and mastery power by ×1.05. The ordinary bonus table displays the raw style entries.</p></div><div><h3>Snow Fort and tile placements</h3><p>Snow Fort applies +115% to tier 5–6 synergy effects, +77% to tier 7, +33% Mastery Skill Power, and −20% Attack Speed once. Milestone tiles add 0.2 to the milestone Grand Master factor and synergy tiles add 0.1 to the separate, compounded synergy factor. This preserves your selected additive tile rule; the captured off-tile effects do not verify tile interaction. Final milestone strength is permanent multiplier × (Grand Master factor + milestone tile). With ten Grand Masters, the factor is 2.5937424601 + 0.2 = 2.7937424601, giving ×7.857400669031256 under the retained, unverified tile rule. Synergies receive the three global account modifiers, the owner bonus and the separate manual, account-tier and map-tier multipliers. The placed owner emits the boosted effects, including global effects, before synergy rounding. These boosts are not applied a second time to recipients. There are up to three milestone, three synergy and three skill-power tiles, plus one personal Kill Gold tile, one personal Damage tile and one XP +20% tile in Experience. Each hero occupies one tile; all heroes are assumed in range.</p><p>Gold tile suggestions compare the attacker’s Kill Gold tile with milestone and synergy boosts and the captured active support skill payouts. Duplicate heroes provide each named skill only once. Damage suggestions compare Damage, milestone, synergy and skill-power placements using the selected attacker’s captured active/mastery bonuses and each unique support hero’s global buffs. The nine-GM preset loads the nine measured attacker profiles and compares all nine with the synergy event and Snow Fort off. Skill tiles strengthen the parts of each skill that scale with Skill Power or Mastery Power. Warden’s matchup uses the selected target distance. Her nine-GM tooltip shows +929% damage per 0.30 m. The earlier +180,249% reading at 10.7 m belongs to a different profile; Dicemaster averages mastery-granted maximum rolls with ordinary rolls. Standard Damage uses Stat roll % for his ordinary rolls. Buff swap averages ordinary rolls across the full range. Ordinary volleys use the greater of 100% and all splash percentages added together. Deadeye’s extra targets apply to other enemies. Warden’s range controls which targets she can reach. Support skills use only the first deployed copy of each hero, including its tile. Standard Damage starts at one enemy kill stack. The Enemy kill stacks slider sets the count for Killjoy kills, Execute executions, and the kill-based mastery of Battlemage and Spelldancer on both teams. Elapsed mastery time defaults to 20 seconds and Skymage teleports to three. Damage · Buff swap has separate controls for Gladiator and Assassin. Druid, Witch, Spelldancer and Templar active and accumulated mastery bonuses form separate multipliers. Wizard’s triple-shot chance caps at 100% for ×3 attacks without spillover. In standard Damage, Stat roll % also sets where each Necromancer buff falls between its minimum and maximum. The default of 50% uses the midpoint. Captured skill values include their account and roster bonuses. Snow Fort adjusts eligible mastery effects on matching nine-GM personal profiles. Other attacker and support captures use their entered mastery values. Personal buffs use their active-window bonuses. Champion and Militia each replace a normal attack when their skill fires. The comparison models their casts against one enemy and counts wound ticks until the next refresh. Experience compares XP +20% on the killer, skill tiles on Archer, Ballista and Veteran, and milestone and synergy placements. With Snow Fort enabled, a hero on the XP tile earns 20% more XP when it lands the kill. Veteran’s Exp Share passes the boosted reward to every hero in range on a successful share. The Energy focuses retain their primary milestone and synergy score. Remaining skill tiles favor XP abilities, then Skill Power and Damage; one copy per hero. Skill DPS is not modeled. Hero locks retain identity and level, while tiles remain movable.</p></div><div><h3>Suggestions are a search</h3><p>Suggest team A searches the allowed roster while respecting locked slots. Once Team A is built, Suggest team B opens a second lineup for comparison. Damage and Gold suggestions preserve the selected attacker unless “Choose the best attacker too” is enabled. Experience suggestions require at least one Archer, Ballista and Veteran; extra copies are allowed. Gold requires Hunter, Rogue and Sovereign, and Energy + Power Mages requires Captain. Energy, Damage, Buff swap and all four Immortal modes have no XP-hero minimum. Immortal keeps the supports required by its selected buff preset. Run a suggestion on either lineup to apply its focus-specific requirements. Experience suggestions keep the leveler. At its current level you can pin a style or an attacker. The leveling plan searches all eligible styles and attackers for each range. Fixed targets remain even when outside the support roster; automatically chosen attackers use eligible team members from the allowed roster or locked slots. This is a heuristic search, not a proof of the globally best lineup. Review the active bonuses before adopting a team.</p></div><div class="source-info"><h3>Source & limitations</h3><p id="source-description"></p><p>The source simulator contains broken references. This tool calculates from the underlying hero records, preserving the bonus stacking rules and applying the late-game assumptions above. Screenshot-confirmed type, scope and sign corrections, plus bases inferred under recorded capture profiles, are included in the audit summary. The updated Sovereign screenshot identifies its level 3,000 bonus as Ultra Exp Amount, now included in the experience index. Milestone updates do not verify the older synergy records. Heroes without complete milestone and synergy records remain outside the comparison.</p><a id="source-link" target="_blank" rel="noopener noreferrer">Open the original spreadsheet ↗</a></div></div></details>
     </section>
     <footer><span id="data-badge"></span><span>Works offline</span></footer>
   </main>
@@ -2132,11 +2132,11 @@ window.HERO_DATA = {"meta":{"sourceURL":"https://docs.google.com/spreadsheets/d/
     }
     return out;
   }
-  function overflowFor(bucket, s, leveling = false, damageRolls = null) {
+  function overflowFor(bucket, s, damageRolls = null) {
     const result = Object.fromEntries(Object.entries(chances).map(([key, types]) => [key,
       1 + (s.baseOverflow + s.overflowRate * types.reduce((sum, type) => sum + (bucket[type] || 0), 0)) / 100]));
-    if (leveling && s.experienceReference) result.experience = experienceChanceFor(
-      bucket['Super Exp Chance'] || 0,bucket['Ultra Exp Chance'] || 0,s).factor;
+    result.experience = experienceChanceFor(bucket['Super Exp Chance']||0,bucket['Ultra Exp Chance']||0,s,
+      bucket['Super Exp Amount']??1,bucket['Ultra Exp Amount']??1,true).overflowFactor;
     for (const focus of ['gold','damage']) if (chanceReferenceFor(s,focus)) result[focus] =
       chanceFactorFor(chances[focus].map(type=>bucket[type]||0),s,focus,focus==='damage'?damageRolls:null);
     return result;
@@ -2229,6 +2229,14 @@ window.HERO_DATA = {"meta":{"sourceURL":"https://docs.google.com/spreadsheets/d/
   }
   function chanceDetailsFor(bonuses,settings,focus,rolls = null) {
     const s = settingsFor(settings), metric = focus==='damageBuffSwap'?'damage':focus;
+    if (metric==='experience') {
+      const added=chances.experience.map(type=>bonuses[type]||0);
+      const receipt=experienceChanceFor(added[0],added[1],s,bonuses['Super Exp Amount']??1,bonuses['Ultra Exp Amount']??1,true);
+      const totals=[receipt.totalSuperChance,receipt.totalUltraChance];
+      return {...receipt,types:chances.experience.slice(),totals,added,excess:totals.map(value=>Math.max(0,value-100)),
+        factor:receipt.overflowFactor,baseOverflow:s.baseOverflow,mode:s.experienceReference?'recorded':'legacy',
+        reference:s.experienceReference,baselineOverflowFactor:experienceBaselineOverflow(s),expectedRolls:true};
+    }
     return chanceForValues(chances[metric].map(type=>bonuses[type]||0),s,focus,rolls);
   }
   function experienceRankFactor(b,baseRankXp,reference = null) {
@@ -2247,7 +2255,8 @@ window.HERO_DATA = {"meta":{"sourceURL":"https://docs.google.com/spreadsheets/d/
     return {
       damage: damageFactors.reduce((value,type)=>value*factor(type),1) * singleTargetSplash(b['Splash Damage']) * overflow.damage,
       gold: factor('Kill Gold') * factor('Boss Gold') * factor('Super Gold Amount') * factor('Ultra Gold Amount') * overflow.gold,
-      experience: experienceRankFactor(b,baseRankXp,experienceReference) * factor('Exp Reward Multiplier') * factor('Super Exp Amount') * factor('Ultra Exp Amount') * overflow.experience,
+      experience: experienceRankFactor(b,baseRankXp,experienceReference) * factor('Exp Reward Multiplier') *
+        experienceChanceFor(b['Super Exp Chance']||0,b['Ultra Exp Chance']||0,s,factor('Super Exp Amount'),factor('Ultra Exp Amount')),
       energy,
       powerMageEnergy: energy * factor('Power Mage Energy')
     };
@@ -2564,8 +2573,8 @@ window.HERO_DATA = {"meta":{"sourceURL":"https://docs.google.com/spreadsheets/d/
   function xpRankingReference(input = {}) {
     return {
       rankXp: rankingReferenceNumber(input?.rankXp, 6.98e12, 1, 1e100),
-      superChance: rankingReferenceNumber(input?.superChance, 359),
-      ultraChance: rankingReferenceNumber(input?.ultraChance, 536)
+      superChance: rankingReferenceNumber(input?.superChance, 359, 0),
+      ultraChance: rankingReferenceNumber(input?.ultraChance, 536, 0)
     };
   }
   function damageRankingReference(input = {}) {
@@ -2589,7 +2598,7 @@ window.HERO_DATA = {"meta":{"sourceURL":"https://docs.google.com/spreadsheets/d/
   // A separate Damage column also includes the captured global support skill.
   function rankMilestoneSupport(inputSettings = {}, options = {}) {
     options = options || {};
-    const s = settingsFor({...inputSettings,chanceReferences:null});
+    const s = settingsFor({...inputSettings,chanceReferences:null,experienceReference:null});
     const bounded = (value, fallback, max) => Number.isFinite(Number(value ?? fallback))
       ? Math.max(0, Math.min(max, Math.floor(Number(value ?? fallback)))) : fallback;
     const level = bounded(options.level, 15000, 1000000);
@@ -2603,13 +2612,13 @@ window.HERO_DATA = {"meta":{"sourceURL":"https://docs.google.com/spreadsheets/d/
     const focuses = Object.keys(baseline), warnings = [];
     const allFocuses = Object.keys(focusStats);
     const rankingFocuses = [...focuses,'damageWithSupport'];
-    const xpReference = withRankingSpillover(xpRankingReference(options.xpReference), ['superChance', 'ultraChance'], s.overflowRate);
+    const xpReference = xpRankingReference(options.xpReference);
+    const xpBaseline = experienceRollPayout(xpReference.superChance,xpReference.ultraChance,1,1,s.overflowRate,0,true);
+    Object.assign(xpReference,xpBaseline,{spilloverFactor:xpBaseline.overflowFactor});
     const damageReference = withRankingSpillover(damageRankingReference(options.damageReference), ['critChance', 'superChance', 'ultraChance'], s.overflowRate);
     baseline.damage = damageReference.spilloverFactor;
     baseline.damageWithSupport = damageReference.spilloverFactor;
-    // XP indices use one unit of starting Rank XP. The reference and candidate
-    // share the starting Super/Ultra amounts, so those cancel in the ratio.
-    baseline.experience = xpReference.spilloverFactor;
+    baseline.experience = xpBaseline.expectedRollFactor;
     const supportSettings = {...s,snowFort:true};
     const damageSupportContext = {enabled:s.damageSupportSkills,mode:s.damageSupportMode,seconds:s.damageSupportSeconds,
       stacks:s.damageKillStacks ?? s.damageSupportStacks,teleports:s.damageSupportTeleports,necromancerRoll:necromancerRollLabel(s),
@@ -2638,7 +2647,10 @@ window.HERO_DATA = {"meta":{"sourceURL":"https://docs.google.com/spreadsheets/d/
           kind:'ascension',rawType:type,unit:'percent',scored:true,focuses:related});
       }
       const overflow = overflowFor(bonuses, s);
-      overflow.experience = rankingOverflow('experience', xpReference, bonuses, s.overflowRate);
+      const xpPayout=experienceRollPayout(xpReference.superChance+(bonuses['Super Exp Chance']||0),
+        xpReference.ultraChance+(bonuses['Ultra Exp Chance']||0),bonuses['Super Exp Amount']??1,
+        bonuses['Ultra Exp Amount']??1,s.overflowRate,0,true);
+      overflow.experience = xpPayout.overflowFactor;
       overflow.damage = rankingOverflow('damage', damageReference, bonuses, s.overflowRate);
       const metrics = metricsFor(bonuses, s, overflow);
       const xpFactors = {
@@ -2646,9 +2658,10 @@ window.HERO_DATA = {"meta":{"sourceURL":"https://docs.google.com/spreadsheets/d/
         rankMultiplier: bonuses['Rank Exp Multiplier'] ?? 1,
         superAmount: bonuses['Super Exp Amount'] ?? 1,
         ultraAmount: bonuses['Ultra Exp Amount'] ?? 1,
-        spillover: overflow.experience / xpReference.spilloverFactor
+        spillover: overflow.experience / xpReference.spilloverFactor,
+        tierPayout: xpPayout.expectedRollFactor / xpBaseline.expectedRollFactor
       };
-      metrics.experience = xpFactors.rankXp * xpFactors.rankMultiplier * xpFactors.superAmount * xpFactors.ultraAmount * overflow.experience;
+      metrics.experience = xpFactors.rankXp * xpFactors.rankMultiplier * xpPayout.expectedRollFactor;
       const damageSupportSkill = damageSupportFor({id:hero.id,tile},supportSettings);
       // Support chance shares the milestone overflow pool. Multiplying a
       // separately scored skill would count that pool and its baseline twice.
@@ -2877,15 +2890,34 @@ window.HERO_DATA = {"meta":{"sourceURL":"https://docs.google.com/spreadsheets/d/
     });
     return sameTeam ? expected : reference;
   }
-  function experienceChanceFor(superAdded,ultraAdded,s) {
-    const ref = s.experienceReference;
-    const totalSuperChance = ref ? Math.max(0,ref.superChance + (superAdded - ref.modeledSuperChance)) : 100 + superAdded;
-    const totalUltraChance = ref ? Math.max(0,ref.ultraChance + (ultraAdded - ref.modeledUltraChance)) : 100 + ultraAdded;
-    const excessPoints = Math.max(0,totalSuperChance-100) + Math.max(0,totalUltraChance-100);
-    const baselineExcess = ref ? Math.max(0,ref.superChance-100) + Math.max(0,ref.ultraChance-100) : 0;
-    return {totalSuperChance,totalUltraChance,excessPoints,belowCap:totalSuperChance<100-1e-9 || totalUltraChance<100-1e-9,
-      factor:1+(s.baseOverflow+s.overflowRate*excessPoints)/100,
-      baselineOverflowFactor:1+(s.baseOverflow+s.overflowRate*baselineExcess)/100};
+  // A normal boss rolls Ultra only after Super succeeds. Both tiers start
+  // at ×3. Dividing by nine preserves the XP index's unboosted, capped unit.
+  function experienceRollPayout(totalSuperChance,totalUltraChance,superAmount=1,ultraAmount=1,rate=5,baseOverflow=0,details=false) {
+    totalSuperChance=Math.max(0,totalSuperChance);
+    totalUltraChance=Math.max(0,totalUltraChance);
+    const superProc=Math.min(1,totalSuperChance/100), ultraProc=Math.min(1,totalUltraChance/100);
+    const normalProbability=1-superProc, superProbability=superProc*(1-ultraProc), ultraProbability=superProc*ultraProc;
+    const superExcess=Math.max(0,totalSuperChance-100), ultraExcess=Math.max(0,totalUltraChance-100);
+    const superOverflowFactor=1+rate*superExcess/100, ultraOverflowFactor=1+rate*ultraExcess/100;
+    const extraOverflowFactor=1+baseOverflow/100, superBase=3*superAmount, ultraBase=3*ultraAmount;
+    const expectedRollFactor=extraOverflowFactor*(normalProbability+superBase*superOverflowFactor*
+      (superProbability+ultraProbability*ultraBase*ultraOverflowFactor))/9;
+    if (!details) return expectedRollFactor;
+    const beforeOverflowRollFactor=(normalProbability+superBase*(superProbability+ultraProbability*ultraBase))/9;
+    const overflowFactor=beforeOverflowRollFactor>0?expectedRollFactor/beforeOverflowRollFactor:1;
+    return {totalSuperChance,totalUltraChance,normalProbability,superProbability,ultraProbability,
+      superOverflowFactor,ultraOverflowFactor,extraOverflowFactor,expectedRollFactor,beforeOverflowRollFactor,
+      overflowFactor,excessPoints:superExcess+ultraExcess,belowCap:totalSuperChance<100 || totalUltraChance<100};
+  }
+  function experienceChanceFor(superAdded,ultraAdded,s,superAmount=1,ultraAmount=1,details=false) {
+    const ref=s.experienceReference;
+    const superTotal=ref?ref.superChance+(superAdded-ref.modeledSuperChance):100+superAdded;
+    const ultraTotal=ref?ref.ultraChance+(ultraAdded-ref.modeledUltraChance):100+ultraAdded;
+    return experienceRollPayout(superTotal,ultraTotal,superAmount,ultraAmount,s.overflowRate,s.baseOverflow,details);
+  }
+  function experienceBaselineOverflow(s) {
+    return experienceRollPayout(s.experienceReference?.superChance??100,s.experienceReference?.ultraChance??100,
+      1,1,s.overflowRate,s.baseOverflow,true).overflowFactor;
   }
   // Hero progression and combat style belong to the hero identity, while the
   // selected recipient, placements and locks still belong to individual slots.
@@ -3028,9 +3060,9 @@ window.HERO_DATA = {"meta":{"sourceURL":"https://docs.google.com/spreadsheets/d/
       // Tile strength adds to the Grand Master pool; these are explanatory metadata.
       if(s.snowFort && slot.tile==='milestone') bonuses['Milestone Bonus']=style.bonusScale+0.2;
       if(s.snowFort && slot.tile==='synergy') bonuses['Synergy Bonus']=style.synergyBonusScale+0.1;
-      const overflow = overflowFor(bonuses, s, leveler !== null, damageSkills[index].chanceRolls);
-      const metrics=metricsFor(bonuses,s,overflow,leveler === null ? 100 : s.experienceBaseRankXp,
-        leveler === null ? null : s.experienceReference);
+      const overflow = overflowFor(bonuses, s, damageSkills[index].chanceRolls);
+      const metrics=metricsFor(bonuses,s,overflow,leveler===null?100:s.experienceBaseRankXp,
+        leveler===null?null:s.experienceReference);
       if(damageSkills[index].castFactor!==undefined) metrics.damage*=damageCastMultiplier(damageSkills[index],
         bonuses['Attack Speed']??1,(bonuses['Triple Shot Damage']??1)*singleTargetSplash(bonuses['Splash Damage']),warlock,true);
       if (leveler !== null) metrics.experience *= bonuses['Boss Exp'] ?? 1;
@@ -3063,7 +3095,7 @@ window.HERO_DATA = {"meta":{"sourceURL":"https://docs.google.com/spreadsheets/d/
       const shared = !direct(attacker), killScore = heroes[attacker].experienceKillScore;
       experiencePlan = {levelerIndex:leveler,levelerCount,recipientCopies,sharedRankPool:pool,recipientFactor:factor(attacker),attackerIndex:attacker,styleId:levelerStyle.id,shared,tier,
         baseRankXp:s.experienceBaseRankXp,baseOverflow:s.baseOverflow,overflowRate:s.overflowRate,
-        reference:s.experienceReference,baselineOverflowFactor:experienceChanceFor(0,0,s).baselineOverflowFactor,
+        reference:s.experienceReference,baselineOverflowFactor:experienceBaselineOverflow(s),
         veteranIndex:veteran.index,shareChance:veteran.chance,killScore,attackerTileFactor:heroes[attacker].experienceTileFactor,score:payout(attacker),
         supportStyles:allGrandMasters?Object.fromEntries(Object.keys(supportContext.stylesById).map(id=>[id,'grandMaster'])):supportContext.stylesById};
     }
@@ -3078,7 +3110,7 @@ window.HERO_DATA = {"meta":{"sourceURL":"https://docs.google.com/spreadsheets/d/
       tagCasters[focus]=strongestTagCaster(heroes,tag,s,global,style);
       metrics[focus]=tagCasters[focus]?.score??0;
     }
-    return {metrics, global, heroes, effects, counts, style, map, tagCasters, goldSkills, experienceSkills, damageSupportSkills, damageSkills:heroes.map(hero=>hero.damageSkill), attackerIndex, goldIndex, experienceIndex, experiencePlan, overflow: overflowFor(global.total, s, leveler !== null)};
+    return {metrics, global, heroes, effects, counts, style, map, tagCasters, goldSkills, experienceSkills, damageSupportSkills, damageSkills:heroes.map(hero=>hero.damageSkill), attackerIndex, goldIndex, experienceIndex, experiencePlan, overflow: overflowFor(global.total, s)};
   }
 
   // Compare kills on the same boss with the evaluated lineup, placements and
@@ -3103,15 +3135,15 @@ window.HERO_DATA = {"meta":{"sourceURL":"https://docs.google.com/spreadsheets/d/
       const ultraAmountFactor = bonuses['Ultra Exp Amount'] ?? 1;
       const rewardFactor = bonuses['Exp Reward Multiplier'] ?? 1;
       const superChance = bonuses['Super Exp Chance'] || 0, ultraChance = bonuses['Ultra Exp Chance'] || 0;
-      const chance = experienceChanceFor(superChance,ultraChance,{...plan,experienceReference:plan.reference});
+      const chance = experienceChanceFor(superChance,ultraChance,{...plan,experienceReference:plan.reference},
+        superAmountFactor,ultraAmountFactor,true);
       const killScore = hero.experienceKillScore;
       const attackerTileFactor=hero.experienceTileFactor;
       const factor=recipientFactor(!shared,plan.shareChance,plan.recipientCopies);
       return {index,id,name,level,shared,eligible:!shared || plan.shareChance>0,killScore,recipientFactor:factor,recipientCopies:plan.recipientCopies,
         score:killScore*factor,attackerTileFactor,rankFactor,bossFactor,superAmountFactor,ultraAmountFactor,rewardFactor,
-        beforeSpillover:rankFactor*bossFactor*superAmountFactor*ultraAmountFactor*rewardFactor*attackerTileFactor,
-        overflowFactor:hero.overflow.experience,personalBossFactor:bossFactor/globalBossFactor,superChance,ultraChance,
-        totalSuperChance:chance.totalSuperChance,totalUltraChance:chance.totalUltraChance,excessPoints:chance.excessPoints,belowCap:chance.belowCap,
+        beforeSpillover:rankFactor*bossFactor*chance.beforeOverflowRollFactor*rewardFactor*attackerTileFactor,
+        ...chance,personalBossFactor:bossFactor/globalBossFactor,superChance,ultraChance,
         personalSuperChance:superChance-globalSuperChance,personalUltraChance:ultraChance-globalUltraChance,...personal[index]};
     });
     return {levelerIndex:plan.levelerIndex,selectedIndex:plan.attackerIndex,styleId:plan.styleId,shareChance:plan.shareChance,
@@ -3119,17 +3151,18 @@ window.HERO_DATA = {"meta":{"sourceURL":"https://docs.google.com/spreadsheets/d/
       globalBossFactor,globalSuperChance,globalUltraChance,rows};
   }
 
-  // Keep the two chance totals separate: only each tier's excess above 100%
-  // enters spillover. Amount and percentage rank/boss bonuses share a product.
+  // Super and Ultra amounts affect different branches of the boss XP roll.
   function xpChannel(type) {
     if (type === 'Rank Exp') return 0;
     if (type === 'Super Exp Chance') return 2;
     if (type === 'Ultra Exp Chance') return 3;
-    if (['Super Exp Amount','Ultra Exp Amount','Boss Exp','Rank Exp Multiplier','Exp Reward Multiplier'].includes(type)) return 1;
+    if (type === 'Super Exp Amount') return 5;
+    if (type === 'Ultra Exp Amount') return 6;
+    if (['Boss Exp','Rank Exp Multiplier','Exp Reward Multiplier'].includes(type)) return 1;
     return -1;
   }
   function accumulateXp(bucket,channel,value) {
-    if (channel === 1) bucket[1] *= 1+value/100;
+    if (channel === 1 || channel === 5 || channel === 6) bucket[channel] *= 1+value/100;
     else bucket[channel] += value;
   }
   function makeLevelingScorer(s,leveler) {
@@ -3158,7 +3191,7 @@ window.HERO_DATA = {"meta":{"sourceURL":"https://docs.google.com/spreadsheets/d/
         const cached = byTile[slot.tile];
         if (cached && cached.level === effectiveLevel) return cached;
         const rank = s.experienceLevelerRank==null ? effectiveLevel : xpPermanentRank(slot,levelerId,s);
-        const globals = [0,1,0,0,0], personal = [0,rank>=1000?2:1,0,0,0];
+        const globals = [0,1,0,0,0,1,1], personal = [0,rank>=1000?2:1,0,0,0,1,1];
         const scales = scalesFor(slot,strength,map,s,true), hero = records.get(slot.id);
         globals[1]=hero.rankExpFactor;
         for (const m of hero.milestones) if (m.level <= effectiveLevel) accumulateXp(m.global?globals:personal,m.channel,gameXpUpgradeValue(m.value,null,scales.xp));
@@ -3171,14 +3204,16 @@ window.HERO_DATA = {"meta":{"sourceURL":"https://docs.google.com/spreadsheets/d/
         byTile[slot.tile] = profile;
         return profile;
       }
-      const locals = Array.from({length:size},() => [0,1,0,0,0]), personalPower=Array(size).fill(0);
+      const locals = Array.from({length:size},() => [0,1,0,0,0,1,1]), personalPower=Array(size).fill(0);
       return function scoreStyle(team,links,skills,fixed,placement) {
-        const globals = [0,supportRankFactor,0,0,0];
+        const globals = [0,supportRankFactor,0,0,0,1,1];
         for (let i=0; i<team.length; i++) {
           const p = slotProfile(team[i],i), local = locals[i];
           globals[0] += p.globals[0]; globals[1] *= p.globals[1]; globals[2] += p.globals[2]; globals[3] += p.globals[3];
           local[0] = p.personal[0]; local[1] = p.personal[1]; local[2] = p.personal[2]; local[3] = p.personal[3];
           globals[4]+=p.globals[4]; local[4]=p.personal[4];
+          globals[5]*=p.globals[5]; local[5]=p.personal[5];
+          globals[6]*=p.globals[6]; local[6]=p.personal[6];
           for (const link of links[i]) accumulateXp(link.global?globals:local,link.channel,p.values[link.ordinal]);
           personalPower[i]=local[4];
         }
@@ -3187,7 +3222,8 @@ window.HERO_DATA = {"meta":{"sourceURL":"https://docs.google.com/spreadsheets/d/
           skills=experienceSkillsForSettings(team,s,false,owners);
         }
         const veteran=skills.veteran;
-        globals[1]*=(1+veteran.superAmount/100)*skills.rewardFactor;
+        globals[1]*=skills.rewardFactor;
+        globals[5]*=1+veteran.superAmount/100;
         globals[2]+=veteran.superChance;
         let best = 0;
         for (let i=0; i<team.length; i++) {
@@ -3195,9 +3231,7 @@ window.HERO_DATA = {"meta":{"sourceURL":"https://docs.google.com/spreadsheets/d/
           if ((fixed !== null && i !== fixed) || (!direct && !veteran.chance)) continue;
           const local = locals[i];
           const superAdded = globals[2]+local[2], ultraAdded = globals[3]+local[3];
-          const excess = reference ? Math.max(0,reference.superChance+(superAdded-reference.modeledSuperChance)-100)
-            + Math.max(0,reference.ultraChance+(ultraAdded-reference.modeledUltraChance)-100) : superAdded+ultraAdded;
-          const spillover = 1+(s.baseOverflow+s.overflowRate*excess)/100;
+          const tierPayout=experienceChanceFor(superAdded,ultraAdded,s,globals[5]*local[5],globals[6]*local[6]);
           const rank = reference ? Math.max(0,observedRank/reference.rankMultiplier+(globals[0]+local[0]-reference.rankFlat))/observedRank
             : 1+(globals[0]+local[0])/s.experienceBaseRankXp;
           // During a placement search the single XP tile can go to any free
@@ -3205,7 +3239,7 @@ window.HERO_DATA = {"meta":{"sourceURL":"https://docs.google.com/spreadsheets/d/
           // share one pass over the roster, even with automatic attackers.
           const canPlace = placement && team[i].tile==='normal' && s.experienceTile>0;
           const tileFactor = canPlace ? 1+s.experienceTile/100 : experienceTileFactor(team[i],s);
-          const score = rank*globals[1]*local[1]*spillover*tileFactor*recipientFactor(direct,veteran.chance,pooled?levelerCount:1);
+          const score = rank*globals[1]*local[1]*tierPayout*tileFactor*recipientFactor(direct,veteran.chance,pooled?levelerCount:1);
           best = Math.max(best,score);
           if (placement && score>placement.score) {placement.score=score;placement.index=canPlace?i:null;}
         }
@@ -3263,7 +3297,8 @@ window.HERO_DATA = {"meta":{"sourceURL":"https://docs.google.com/spreadsheets/d/
     if (leveler !== null) return focus === 'experience' ? makeLevelingScorer(s,leveler) : team => evaluate(team,s,true).metrics[focus];
     const style = styleFor(s, template.length), map=mapFor(s);
     const dynamic=focus==='experience' && s.experienceSkills && s.experienceSkillPowerMode==='lineup';
-    const names = dynamic ? [...focusStats[focus],'Skill Power'] : focusStats[focus];
+    const names = focus==='experience' ? [...focusStats.experience,'Rank Exp Multiplier','Exp Reward Multiplier',
+      ...(dynamic?['Skill Power']:[])] : focusStats[focus];
     const tag=tagFocuses[focus],tagId=tag?.heroId,basePower=tag?s[tag.baseSetting]:0;
     const grandMasterPower=tagId?1.05**style.count:1;
     const modes = names.map(n => statMode(n) === 'multiply');
@@ -3358,11 +3393,13 @@ window.HERO_DATA = {"meta":{"sourceURL":"https://docs.google.com/spreadsheets/d/
           chances.damage.forEach((type,k)=>{b[damageChanceStart+k]+=damageProfile.chanceByType[type]||0;});
         }
         const chanceStart = focus === 'damage' ? damageChanceStart : focus === 'gold' || focus === 'powerMageEnergy' ? 4 : 3;
-        const overflow = focus==='gold'||focus==='damage' ? chanceFactorFor(b.slice(chanceStart),s,focus,damageProfile?.chanceRolls)
+        const overflow = focus==='experience' ? experienceChanceFor(b[3],b[4],s,b[1],b[2])
+          : focus==='gold'||focus==='damage' ? chanceFactorFor(b.slice(chanceStart),s,focus,damageProfile?.chanceRolls)
           : 1 + (s.baseOverflow + s.overflowRate * b.slice(chanceStart,dynamic?names.length-1:undefined).reduce((a,v) => a+v, 0)) / 100;
         let value = focus === 'damage' ? b.slice(0,damageFactors.length).reduce((product,value)=>product*value,1)
           : focus === 'gold' ? b[0]*b[1]*b[2]*b[3]
-          : focus === 'experience' ? (1+b[0]/100)*b[1]*b[2]*xpSkills.rewardFactor*experienceTileFactor(team[i],s) : (s.baseEnergy+b[0])*b[1]*b[2];
+          : focus === 'experience' ? (1+b[0]/100)*b[5]*b[6]*xpSkills.rewardFactor*experienceTileFactor(team[i],s)
+          : (s.baseEnergy+b[0])*b[1]*b[2];
         if (focus === 'powerMageEnergy') value *= b[3];
         const attackGold=focus==='gold'&&team[i].id==='crusader'?b[0]/goldSupportMultiplier*crusaderMultipliers[team[i].tile==='skill'?'skill':'normal']:0;
         const total=(focus==='gold'&&s.goldMimicFarming
@@ -4123,7 +4160,7 @@ window.HERO_DATA = {"meta":{"sourceURL":"https://docs.google.com/spreadsheets/d/
       row.rank = rank;
     });
   }
-  function experienceUnlockRanges(hero, s, lastLevel, possibleOwners=null) {
+  function experienceUnlockRanges(hero, s, lastLevel, possibleOwners=null, firstLevel=1) {
     const powers=s.experienceSkillPowerMode==='lineup' && s.experienceSkills;
     const affectsXp=effect=>xpChannel(canonicalType(effect.type,s))>=0 || powers && effect.type==='Skill Power';
     // In a climb study the full eligible roster is known. A tier can change
@@ -4136,7 +4173,7 @@ window.HERO_DATA = {"meta":{"sourceURL":"https://docs.google.com/spreadsheets/d/
       : experienceTierLevels.slice(0,s.maxTier);
     const styles=possibleOwners && s.experienceStyle!=='auto'
       ? experienceStyles.filter(style=>style.id===s.experienceStyle) : experienceStyles;
-    const levels=new Set([1,1000,...styles.map(style=>style.level),...tiers]);
+    const levels=new Set([firstLevel,1000,...styles.map(style=>style.level),...tiers]);
     if (powers && s.heroAscensionCounts[hero.id]>0 && s.experienceSkillPowerProfile?.heroAttributes[hero.id]?.secondary>0) levels.add(500);
     if (s.experienceLevelerRank!=null && s.experienceSkills && ['archer','ballista','veteran'].includes(hero.id)) {
       const completions=s.experienceMasteryCompletions?.[hero.id] ?? 10;
@@ -4145,7 +4182,7 @@ window.HERO_DATA = {"meta":{"sourceURL":"https://docs.google.com/spreadsheets/d/
     for(const milestone of s.experienceLevelerRank==null ? hero.milestones : []) {
       if(affectsXp(milestone)) levels.add(milestone.level);
     }
-    const starts=[...levels].filter(level=>level>=1 && level<=lastLevel).sort((a,b)=>a-b);
+    const starts=[...levels].filter(level=>level>=firstLevel && level<=lastLevel).sort((a,b)=>a-b);
     return starts.map((from,i)=>({from,to:i+1<starts.length?starts[i+1]-1:lastLevel}));
   }
   function experienceRanges(rawTeam, settings={}) {
@@ -4191,11 +4228,15 @@ window.HERO_DATA = {"meta":{"sourceURL":"https://docs.google.com/spreadsheets/d/
     }
     const accountRoles=account ? {experienceLeveler:0,experienceHero:'best',experienceAttacker:'best',
       experienceStyle:'auto',experienceOptimizeSupportStyles:true,experienceSupportLevel:addedHeroLevel} : {};
-    const s=settingsFor({...settings,...accountRoles,requiredHeroes:required,experienceLevelerRank:levelMode==='permanent'?1:null});
-    const from=1, to=4500, {levelCosts,costForLevel}=options;
-    if (levelCosts != null && (!Array.isArray(levelCosts) || levelCosts.length !== to-from ||
-        !levelCosts.every(cost=>Number.isFinite(cost) && cost>0))) {
-      throw new Error('Supply one positive XP cost for each of the 4,499 rank transitions.');
+    const from=account?1500:1, to=4500, {levelCosts,costForLevel}=options;
+    const s=settingsFor({...settings,...accountRoles,requiredHeroes:required,experienceLevelerRank:levelMode==='permanent'?from:null});
+    // A full curve can be shared with the team planner. A local cost table
+    // starts at the account study's first rank instead.
+    const costTableStart=levelCosts?.length===to-1?1:from;
+    if (levelCosts != null && (!Array.isArray(levelCosts) || levelCosts.length !== to-costTableStart ||
+        !levelCosts.slice(from-costTableStart).every(cost=>Number.isFinite(cost) && cost>0))) {
+      throw new Error(account?'Supply 3,000 positive XP costs starting at rank 1,500 or a full 4,499-entry table.'
+        :'Supply one positive XP cost for each of the 4,499 rank transitions.');
     }
     if (costForLevel != null && (typeof costForLevel !== 'function' || levelCosts != null)) {
       throw new Error('Choose either a rank cost function or a table of costs.');
@@ -4208,7 +4249,7 @@ window.HERO_DATA = {"meta":{"sourceURL":"https://docs.google.com/spreadsheets/d/
     for (const slot of baseTeam) if (slot.id===originalId) slot.level=s.experienceSupportLevel;
     const eligible=new Set([...allowedIds,...required,...baseTeam.map(slot=>slot.id)]);
     const candidates=DATA.heroes.filter(hero=>eligible.has(hero.id)), candidateIds=candidates.map(hero=>hero.id);
-    const ranges=new Map(candidates.map(hero=>[hero.id,experienceUnlockRanges(hero,s,to-1,candidates)]));
+    const ranges=new Map(candidates.map(hero=>[hero.id,experienceUnlockRanges(hero,s,to-1,candidates,from)]));
     const costMode=costForLevel || levelCosts ? 'custom' : 'game';
     function targetTeam(id) {
       if (account) {
@@ -4285,7 +4326,7 @@ window.HERO_DATA = {"meta":{"sourceURL":"https://docs.google.com/spreadsheets/d/
           xpCost=experienceRankThreshold(last+1,ascensionCount)-experienceRankThreshold(first,ascensionCount);
         } else {
           for (let level=first;level<=last;level++) {
-            const cost=levelCosts ? levelCosts[level-from] : costForLevel(level,id);
+            const cost=levelCosts ? levelCosts[level-costTableStart] : costForLevel(level,id);
             if (!Number.isFinite(cost) || cost<=0) throw new Error(`Invalid XP cost for rank ${level}.`);
             xpCost+=cost;
           }
@@ -4312,7 +4353,7 @@ window.HERO_DATA = {"meta":{"sourceURL":"https://docs.google.com/spreadsheets/d/
       return {from,to,costMode,levelMode,scope,baseTeam:copyTeam(baseTeam),baseLevelerIndex,rows};
     }
     const totalStages=[...ranges.values()].reduce((sum,stages)=>sum+stages.length,0);
-    return {candidateIds,totalStages,stagesFor,report};
+    return {from,to,candidateIds,totalStages,stagesFor,report};
   }
   function rankExperienceClimb(rawTeam,settings={},allowedIds=DATA.heroes.map(h=>h.id),options={}) {
     const climb=createExperienceClimb(rawTeam,settings,allowedIds,options);
@@ -4374,7 +4415,7 @@ window.HERO_DATA = {"meta":{"sourceURL":"https://docs.google.com/spreadsheets/d/
     }
     return groups;
   }
-  root.HeroEngine = {evaluate,rankMilestoneSupport,rankExperienceLevelers,createExperienceClimb,rankExperienceClimb,experienceRankThreshold,normalizeHeroAscensionCounts:normalizeHeroIntegerMap,xpRankingReference,damageRankingReference,optimizeTeam,optimizePlacements,optimizeExperienceSupportStyles,experienceRanges,suggestExperienceRange,groupExperienceRanges,experienceStyles,experienceTierLevels,experienceSkillsFor,compareExperienceAttackers,compareExperienceAttackerTiles,compareExperienceLevelerTiles:compareExperienceAttackerTiles,normalizeExperienceReference,captureExperienceReference,defaultExperienceReference,upgradeExperienceReference,normalizeGoldGameProfile,normalizeExperienceSkillPowerProfile,normalizeChanceReference,defaultChanceReferences,captureChanceReference,chanceDetailsFor,compareGoldAttackerTiles,compareDamageAttackerTiles,damageSkillDefinitions,damageSupportDefinitions,statMode,canonicalType,synergyActive,synergyPartnersNeeded,cleanTeam,settingsFor,normalizeHeroAscensions,ascensionLevelCaps,ascensionFactors,makeScorer,defaults,merge,styleFor,mapFor,scalesFor,tierScale,damageSkillFor,damageSupportFor,tagFocuses,effectiveSkillPower};
+  root.HeroEngine = {evaluate,experienceRollPayout,rankMilestoneSupport,rankExperienceLevelers,createExperienceClimb,rankExperienceClimb,experienceRankThreshold,normalizeHeroAscensionCounts:normalizeHeroIntegerMap,xpRankingReference,damageRankingReference,optimizeTeam,optimizePlacements,optimizeExperienceSupportStyles,experienceRanges,suggestExperienceRange,groupExperienceRanges,experienceStyles,experienceTierLevels,experienceSkillsFor,compareExperienceAttackers,compareExperienceAttackerTiles,compareExperienceLevelerTiles:compareExperienceAttackerTiles,normalizeExperienceReference,captureExperienceReference,defaultExperienceReference,upgradeExperienceReference,normalizeGoldGameProfile,normalizeExperienceSkillPowerProfile,normalizeChanceReference,defaultChanceReferences,captureChanceReference,chanceDetailsFor,compareGoldAttackerTiles,compareDamageAttackerTiles,damageSkillDefinitions,damageSupportDefinitions,statMode,canonicalType,synergyActive,synergyPartnersNeeded,cleanTeam,settingsFor,normalizeHeroAscensions,ascensionLevelCaps,ascensionFactors,makeScorer,defaults,merge,styleFor,mapFor,scalesFor,tierScale,damageSkillFor,damageSupportFor,tagFocuses,effectiveSkillPower};
 })(typeof window !== 'undefined' ? window : globalThis);
 
 </script>
@@ -5949,13 +5990,12 @@ window.MILESTONE_REVIEW = {"status":"active-calibrated","expectedHeroes":60,"cap
   }
   function renderXpFactors(hero, reference) {
     const factors = hero.xpFactors;
-    const addedChance = (hero.bonuses['Super Exp Chance'] || 0) + (hero.bonuses['Ultra Exp Chance'] || 0);
+    const superChance = Math.max(0,reference.superChance + (hero.bonuses['Super Exp Chance'] || 0));
+    const ultraChance = Math.max(0,reference.ultraChance + (hero.bonuses['Ultra Exp Chance'] || 0));
     const rows = [
       ['Rank XP', '+' + number(hero.bonuses['Rank Exp'] || 0) + ' on ' + formatRankXp(reference.rankXp), factors.rankXp],
       ...(factors.rankMultiplier > 1 ? [['Global Rank EXP', 'Saved ascension upgrade', factors.rankMultiplier]] : []),
-      ['Super XP Amount', 'Multiplier on current payout', factors.superAmount],
-      ['Ultra XP Amount', 'Multiplier on current payout', factors.ultraAmount],
-      ['Chance spillover', '+' + number(addedChance) + ' pp on ' + number(reference.excessPoints) + ' excess pp', factors.spillover]
+      ['Expected tier payout', `Super ${number(superChance)}% (amount ×${precise(factors.superAmount)}) · Ultra ${number(ultraChance)}% (amount ×${precise(factors.ultraAmount)})`, factors.tierPayout]
     ];
     return `<p class="support-detail-label">Experience gain · ${supportMultiplier(hero.multipliers.experience)}</p><div class="support-effect-scroll"><table><thead><tr><th>Factor</th><th>Applied to</th><th class="numeric">XP gain</th></tr></thead><tbody>${rows.map(([label, basis, factor]) => `<tr><td>${label}</td><td>${basis}</td><td class="numeric">×${precise(factor)}</td></tr>`).join('')}</tbody></table></div>`;
   }
@@ -6150,7 +6190,7 @@ window.MILESTONE_REVIEW = {"status":"active-calibrated","expectedHeroes":60,"cap
           if (!stages) {
             heroId = queue.shift();
             stages = session.stagesFor(heroId);
-            activeRanks.set(heroId, 1);
+            activeRanks.set(heroId, session.from);
           }
           const step = stages.next();
           if (step.done) { stages = null; receive(step.value); }
@@ -6182,7 +6222,7 @@ window.MILESTONE_REVIEW = {"status":"active-calibrated","expectedHeroes":60,"cap
         if (!workers.has(worker) || !current()) return;
         heroId = queue.shift();
         if (!heroId) { worker.terminate(); workers.delete(worker); return; }
-        activeRanks.set(heroId,1);
+        activeRanks.set(heroId,session.from);
         try { worker.postMessage(first ? {input,heroId} : {heroId}); }
         catch { fallback(); }
       }
@@ -6280,7 +6320,7 @@ window.MILESTONE_REVIEW = {"status":"active-calibrated","expectedHeroes":60,"cap
     const currentRank = state.settings.heroRanks[row.id];
     const rankLabel = currentRank ? ` · Current rank ${number(currentRank)}` : '';
     return `${title}<p class="support-detail-label">${climbEffort(row.relativeEffort)} the effort of the fastest hero · Ascension ${number(row.ascensionCount)}${rankLabel}</p>
-      <details class="ranking-reference"><summary>Breakdown of the whole climb</summary><div class="support-effect-scroll"><table><thead><tr><th>From → to rank</th><th class="numeric">XP per boss index</th><th class="numeric">Share of effort</th><th>New active XP links</th></tr></thead><tbody>${ranges}</tbody></table></div></details>
+      <details class="ranking-reference"><summary>Breakdown by rank range</summary><div class="support-effect-scroll"><table><thead><tr><th>From → to rank</th><th class="numeric">XP per boss index</th><th class="numeric">Share of effort</th><th>Starting or newly active XP links</th></tr></thead><tbody>${ranges}</tbody></table></div></details>
       <label class="field xp-stage-field">Inspect a rank range<select id="support-xp-stage">${options}</select></label>
       <p class="support-detail-label">Rank ${stageRange(stage)} · ${stageShare(stage)} of climb effort · ${scoreFormat(stage.score)} XP per boss index</p>${renderClimbLineup(stage, settings, state.supportRanking.xpClimbLevelMode === 'permanent')}${renderXpPlacement(row, stage, report, settings, true)}`;
   }
@@ -6312,7 +6352,7 @@ window.MILESTONE_REVIEW = {"status":"active-calibrated","expectedHeroes":60,"cap
       return;
     }
     $('support-context').textContent = climb
-      ? `Account roster · Rank 1 → 4,500. Each hero gets a fresh team search at every relevant unlock using your account upgrades. ${state.supportRanking.xpClimbLevelMode === 'permanent' ? 'All slots use the support run level for milestones. Synergies use permanent ranks.' : 'The leveling hero’s level advances at each unlock.'} ${running ? 'Ranks are provisional among completed heroes.' : 'The fastest climb is 1.00×.'} Effort sums the XP needed in each range divided by XP per boss, assuming equal kill rates. ${nextEligible ? 'A candidate with a recorded rank of at least 5,000 starts one ascension higher.' : 'Each candidate uses its current ascension.'} Unentered ascension counts use 0.`
+      ? `Account roster · Rank ${number(report.from)} → ${number(report.to)}. Each hero starts with the bonuses unlocked by rank ${number(report.from)}. Team Lab searches again at each relevant unlock. ${state.supportRanking.xpClimbLevelMode === 'permanent' ? 'All slots use the support run level for milestones. Synergies use permanent ranks.' : 'The leveling hero’s level advances at each unlock.'} ${running ? 'Ranks are provisional among completed heroes.' : 'The fastest climb is 1.00×.'} Effort sums the XP needed in each range divided by XP per boss, assuming equal kill rates. ${nextEligible ? 'A candidate with a recorded rank of at least 5,000 starts one ascension higher.' : 'Each candidate uses its current ascension.'} Unentered ascension counts use 0.`
       : `Using Team ${side} as the starting point, compare each hero at level ${number(level)}. A higher XP per boss index means faster leveling at equal XP requirements and kill rates.`;
     if (nextEligible && !running) {
       const ready = report.rows.filter(hero => hero.rank != null && settings.heroRanks[hero.id] >= 5000);
@@ -6407,7 +6447,7 @@ window.MILESTONE_REVIEW = {"status":"active-calibrated","expectedHeroes":60,"cap
     $('support-rank-xp').value = formatRankXp(xp.rankXp);
     $('support-super-xp-chance').value = xp.superChance;
     $('support-ultra-xp-chance').value = xp.ultraChance;
-    $('support-xp-context').textContent = `${number(xp.excessPoints)} excess chance points give ×${precise(xp.spilloverFactor)} XP spillover before adding a hero.`;
+    $('support-xp-context').textContent = `Before adding a hero, Super overflow is ×${precise(xp.superOverflowFactor)} and Ultra overflow is ×${precise(xp.ultraOverflowFactor)}. Ultra rolls on Super kills.`;
     const skillContext = report.damageSupportContext;
     let scenario = '';
     if (isDamageFocus()) scenario = !skillContext.enabled ? ' Support skills are off.'
@@ -6809,11 +6849,14 @@ window.MILESTONE_REVIEW = {"status":"active-calibrated","expectedHeroes":60,"cap
       ${td('Attacker’s XP tile', row => factor(row.attackerTileFactor ?? 1))}
       ${td('Super / Ultra XP amount', row => `${factor(row.superAmountFactor)} / ${factor(row.ultraAmountFactor)}`)}
       ${td('Personal EXP chance', row => `Super +${number(row.personalSuperChance)} pp · Ultra +${number(row.personalUltraChance)} pp`)}
-      ${comparison.reference ? td('Total Super / Ultra EXP chance', row => `${number(row.totalSuperChance)}% / ${number(row.totalUltraChance)}%`) + td('Chance above the 100% caps', row => `${number(row.excessPoints)} pp`) : ''}
-      ${td('Chance spillover', row => factor(row.overflowFactor))}
+      ${td('Total Super / Ultra EXP chance', row => `${number(row.totalSuperChance)}% / ${number(row.totalUltraChance)}%`)}
+      ${td('Super / Ultra overflow', row => `${factor(row.superOverflowFactor)} / ${factor(row.ultraOverflowFactor)}`)}
+      ${td('Normal / Super only / Ultra', row => [row.normalProbability,row.superProbability,row.ultraProbability].map(p => number(100*p) + '%').join(' / '))}
+      ${comparison.baseOverflow ? td('Additional XP multiplier', row => factor(row.extraOverflowFactor)) : ''}
+      ${td('Expected tier payout', row => factor(row.expectedRollFactor))}
       ${self.recipientCopies > 1 ? td('Awards to the shared rank', row => factor(row.recipientFactor)) : ''}
       ${td('XP received per boss', row => `<strong title="${precise(row.score)}">${scoreFormat(row.score)}</strong>`)}
-      </tbody></table></div><p class="hint">All attackers use the lineup and tiles shown for this range. Team bonuses provide ${factor(comparison.globalBossFactor)} Boss XP. ${comparison.reference ? `Rank XP and chance use changes from ${esc(comparison.reference.label || 'the recorded team')}. Only chance above each 100% cap adds to spillover; the recorded pool is ${factor(comparison.baselineOverflowFactor)}.${shown.some(row => row.belowCap) ? ' A chance total falls below 100%; payout tiers are still assumed guaranteed, so this comparison does not model proc probability.' : ''}` : `Each additional Super or Ultra EXP chance point adds ${number(comparison.overflowRate)}% to the spillover pool.`}</p>
+      </tbody></table></div><p class="hint">Ultra rolls on Super kills. Each tier pays a base ×3 on success and gains ${number(comparison.overflowRate)}% per chance point above its own 100% cap. The expected tier payout weights all three outcomes and uses an unboosted guaranteed Ultra kill as ×1.${comparison.reference ? ` Rank XP and chances use changes from ${esc(comparison.reference.label || 'the recorded team')}.` : ''}</p>
       </div></td></tr>`;
   }
   function renderExperienceReference() {
@@ -6828,9 +6871,8 @@ window.MILESTONE_REVIEW = {"status":"active-calibrated","expectedHeroes":60,"cap
     $('xp-reference-super').value = reference.superChance;
     $('xp-reference-ultra').value = reference.ultraChance;
     $('xp-reference-all-gm').checked = experienceCaptureGrandMaster;
-    const excess = Math.max(0, reference.superChance - 100) + Math.max(0, reference.ultraChance - 100);
-    const overflow = 1 + (state.settings.baseOverflow + excess * state.settings.overflowRate) / 100;
-    $('xp-reference-context').textContent = `${reference.label || 'Recorded team'} · ${reference.styleId === 'grandMaster' ? 'All heroes used Grand Master in this capture' : 'Capture style: ' + styleName(reference.styleId)} · Displayed Rank EXP +${precise(reference.rankBonus)} · Super ${number(reference.superChance)}% / Ultra ${number(reference.ultraChance)}%. ${number(excess)} excess chance points · Recorded spillover ×${precise(overflow)}, including any configured extra overflow. Team changes adjust these totals without adding the reference team again.`;
+    const roll = ENGINE.experienceRollPayout(reference.superChance,reference.ultraChance,1,1,state.settings.overflowRate,state.settings.baseOverflow,true);
+    $('xp-reference-context').textContent = `${reference.label || 'Recorded team'} · ${reference.styleId === 'grandMaster' ? 'All heroes used Grand Master in this capture' : 'Capture style · ' + styleName(reference.styleId)} · Displayed Rank EXP +${precise(reference.rankBonus)} · Super ${number(reference.superChance)}% (overflow ×${precise(roll.superOverflowFactor)}) · Ultra ${number(reference.ultraChance)}% (overflow ×${precise(roll.ultraOverflowFactor)}).${state.settings.baseOverflow ? ` Additional XP multiplier ×${precise(roll.extraOverflowFactor)}.` : ''} Team changes adjust the recorded chance totals by the difference in contributions.`;
     const mismatches = [['Super', reference.modeledSuperChance, reference.superChance], ['Ultra', reference.modeledUltraChance, reference.ultraChance]]
       .filter(([, modeled, observed]) => modeled > observed + 1e-9)
       .map(([name, modeled, observed]) => `${name}: modeled team +${number(modeled)} pp exceeds the recorded ${number(observed)}% total`);
@@ -7795,7 +7837,7 @@ window.MILESTONE_REVIEW = {"status":"active-calibrated","expectedHeroes":60,"cap
       const types = [...new Set([...Object.keys(ascension), ...Object.keys(milestone), ...Object.keys(synergy), ...Object.keys(combatStyle), ...Object.keys(mapTiles), ...Object.keys(skills)])].filter(type => (!query || `${type} ${statName(type)}`.toLowerCase().includes(query)) && (!focusOnly || related(type))).sort((a, b) => Number(related(b)) - Number(related(a)) || a.localeCompare(b));
       const rows = types.map(type => { const multi = ENGINE.statMode(type) === 'multiply', m = milestone[type] ?? (multi ? 1 : 0), s = synergy[type] ?? (multi ? 1 : 0), c = combatStyle[type] ?? (multi ? 1 : 0), p = mapTiles[type] ?? (multi ? 1 : 0), a = skills[type] ?? (multi ? 1 : 0), asc = ascension[type] ?? (multi ? 1 : 0), total = multi ? m * s * c * p * a * asc : m + s + c + p + a + asc; const boost = /Milestone Bonus|Synergy Bonus|Synergy.*Tier|Tier.*Synergy/.test(type), tileBoost = !global && (type === 'Milestone Bonus' || type === 'Synergy Bonus') && p !== 1; return `<tr><td>${esc(statName(type))}${tileBoost ? `<span class="subline">${xpTiles ? 'Multiplies the owner’s XP effects before rounding' : 'Adds +' + number((p - 1) * 100) + ' percentage points to Grand Master strength'}</span>` : boost ? '<span class="subline">Already applied to the effect values</span>' : type === 'Skill Power (tile)' ? '<span class="subline">Applies to the occupant’s modeled skills</span>' : !isScoredStat(type) ? '<span class="subline">Not included in focus scores</span>' : ''}</td><td class="numeric">${bonusFormat(type, m)}</td><td class="numeric">${bonusFormat(type, s)}</td><td class="numeric">${bonusFormat(type, c)}</td><td class="numeric">${bonusFormat(type, p)}</td><td class="numeric">${bonusFormat(type, a)}</td>${hasAscension ? `<td class="numeric">${bonusFormat(type, asc)}</td>` : ''}<td class="numeric">${bonusFormat(type, total)}</td><td class="muted">${tileBoost && !xpTiles ? 'Add to GM' : multi ? 'Multiply' : isScoredStat(type) ? 'Add' : 'Raw sum'}</td></tr>`; }).join('');
       const overflow = global ? result.overflow : result.heroes[index]?.overflow;
-      const overflowHtml = overflow ? `<div class="overflow-strip"><span>Shared spillover pools</span>${['energy', 'gold', 'experience', 'damage'].filter(key => key !== 'gold' || !state.settings.goldMimicFarming).map(key => `<span>${focusNames[key]}<strong>×${number(overflow[key] ?? 1)}</strong></span>`).join('')}</div>` : '';
+      const overflowHtml = overflow ? `<div class="overflow-strip"><span>Spillover multipliers</span>${['energy', 'gold', 'experience', 'damage'].filter(key => key !== 'gold' || !state.settings.goldMimicFarming).map(key => `<span>${focusNames[key]}<strong>×${number(overflow[key] ?? 1)}</strong></span>`).join('')}</div>` : '';
       let scales = global ? null : result.heroes[index]?.effectiveScales;
       if (xpTiles && scales?.xp) {
         const xp = scales.xp, synergy = xp.synergy * xp.ownerSynergy * xp.synergyTile;
@@ -8613,13 +8655,14 @@ window.MILESTONE_REVIEW = {"status":"active-calibrated","expectedHeroes":60,"cap
   ]) {
     $(id).addEventListener('change', event => {
       const value = key === 'rankXp' ? parseRankXp(event.target.value) : Number(event.target.value);
-      const valid = Number.isFinite(value) && (key === 'rankXp' ? value >= 1 && value <= 1e100 : value >= 100 && value <= 1e9);
+      const minChance = reference === 'xpReference' ? 0 : 100;
+      const valid = String(event.target.value).trim() !== '' && Number.isFinite(value) && (key === 'rankXp' ? value >= 1 && value <= 1e100 : value >= minChance && value <= 1e9);
       const message = $(feedback);
       message.hidden = valid;
       if (!valid) {
         message.textContent = key === 'rankXp'
           ? 'Enter Rank XP from 1 to 1e100. Use a number, K/M/B/T, or scientific notation.'
-          : 'Enter a capped total chance between 100% and 1,000,000,000%.';
+          : `Enter a total chance between ${minChance}% and 1,000,000,000%.`;
         const previous = state.supportRanking[reference][key];
         event.target.value = key === 'rankXp' ? formatRankXp(previous) : previous;
         return;

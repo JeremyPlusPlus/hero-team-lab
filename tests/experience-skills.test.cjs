@@ -143,7 +143,7 @@ test('XP reward skills stay separate from the displayed Rank EXP reference',()=>
   assert.equal(reference.rankFlat,0);
   assert.equal(reference.rankMultiplier,1);
   near(reference.modeledSuperChance,149,'Veteran is part of the displayed total');
-  const reward=archer()*ballista(),expected=reward*(1+1626/100)*(1+(160+350)*.05);
+  const reward=archer()*ballista(),expected=reward*(1+1626/100)*(1+160*.05)*(1+350*.05);
   const result=check(E,team,{...plain,experienceReference:reference},expected);
   near(result.experienceSkills.rewardFactor,reward,'combined named reward effects');
   const row=E.compareExperienceAttackers(result).rows[0];

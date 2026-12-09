@@ -221,7 +221,7 @@ test('energy income is additive while energy amount boosts multiply', () => {
   near(baseline(S, [slot('a', 25)], {baseEnergy: 0}).metrics.energy, 7.8);
 });
 
-test('confirmed capped resource chances use one spillover pool per focused stat', () => {
+test('capped XP chances amplify separate tier payouts alongside the other resource chances', () => {
   const S = synthetic([{id: 'a', milestones: [
     milestone('Crit Chance', 10), milestone('Super Crit Chance', 10), milestone('Ultra Crit Chance', 10),
     milestone('Super Gold Chance', 10), milestone('Ultra Gold Chance', 20),
@@ -232,10 +232,11 @@ test('confirmed capped resource chances use one spillover pool per focused stat'
   near(result.metrics.damage, 2.5);
   near(result.metrics.gold, 2.5);
   near(result.metrics.energy, 15000);
-  near(result.metrics.experience, 1.5);
+  near(result.metrics.experience, 1.4*1.1);
   const withExistingOverflow = baseline(S, [slot('a', 25)], {baseOverflow: 100});
   near(withExistingOverflow.metrics.gold, 3.5);
   near(withExistingOverflow.metrics.energy, 25000);
+  near(withExistingOverflow.metrics.experience,2*1.4*1.1);
 });
 
 test('confirmed bare Super Energy alias contributes chance, not an independent amount factor', () => {
@@ -1053,7 +1054,7 @@ test('all 129 Titan, Sovereign and Warden effects match while preserving duplica
   assert.equal(repeatedPortraits, 3);
 });
 
-test('corrected Veteran and Berserker effects combine experience amount with one chance overflow pool', () => {
+test('Berserker’s Super chance amplifies Veteran’s Super XP amount', () => {
   const S = synthetic([{id: 'veteran', synergies: [synergy('veteran', 3), synergy('veteran', 8)]},
     {id: 'berserker', synergies: [synergy('berserker', 3)]},
     {id: 'warlord'}, {id: 'skymage'}, {id: 'bystander'}]);
@@ -1801,8 +1802,10 @@ test('milestone support includes every hero once and reproduces the captured ran
     assert.equal(h.effects.length, hero(h.id).milestones.filter(m => m.global && m.level <= 15000).length);
     assert.ok(h.effects.every(e => e.global && e.kind === 'milestone' && e.ownerId === h.id));
   }
+  const scale=2.8125*1.1**10;
+  const ranger=(1+.05*scale)*(1+.20*scale)*(1+.25*scale)*(1+.05*5*scale/22.8);
   const expected = {energy: ['ninja', 7.8918602268], damage: ['skymage', 1053.014957788],
-    gold: ['paladin', 491.077372], experience: ['ranger', 9.9594917333]};
+    gold: ['paladin', 491.077372], experience: ['ranger', ranger]};
   for (const [focus, [id, value]] of Object.entries(expected)) {
     const leader = result.heroes.filter(h => h.ranks[focus] === 1);
     assert.equal(leader.length, 1);
@@ -1882,7 +1885,7 @@ test('milestone support context is independent of team flags and irrelevant acco
   assert.equal(JSON.stringify(neutral), JSON.stringify(noisy));
 });
 
-test('milestone support normalizes all five metrics against baseline and keeps chance spillover in one pool', () => {
+test('milestone support normalizes each focus against its own reward baseline', () => {
   const S = synthetic([{id: 'a', milestones: [milestone('Damage', 50), milestone('Damage', 50),
     milestone('Crit Chance', 10), milestone('Super Crit Chance', 20), milestone('Ultra Crit Chance', 30),
     milestone('Kill Gold', 100), milestone('Super Gold Amount', 200),
@@ -1897,7 +1900,7 @@ test('milestone support normalizes all five metrics against baseline and keeps c
       damageReference: {critChance: 110, superChance: 110, ultraChance: 100}});
   const h = result.heroes[0], neutral = result.heroes[1];
   const expected = {damage: [2, 11.25, 5.625], gold: [2, 15, 7.5],
-    experience: [2, 5.625, 2.8125], energy: [4, 54, 13.5], powerMageEnergy: [4, 81, 20.25]};
+    experience: [1.5*1.5, 1.5*1.5*1.65*1.85, 1.65*1.85], energy: [4, 54, 13.5], powerMageEnergy: [4, 81, 20.25]};
   for (const [focus, [base, metric, ratio]] of Object.entries(expected)) {
     near(result.baseline[focus], base, `${focus} baseline`);
     near(h.metrics[focus], metric, `${focus} hand outcome`);
@@ -1919,15 +1922,16 @@ test('XP support ranks Apprentice and Necromancer against the captured Rank XP a
     assert.equal(r.xpReference.ultraChance, 536);
     // Subtract the first 100 points independently for each guaranteed tier.
     near(r.xpReference.excessPoints, (359 - 100) + (536 - 100));
-    near(r.baseline.experience, 35.75);
-    near(r.xpReference.spilloverFactor, 35.75);
+    const superOverflow=1+259*.05, ultraOverflow=1+436*.05;
+    near(r.baseline.experience,superOverflow*ultraOverflow);
+    near(r.xpReference.spilloverFactor,superOverflow*ultraOverflow);
 
     const scale = 1.875 * 1.1 ** 10 * (synergyEvent ? 1.25 : 1);
     const apprentice = r.heroes.find(h => h.id === 'apprentice');
     const necromancer = r.heroes.find(h => h.id === 'necromancer');
     // These are projected gains on the captured reference, not measured swaps.
-    const apprenticeChance = (35.75 + .05 * 7 * scale) / 35.75;
-    const necromancerChance = (35.75 + .05 * (7 + 5) * scale) / 35.75;
+    const apprenticeChance = (ultraOverflow + .05 * 7 * scale) / ultraOverflow;
+    const necromancerChance = (1 + .05 * 7 * scale / superOverflow) * (1 + .05 * 5 * scale / ultraOverflow);
     near(apprentice.xpFactors.rankXp, 1);
     near(apprentice.xpFactors.superAmount, 1 + 10 * scale / 100);
     near(apprentice.xpFactors.ultraAmount, 1);
@@ -1936,7 +1940,7 @@ test('XP support ranks Apprentice and Necromancer against the captured Rank XP a
     near(necromancer.xpFactors.spillover, necromancerChance);
     near(apprentice.multipliers.experience, (1 + 10 * scale / 100) * apprenticeChance);
     near(necromancer.multipliers.experience, (1 + 12 * scale / 6.98e12) * necromancerChance);
-    near(apprentice.metrics.experience, 35.75 * apprentice.multipliers.experience);
+    near(apprentice.metrics.experience,superOverflow*ultraOverflow*apprentice.multipliers.experience);
     assert.ok(apprentice.ranks.experience < necromancer.ranks.experience);
   }
 });
@@ -1952,15 +1956,17 @@ test('editing the XP reference dilutes flat Rank XP and chance while keeping ind
   const emptyReference = fresh.heroes[0], largeReference = current.heroes[0];
   near(emptyReference.xpFactors.rankXp, 1.5);
   near(largeReference.xpFactors.rankXp, 1.005);
-  near(emptyReference.xpFactors.spillover, 2);
-  near(largeReference.xpFactors.spillover, 36.75 / 35.75);
-  near(largeReference.overflow.experience, 36.75);
+  const freshGain=1.3*1.7;
+  const largeGain=(14.25/13.95)*(23.5/22.8);
+  near(emptyReference.xpFactors.spillover,freshGain);
+  near(largeReference.xpFactors.spillover,largeGain);
+  near(largeReference.overflow.experience,14.25*23.5);
   for (const h of [emptyReference, largeReference]) {
     near(h.xpFactors.superAmount, 1.5 * 1.2);
     near(h.xpFactors.ultraAmount, 2);
   }
-  near(emptyReference.multipliers.experience, 1.5 * 2 * 1.5 * 1.2 * 2);
-  near(largeReference.multipliers.experience, 1.005 * (36.75 / 35.75) * 1.5 * 1.2 * 2);
+  near(emptyReference.multipliers.experience, 1.5 * freshGain * 1.5 * 1.2 * 2);
+  near(largeReference.multipliers.experience, 1.005 * largeGain * 1.5 * 1.2 * 2);
   near(current.heroes[1].multipliers.experience, 1);
   assert.ok(largeReference.multipliers.experience < emptyReference.multipliers.experience);
   // The configured generic spillover still affects other outcomes and team
@@ -1972,23 +1978,26 @@ test('editing the XP reference dilutes flat Rank XP and chance while keeping ind
   near(current.baseline.gold, 25);
   const members = [slot('mentor', 25)], teamSettings = {...settings, grandMaster: false, snowFort: false, experienceHero: 0};
   const team = S.evaluate(members, teamSettings);
-  const expectedTeam = (1 + (50 + 99999) / 100) * 1.5 * 1.2 * 2 * 26;
-  near(team.metrics.experience, expectedTeam, 'existing team XP formula');
+  const expectedTeam = (1 + (50 + 99999) / 100) * 1.5 * 1.2 * 2 * 25 * freshGain;
+  near(team.metrics.experience, expectedTeam, 'team XP includes the extra overflow once');
   near(S.makeScorer(teamSettings, 'experience', members)(members), expectedTeam, 'team scorer');
 });
 
-test('XP ranking pools both chance tiers once using the selected rate and excludes the generic baseOverflow', () => {
+test('XP ranking distinguishes excess points on each tier and uses its dedicated reference', () => {
   const S = synthetic([{id: 'split', milestones: [milestone('Super Exp Chance', 5), milestone('Ultra Exp Chance', 15)]},
     {id: 'combined', milestones: [milestone('Ultra Exp Chance', 20)]}, {id: 'amount', milestones: [milestone('Ultra Exp Amount', 10)]}]);
   for (const rate of [0, 5, 10]) for (const baseOverflow of [0, 50000]) {
     const r = S.rankMilestoneSupport({milestoneScale: 1, overflowRate: rate, baseOverflow}, {grandMasterCount: 0});
-    const before = 1 + 695 * rate / 100, after = 1 + 715 * rate / 100;
+    const before=(1+259*rate/100)*(1+436*rate/100);
+    const split=(1+264*rate/100)*(1+451*rate/100);
+    const combined=(1+259*rate/100)*(1+456*rate/100);
     near(r.baseline.experience, before);
-    for (const h of r.heroes.slice(0, 2)) {
+    for (const [h,after] of [[r.heroes[0],split],[r.heroes[1],combined]]) {
       near(h.metrics.experience, after);
       near(h.multipliers.experience, after / before);
     }
-    assert.equal(r.heroes[0].ranks.experience, r.heroes[1].ranks.experience);
+    if (rate===0) assert.equal(r.heroes[0].ranks.experience,r.heroes[1].ranks.experience);
+    else assert.ok(r.heroes[0].ranks.experience<r.heroes[1].ranks.experience);
     near(r.heroes[2].multipliers.experience, 1.1);
   }
 });
@@ -1998,10 +2007,11 @@ test('the XP reference safely recovers invalid input and uses only chance above 
   const run = xpReference => S.rankMilestoneSupport({milestoneScale: 1, overflowRate: 5}, {grandMasterCount: 0, xpReference});
   const atCap = run({rankXp: 0, superChance: 10, ultraChance: '120.5'});
   near(atCap.xpReference.rankXp, 1);
-  near(atCap.xpReference.superChance, 100);
+  near(atCap.xpReference.superChance, 10);
   near(atCap.xpReference.ultraChance, 120.5);
   near(atCap.xpReference.excessPoints, 20.5);
-  near(atCap.heroes[0].multipliers.experience, (1 + 40.5 * .05) / (1 + 20.5 * .05));
+  const ultraReward=9*(1+20.5*.05);
+  near(atCap.heroes[0].multipliers.experience,(.7+.3*ultraReward)/(.9+.1*ultraReward));
   const invalid = run({rankXp: Infinity, superChance: ' ', ultraChance: null}).xpReference;
   assert.equal(invalid.rankXp, 6.98e12);
   assert.equal(invalid.superChance, 359);

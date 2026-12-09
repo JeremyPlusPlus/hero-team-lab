@@ -140,6 +140,8 @@ test('account-wide climbs give the same teams, scores and rank costs with empty 
     const options={scope:'account',levelMode,addedHeroLevel:200};
     const baseline=E.rankExperienceClimb([],{...account,experienceLeveler:null},['target'],options);
     assert.equal(baseline.scope,'account');
+    assert.equal(baseline.from,1500);
+    assert.equal(baseline.to,4500);
     assert.equal(baseline.baseLevelerIndex,null);
     assert.deepEqual(Array.from(baseline.baseTeam),[]);
     assert.deepEqual(Array.from(baseline.rows,r=>r.id).sort(),['archer','ballista','target','veteran']);
@@ -149,8 +151,17 @@ test('account-wide climbs give the same teams, scores and rank costs with empty 
     }
     for(const row of baseline.rows) {
       assert.ok(row.rank);
+      const ascensions=account.heroAscensionCounts[row.id]??0;
+      let nextRank=1500;
+      for(const stage of row.stages) {
+        assert.equal(stage.from,nextRank);
+        nextRank=stage.to+1;
+        near(stage.xpCost,E.experienceRankThreshold(nextRank,ascensions)-E.experienceRankThreshold(stage.from,ascensions));
+      }
+      assert.equal(nextRank,4500);
       near(row.stages.reduce((total,stage)=>total+stage.xpCost,0),
-        E.experienceRankThreshold(4500,account.heroAscensionCounts[row.id]??0));
+        E.experienceRankThreshold(4500,ascensions)-E.experienceRankThreshold(1500,ascensions));
+      near(row.effort,row.stages.reduce((total,stage)=>total+stage.xpCost/stage.score,0));
       for(const stage of row.stages) {
         assert.equal(stage.team.length,10);
         assert.equal(stage.team[stage.levelerIndex].id,row.id);
@@ -165,6 +176,68 @@ test('account-wide climbs give the same teams, scores and rank costs with empty 
     }
   }
   assert.equal(JSON.stringify(configs),original);
+});
+
+test('account candidates tied by rank 1500 stay tied unless an unlock changes their XP within the comparison',()=>{
+  function compare(laterUnlock) {
+    const hero=level=>({milestones:[{level,type:'Boss Exp',value:1000}],
+      synergies:[{tier:4,requires:['veteran'],type:'Super Exp Amount',value:20}]});
+    const E=load({archer:hero(100),ballista:hero(laterUnlock)});
+    return E.rankExperienceClimb([],bare,[],
+      {scope:'account',levelMode:'suggest',addedHeroLevel:2500,costForLevel:()=>1});
+  }
+  const baseline=compare(100),beforeStart=compare(1250),duringClimb=compare(2000);
+  const ordered=result=>Array.from(result.rows,r=>[r.id,r.rank,r.effort]);
+  assert.deepEqual(ordered(beforeStart),ordered(baseline));
+  const early=get(beforeStart,'archer'),late=get(beforeStart,'ballista');
+  assert.equal(early.rank,late.rank);
+  assert.equal(late.stages[0].from,1500);
+  assert.ok(late.stages[0].synergies.some(s=>s.ownerId==='ballista' && s.tier===4 && s.candidateOwned));
+  const delayed=get(duringClimb,'ballista');
+  assert.equal(at(delayed,1499),undefined);
+  assert.ok(at(delayed,1999).score<at(late,1999).score);
+  near(at(delayed,2000).score,at(late,2000).score);
+  assert.ok(delayed.effort>late.effort);
+  assert.ok(delayed.rank>get(duringClimb,'archer').rank);
+});
+
+test('account cost inputs use exactly the transitions from 1500 to 4499',()=>{
+  const E=load(), options={scope:'account'}, seen=[];
+  function consume(extra) {
+    const climb=E.createExperienceClimb([],bare,[],{...options,...extra});
+    assert.equal(climb.from,1500);
+    assert.equal(climb.to,4500);
+    const stages=Array.from(climb.stagesFor('archer'));
+    assert.equal(stages[0].from,1500);
+    assert.equal(stages.at(-1).to,4499);
+    return stages.map(s=>s.xpCost);
+  }
+  const costs=Array.from({length:3000},(_,i)=>100+i);
+  const byFunction=consume({costForLevel:(rank,id)=>{
+    assert.equal(id,'archer');
+    seen.push(rank);
+    return costs[rank-1500];
+  }});
+  assert.deepEqual(seen,Array.from({length:3000},(_,i)=>1500+i));
+  assert.deepEqual(consume({levelCosts:costs}),byFunction);
+  assert.deepEqual(consume({levelCosts:[...Array(1499).fill(1e12),...costs]}),byFunction);
+  assert.equal(byFunction.reduce((sum,n)=>sum+n,0),costs.reduce((sum,n)=>sum+n,0));
+  assert.throws(()=>consume({levelCosts:costs.slice(1)}));
+});
+
+test('team climb, one-level ranking and the team planner can still start at rank 1',()=>{
+  const E=load(),allowed=['target'];
+  const teamClimb=E.createExperienceClimb(board,bare,allowed);
+  assert.equal(teamClimb.from,1);
+  assert.equal(teamClimb.to,4500);
+  assert.equal(teamClimb.stagesFor('target').next().value.from,1);
+  const oneLevel=E.rankExperienceLevelers(board,bare,allowed,{level:1});
+  assert.equal(oneLevel.level,1);
+  assert.ok(get(oneLevel,'target').score>0);
+  const ranges=E.experienceRanges(board,bare);
+  assert.equal(ranges[0].from,1);
+  assert.equal(ranges.at(-1).to,4500);
+  assert.equal(E.suggestExperienceRange(board,bare,allowed,1).from,1);
 });
 
 test('account-wide climbs default to 15,000 bought support levels and respect capacity on small rosters',()=>{

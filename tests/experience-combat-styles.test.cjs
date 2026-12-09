@@ -91,7 +91,7 @@ test('all copies share the first explicit support style and use their lowest lev
 test('the selected leveling hero style overrides stored support styles on every copy',()=>{
   const E=load([{id:'trainee'},{id:'support'}]);
   const team=[slot('trainee',500,'magnate'),slot('trainee',15000,'tycoon'),slot('support',15000,'magnate')];
-  const result=check(E,team,{...plain,experienceStyle:'expFactory'},2*1.65*1.12);
+  const result=check(E,team,{...plain,experienceStyle:'expFactory'},2*1.5*1.15*1.12);
   assert.equal(result.style.count,0);
   assert.equal(result.heroes[1].level,500);
   assert.equal(result.effects.filter(effect=>effect.ownerId==='trainee'&&effect.styleName==='Exp Factory'&&effect.type==='Boss Exp').length,2);

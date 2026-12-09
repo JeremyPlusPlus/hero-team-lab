@@ -560,13 +560,12 @@
   }
   function renderXpFactors(hero, reference) {
     const factors = hero.xpFactors;
-    const addedChance = (hero.bonuses['Super Exp Chance'] || 0) + (hero.bonuses['Ultra Exp Chance'] || 0);
+    const superChance = Math.max(0,reference.superChance + (hero.bonuses['Super Exp Chance'] || 0));
+    const ultraChance = Math.max(0,reference.ultraChance + (hero.bonuses['Ultra Exp Chance'] || 0));
     const rows = [
       ['Rank XP', '+' + number(hero.bonuses['Rank Exp'] || 0) + ' on ' + formatRankXp(reference.rankXp), factors.rankXp],
       ...(factors.rankMultiplier > 1 ? [['Global Rank EXP', 'Saved ascension upgrade', factors.rankMultiplier]] : []),
-      ['Super XP Amount', 'Multiplier on current payout', factors.superAmount],
-      ['Ultra XP Amount', 'Multiplier on current payout', factors.ultraAmount],
-      ['Chance spillover', '+' + number(addedChance) + ' pp on ' + number(reference.excessPoints) + ' excess pp', factors.spillover]
+      ['Expected tier payout', `Super ${number(superChance)}% (amount ×${precise(factors.superAmount)}) · Ultra ${number(ultraChance)}% (amount ×${precise(factors.ultraAmount)})`, factors.tierPayout]
     ];
     return `<p class="support-detail-label">Experience gain · ${supportMultiplier(hero.multipliers.experience)}</p><div class="support-effect-scroll"><table><thead><tr><th>Factor</th><th>Applied to</th><th class="numeric">XP gain</th></tr></thead><tbody>${rows.map(([label, basis, factor]) => `<tr><td>${label}</td><td>${basis}</td><td class="numeric">×${precise(factor)}</td></tr>`).join('')}</tbody></table></div>`;
   }
@@ -761,7 +760,7 @@
           if (!stages) {
             heroId = queue.shift();
             stages = session.stagesFor(heroId);
-            activeRanks.set(heroId, 1);
+            activeRanks.set(heroId, session.from);
           }
           const step = stages.next();
           if (step.done) { stages = null; receive(step.value); }
@@ -793,7 +792,7 @@
         if (!workers.has(worker) || !current()) return;
         heroId = queue.shift();
         if (!heroId) { worker.terminate(); workers.delete(worker); return; }
-        activeRanks.set(heroId,1);
+        activeRanks.set(heroId,session.from);
         try { worker.postMessage(first ? {input,heroId} : {heroId}); }
         catch { fallback(); }
       }
@@ -891,7 +890,7 @@
     const currentRank = state.settings.heroRanks[row.id];
     const rankLabel = currentRank ? ` · Current rank ${number(currentRank)}` : '';
     return `${title}<p class="support-detail-label">${climbEffort(row.relativeEffort)} the effort of the fastest hero · Ascension ${number(row.ascensionCount)}${rankLabel}</p>
-      <details class="ranking-reference"><summary>Breakdown of the whole climb</summary><div class="support-effect-scroll"><table><thead><tr><th>From → to rank</th><th class="numeric">XP per boss index</th><th class="numeric">Share of effort</th><th>New active XP links</th></tr></thead><tbody>${ranges}</tbody></table></div></details>
+      <details class="ranking-reference"><summary>Breakdown by rank range</summary><div class="support-effect-scroll"><table><thead><tr><th>From → to rank</th><th class="numeric">XP per boss index</th><th class="numeric">Share of effort</th><th>Starting or newly active XP links</th></tr></thead><tbody>${ranges}</tbody></table></div></details>
       <label class="field xp-stage-field">Inspect a rank range<select id="support-xp-stage">${options}</select></label>
       <p class="support-detail-label">Rank ${stageRange(stage)} · ${stageShare(stage)} of climb effort · ${scoreFormat(stage.score)} XP per boss index</p>${renderClimbLineup(stage, settings, state.supportRanking.xpClimbLevelMode === 'permanent')}${renderXpPlacement(row, stage, report, settings, true)}`;
   }
@@ -923,7 +922,7 @@
       return;
     }
     $('support-context').textContent = climb
-      ? `Account roster · Rank 1 → 4,500. Each hero gets a fresh team search at every relevant unlock using your account upgrades. ${state.supportRanking.xpClimbLevelMode === 'permanent' ? 'All slots use the support run level for milestones. Synergies use permanent ranks.' : 'The leveling hero’s level advances at each unlock.'} ${running ? 'Ranks are provisional among completed heroes.' : 'The fastest climb is 1.00×.'} Effort sums the XP needed in each range divided by XP per boss, assuming equal kill rates. ${nextEligible ? 'A candidate with a recorded rank of at least 5,000 starts one ascension higher.' : 'Each candidate uses its current ascension.'} Unentered ascension counts use 0.`
+      ? `Account roster · Rank ${number(report.from)} → ${number(report.to)}. Each hero starts with the bonuses unlocked by rank ${number(report.from)}. Team Lab searches again at each relevant unlock. ${state.supportRanking.xpClimbLevelMode === 'permanent' ? 'All slots use the support run level for milestones. Synergies use permanent ranks.' : 'The leveling hero’s level advances at each unlock.'} ${running ? 'Ranks are provisional among completed heroes.' : 'The fastest climb is 1.00×.'} Effort sums the XP needed in each range divided by XP per boss, assuming equal kill rates. ${nextEligible ? 'A candidate with a recorded rank of at least 5,000 starts one ascension higher.' : 'Each candidate uses its current ascension.'} Unentered ascension counts use 0.`
       : `Using Team ${side} as the starting point, compare each hero at level ${number(level)}. A higher XP per boss index means faster leveling at equal XP requirements and kill rates.`;
     if (nextEligible && !running) {
       const ready = report.rows.filter(hero => hero.rank != null && settings.heroRanks[hero.id] >= 5000);
@@ -1018,7 +1017,7 @@
     $('support-rank-xp').value = formatRankXp(xp.rankXp);
     $('support-super-xp-chance').value = xp.superChance;
     $('support-ultra-xp-chance').value = xp.ultraChance;
-    $('support-xp-context').textContent = `${number(xp.excessPoints)} excess chance points give ×${precise(xp.spilloverFactor)} XP spillover before adding a hero.`;
+    $('support-xp-context').textContent = `Before adding a hero, Super overflow is ×${precise(xp.superOverflowFactor)} and Ultra overflow is ×${precise(xp.ultraOverflowFactor)}. Ultra rolls on Super kills.`;
     const skillContext = report.damageSupportContext;
     let scenario = '';
     if (isDamageFocus()) scenario = !skillContext.enabled ? ' Support skills are off.'
@@ -1420,11 +1419,14 @@
       ${td('Attacker’s XP tile', row => factor(row.attackerTileFactor ?? 1))}
       ${td('Super / Ultra XP amount', row => `${factor(row.superAmountFactor)} / ${factor(row.ultraAmountFactor)}`)}
       ${td('Personal EXP chance', row => `Super +${number(row.personalSuperChance)} pp · Ultra +${number(row.personalUltraChance)} pp`)}
-      ${comparison.reference ? td('Total Super / Ultra EXP chance', row => `${number(row.totalSuperChance)}% / ${number(row.totalUltraChance)}%`) + td('Chance above the 100% caps', row => `${number(row.excessPoints)} pp`) : ''}
-      ${td('Chance spillover', row => factor(row.overflowFactor))}
+      ${td('Total Super / Ultra EXP chance', row => `${number(row.totalSuperChance)}% / ${number(row.totalUltraChance)}%`)}
+      ${td('Super / Ultra overflow', row => `${factor(row.superOverflowFactor)} / ${factor(row.ultraOverflowFactor)}`)}
+      ${td('Normal / Super only / Ultra', row => [row.normalProbability,row.superProbability,row.ultraProbability].map(p => number(100*p) + '%').join(' / '))}
+      ${comparison.baseOverflow ? td('Additional XP multiplier', row => factor(row.extraOverflowFactor)) : ''}
+      ${td('Expected tier payout', row => factor(row.expectedRollFactor))}
       ${self.recipientCopies > 1 ? td('Awards to the shared rank', row => factor(row.recipientFactor)) : ''}
       ${td('XP received per boss', row => `<strong title="${precise(row.score)}">${scoreFormat(row.score)}</strong>`)}
-      </tbody></table></div><p class="hint">All attackers use the lineup and tiles shown for this range. Team bonuses provide ${factor(comparison.globalBossFactor)} Boss XP. ${comparison.reference ? `Rank XP and chance use changes from ${esc(comparison.reference.label || 'the recorded team')}. Only chance above each 100% cap adds to spillover; the recorded pool is ${factor(comparison.baselineOverflowFactor)}.${shown.some(row => row.belowCap) ? ' A chance total falls below 100%; payout tiers are still assumed guaranteed, so this comparison does not model proc probability.' : ''}` : `Each additional Super or Ultra EXP chance point adds ${number(comparison.overflowRate)}% to the spillover pool.`}</p>
+      </tbody></table></div><p class="hint">Ultra rolls on Super kills. Each tier pays a base ×3 on success and gains ${number(comparison.overflowRate)}% per chance point above its own 100% cap. The expected tier payout weights all three outcomes and uses an unboosted guaranteed Ultra kill as ×1.${comparison.reference ? ` Rank XP and chances use changes from ${esc(comparison.reference.label || 'the recorded team')}.` : ''}</p>
       </div></td></tr>`;
   }
   function renderExperienceReference() {
@@ -1439,9 +1441,8 @@
     $('xp-reference-super').value = reference.superChance;
     $('xp-reference-ultra').value = reference.ultraChance;
     $('xp-reference-all-gm').checked = experienceCaptureGrandMaster;
-    const excess = Math.max(0, reference.superChance - 100) + Math.max(0, reference.ultraChance - 100);
-    const overflow = 1 + (state.settings.baseOverflow + excess * state.settings.overflowRate) / 100;
-    $('xp-reference-context').textContent = `${reference.label || 'Recorded team'} · ${reference.styleId === 'grandMaster' ? 'All heroes used Grand Master in this capture' : 'Capture style: ' + styleName(reference.styleId)} · Displayed Rank EXP +${precise(reference.rankBonus)} · Super ${number(reference.superChance)}% / Ultra ${number(reference.ultraChance)}%. ${number(excess)} excess chance points · Recorded spillover ×${precise(overflow)}, including any configured extra overflow. Team changes adjust these totals without adding the reference team again.`;
+    const roll = ENGINE.experienceRollPayout(reference.superChance,reference.ultraChance,1,1,state.settings.overflowRate,state.settings.baseOverflow,true);
+    $('xp-reference-context').textContent = `${reference.label || 'Recorded team'} · ${reference.styleId === 'grandMaster' ? 'All heroes used Grand Master in this capture' : 'Capture style · ' + styleName(reference.styleId)} · Displayed Rank EXP +${precise(reference.rankBonus)} · Super ${number(reference.superChance)}% (overflow ×${precise(roll.superOverflowFactor)}) · Ultra ${number(reference.ultraChance)}% (overflow ×${precise(roll.ultraOverflowFactor)}).${state.settings.baseOverflow ? ` Additional XP multiplier ×${precise(roll.extraOverflowFactor)}.` : ''} Team changes adjust the recorded chance totals by the difference in contributions.`;
     const mismatches = [['Super', reference.modeledSuperChance, reference.superChance], ['Ultra', reference.modeledUltraChance, reference.ultraChance]]
       .filter(([, modeled, observed]) => modeled > observed + 1e-9)
       .map(([name, modeled, observed]) => `${name}: modeled team +${number(modeled)} pp exceeds the recorded ${number(observed)}% total`);
@@ -2406,7 +2407,7 @@
       const types = [...new Set([...Object.keys(ascension), ...Object.keys(milestone), ...Object.keys(synergy), ...Object.keys(combatStyle), ...Object.keys(mapTiles), ...Object.keys(skills)])].filter(type => (!query || `${type} ${statName(type)}`.toLowerCase().includes(query)) && (!focusOnly || related(type))).sort((a, b) => Number(related(b)) - Number(related(a)) || a.localeCompare(b));
       const rows = types.map(type => { const multi = ENGINE.statMode(type) === 'multiply', m = milestone[type] ?? (multi ? 1 : 0), s = synergy[type] ?? (multi ? 1 : 0), c = combatStyle[type] ?? (multi ? 1 : 0), p = mapTiles[type] ?? (multi ? 1 : 0), a = skills[type] ?? (multi ? 1 : 0), asc = ascension[type] ?? (multi ? 1 : 0), total = multi ? m * s * c * p * a * asc : m + s + c + p + a + asc; const boost = /Milestone Bonus|Synergy Bonus|Synergy.*Tier|Tier.*Synergy/.test(type), tileBoost = !global && (type === 'Milestone Bonus' || type === 'Synergy Bonus') && p !== 1; return `<tr><td>${esc(statName(type))}${tileBoost ? `<span class="subline">${xpTiles ? 'Multiplies the owner’s XP effects before rounding' : 'Adds +' + number((p - 1) * 100) + ' percentage points to Grand Master strength'}</span>` : boost ? '<span class="subline">Already applied to the effect values</span>' : type === 'Skill Power (tile)' ? '<span class="subline">Applies to the occupant’s modeled skills</span>' : !isScoredStat(type) ? '<span class="subline">Not included in focus scores</span>' : ''}</td><td class="numeric">${bonusFormat(type, m)}</td><td class="numeric">${bonusFormat(type, s)}</td><td class="numeric">${bonusFormat(type, c)}</td><td class="numeric">${bonusFormat(type, p)}</td><td class="numeric">${bonusFormat(type, a)}</td>${hasAscension ? `<td class="numeric">${bonusFormat(type, asc)}</td>` : ''}<td class="numeric">${bonusFormat(type, total)}</td><td class="muted">${tileBoost && !xpTiles ? 'Add to GM' : multi ? 'Multiply' : isScoredStat(type) ? 'Add' : 'Raw sum'}</td></tr>`; }).join('');
       const overflow = global ? result.overflow : result.heroes[index]?.overflow;
-      const overflowHtml = overflow ? `<div class="overflow-strip"><span>Shared spillover pools</span>${['energy', 'gold', 'experience', 'damage'].filter(key => key !== 'gold' || !state.settings.goldMimicFarming).map(key => `<span>${focusNames[key]}<strong>×${number(overflow[key] ?? 1)}</strong></span>`).join('')}</div>` : '';
+      const overflowHtml = overflow ? `<div class="overflow-strip"><span>Spillover multipliers</span>${['energy', 'gold', 'experience', 'damage'].filter(key => key !== 'gold' || !state.settings.goldMimicFarming).map(key => `<span>${focusNames[key]}<strong>×${number(overflow[key] ?? 1)}</strong></span>`).join('')}</div>` : '';
       let scales = global ? null : result.heroes[index]?.effectiveScales;
       if (xpTiles && scales?.xp) {
         const xp = scales.xp, synergy = xp.synergy * xp.ownerSynergy * xp.synergyTile;
@@ -3224,13 +3225,14 @@
   ]) {
     $(id).addEventListener('change', event => {
       const value = key === 'rankXp' ? parseRankXp(event.target.value) : Number(event.target.value);
-      const valid = Number.isFinite(value) && (key === 'rankXp' ? value >= 1 && value <= 1e100 : value >= 100 && value <= 1e9);
+      const minChance = reference === 'xpReference' ? 0 : 100;
+      const valid = String(event.target.value).trim() !== '' && Number.isFinite(value) && (key === 'rankXp' ? value >= 1 && value <= 1e100 : value >= minChance && value <= 1e9);
       const message = $(feedback);
       message.hidden = valid;
       if (!valid) {
         message.textContent = key === 'rankXp'
           ? 'Enter Rank XP from 1 to 1e100. Use a number, K/M/B/T, or scientific notation.'
-          : 'Enter a capped total chance between 100% and 1,000,000,000%.';
+          : `Enter a total chance between ${minChance}% and 1,000,000,000%.`;
         const previous = state.supportRanking[reference][key];
         event.target.value = key === 'rankXp' ? formatRankXp(previous) : previous;
         return;

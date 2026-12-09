@@ -41,13 +41,13 @@ test('each style unlocks at its listed level and keeps its personal and global e
     {level: 299, style: 'commander', applied: 'none', xp: 2},
     {level: 300, style: 'commander', xp: 2, damage: 1.25 * .5, gold: 1.25},
     {level: 499, style: 'expFactory', applied: 'none', xp: 2},
-    {level: 500, style: 'expFactory', xp: 2 * 2 * (1 + .05 * 13), damage: 1.15},
+    {level: 500, style: 'expFactory', xp: 2 * 2 * 1.5 * 1.15, damage: 1.15},
     {level: 999, style: 'none', xp: 2},
     {level: 1000, style: 'none', xp: 2 * 2},
     {level: 1249, style: 'tycoon', applied: 'none', xp: 2 * 2},
     {level: 1250, style: 'tycoon', xp: 2 * 2 * 1.05, damage: .05, gold: 1.35},
     {level: 2499, style: 'industrialist', applied: 'none', xp: 2 * 2},
-    {level: 2500, style: 'industrialist', xp: 2 * 2 * 2 * 1.4 * 1.75 * (1 + .05 * 20), gold: .01}
+    {level: 2500, style: 'industrialist', xp: 2 * 2 * 2 * 1.4 * 1.75 * 1.75 * 1.25, gold: .01}
   ];
   for (const c of cases) {
     const result = compare(engine, [slot('trainee', c.level)], {...settings, experienceStyle: c.style}, c.xp);
@@ -103,7 +103,8 @@ test('Militia vs Veteran attributes each boss bonus and isolates the Factory cha
   near(militia.personalSuperChance,10,'Factory super chance');
   near(militia.personalUltraChance,3,'Factory ultra chance');
   assert.deepEqual(Array.from(militia.chanceSources,source=>source.value),[10,3]);
-  near(militia.overflowFactor-veteran.overflowFactor,.65,'13 points at 5% per point');
+  near(militia.superOverflowFactor-veteran.superOverflowFactor,.5,'10 Super chance points');
+  near(militia.ultraOverflowFactor-veteran.ultraOverflowFactor,.15,'3 Ultra chance points');
   const tied = inspect(500,{experienceStyle:'expFactory',overflowRate:0});
   near(tied.rows[0].score,tied.rows[1].score,'same boss XP with chance spillover off');
   near(inspect(999).rows[0].personalBossFactor,2,'only Factory supplies Boss XP until level 1,000');
@@ -155,9 +156,9 @@ test('every leveling copy supplies the selected global style and receives its pe
     {id: 'support', milestones: [milestone('Rank Exp', 100, true)]}]);
   const styles = [
     {id: 'commander', level: 300, synergy: .04, xp: copies => 1, damage: copies => 1.25 ** copies * .5},
-    {id: 'expFactory', level: 500, synergy: 0, xp: copies => 2 * 1.65, damage: copies => 1.15 ** copies},
+    {id: 'expFactory', level: 500, synergy: 0, xp: copies => 2 * 1.5 * 1.15, damage: copies => 1.15 ** copies},
     {id: 'tycoon', level: 1250, synergy: .05, xp: copies => 2 * 1.05 ** copies, damage: copies => .05},
-    {id: 'industrialist', level: 2500, synergy: 0, xp: copies => 4 * 1.4 * 1.75 * 2, damage: copies => 1},
+    {id: 'industrialist', level: 2500, synergy: 0, xp: copies => 4 * 1.4 * 1.75 * 1.75 * 1.25, damage: copies => 1},
     {id: 'magnate', level: 4000, synergy: .08, xp: copies => 2 * 1.12 ** copies, damage: copies => .01}
   ];
   for (const copies of [2, 3]) for (const style of styles) for (const stacking of ['multiply', 'add']) {
@@ -233,7 +234,7 @@ test('Veteran shares one attacker payout and changing attackers changes the side
     milestone('Boss Exp', 50), milestone('Kill Gold', 100), milestone('Damage', 200)]}, {id: 'veteran'}]);
   const team = [slot('trainee', 500), slot('carrier', 1000)];
   const config = {...settings, experienceStyle: 'expFactory', experienceAttacker: 'best'};
-  const own = 2 * (1 + .05 * 13);
+  const own = 2 * 1.5 * 1.15;
   const direct = compare(engine, team, config, own);
   assert.equal(direct.experiencePlan.attackerIndex, 0);
   compare(engine, team, {...config, experienceAttacker: 1}, 0);
@@ -244,7 +245,7 @@ test('Veteran shares one attacker payout and changing attackers changes the side
   assert.equal(result.experiencePlan.attackerIndex, 1);
   near(result.metrics.damage, 3 * 1.15, 'carrier gets the global attack speed bonus');
   near(result.metrics.gold, 2, 'carrier gold');
-  const self = 2 * (1 + .05 * (13 + 106));
+  const self = 2 * (1 + .05 * (10 + 106)) * 1.15;
   compare(engine, sharedTeam, {...config, experienceAttacker: 'self'}, self);
   assert.equal(compare(engine, sharedTeam, config, Math.max(shared, self)).experiencePlan.attackerIndex, 1);
 });

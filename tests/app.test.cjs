@@ -136,9 +136,10 @@ function load(candidate, rankLevelers, rankClimb, {WorkerClass, stepThroughClimb
   engine.createExperienceClimb = (team, settings, allowed, options = {}) => {
     xpClimbCalls.push({team:clone(team), settings:clone(settings), allowed:clone(allowed),options:clone(options)});
     const report=rankClimb ? rankClimb(team, settings, allowed, options)
-      : {from:1, to:4500, baseTeam:clone(team), baseLevelerIndex:settings.experienceLeveler, rows:[]};
+      : {from:1500, to:4500, baseTeam:clone(team), baseLevelerIndex:settings.experienceLeveler, rows:[]};
     const staged = WorkerClass || stepThroughClimb;
     return {
+      from:report.from,
       candidateIds: staged ? report.rows.map(row=>row.id) : [],
       report: rows => staged ? {...report, rows} : report,
       *stagesFor(id) {
@@ -1902,8 +1903,8 @@ test('Experience defaults and old default saves use captured account totals whil
   assert.match(reference.label, /Wizard|Viking/);
   assert.equal(app.elements.get('xp-reference-mode').value, 'reference');
   assert.equal(app.elements.get('xp-rank-base').disabled, true);
-  assert.match(app.elements.get('xp-reference-context').textContent, /510 excess chance points/);
-  assert.match(app.elements.get('xp-reference-context').textContent, /×26.5/);
+  assert.match(app.elements.get('xp-reference-context').textContent, /Super 260% \(overflow ×9\)/);
+  assert.match(app.elements.get('xp-reference-context').textContent, /Ultra 450% \(overflow ×18\.5\)/);
   assert.match(app.elements.get('xp-reference-warning').textContent, /Ultra: modeled team/);
   assert.match(app.elements.get('xp-reference-warning').textContent, /check support levels, event and skill settings/);
   for (const base of [undefined, 100, 66000000]) {
@@ -1959,7 +1960,7 @@ test('capturing displayed XP totals preserves the measured team and routes the a
   for (const settings of rangeSettings) assert.deepEqual(settings.experienceReference, captured);
   await app.click('xp-plan-results', {xpCompare:'0'});
   assert.match(app.elements.get('xp-plan-results').innerHTML, /Total Super \/ Ultra EXP chance/);
-  assert.match(app.elements.get('xp-plan-results').innerHTML, /Chance above the 100% caps/);
+  assert.match(app.elements.get('xp-plan-results').innerHTML, /Super \/ Ultra overflow/);
   const exported = await app.export(), imported = load(); await imported.import(exported);
   for (const restored of [load(exported), imported]) assert.deepEqual(restored.state().settings.experienceReference, captured);
   await app.click('xp-reference-a');
@@ -1979,6 +1980,28 @@ test('XP reference edits reject invalid totals and malformed imported captures w
   const before = app.state(); await app.import(invalid);
   assert.deepEqual(app.state(), before);
   assert.match(app.elements.get('alert').textContent, /reference is invalid/);
+});
+
+test('a below-cap XP capture shows the nested rolls and probability-weighted boss payout', async () => {
+  const app = load(xpTileFixture(false));
+  await app.change('xp-reference-mode', null, 'reference');
+  await app.change('xp-reference-super', null, 50);
+  await app.change('xp-reference-ultra', null, 50);
+  await app.check('xp-reference-all-gm', false);
+  await app.click('xp-reference-b');
+  const capture = app.state().settings.experienceReference;
+  await app.click('xp-plan-build');
+  await app.flush();
+  await app.click('xp-plan-results', {xpCompare:'0'});
+  const payouts = app.elements.get('xp-plan-results').innerHTML.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  assert.match(payouts, /Total Super \/ Ultra EXP chance 50% \/ 50%/);
+  assert.match(payouts, /Super \/ Ultra overflow ×1 \/ ×1/);
+  assert.match(payouts, /Normal \/ Super only \/ Ultra 50% \/ 25% \/ 25%/);
+  // (0.5 × 1 + 0.25 × 3 + 0.25 × 9) / 9, then ×1.20 for the killer’s tile.
+  const tierFactor = Number(payouts.match(/Expected tier payout ×([\d.]+)/)?.[1]);
+  assert.ok(Math.abs(tierFactor - 3.5 / 9) < 1e-7);
+  assert.match(payouts, /XP received per boss 0\.47/);
+  assert.deepEqual(app.state().settings.experienceReference, capture);
 });
 
 test('reported pre-team Gold and Damage chance defaults migrate once and keep independent references', async () => {
@@ -2235,6 +2258,8 @@ test('the route groups score-only changes and applies a recommendation outside t
   const initial = app.state(), panel = initial.focusTeams.experience, leveler = panel.levelingTargets.b;
   const config = {...initial.settings, experienceLeveler: leveler};
   const ranges = app.engine.experienceRanges(panel.teams.b, config);
+  assert.equal(ranges[0].from,1,'the Team B leveling plan includes ranks below the account comparison');
+  assert.equal(ranges.at(-1).to,4500);
   const expected = app.engine.suggestExperienceRange(panel.teams.b, config, initial.allowed, 2500);
   await app.click('xp-plan-build');
   await app.flush();
@@ -2243,7 +2268,7 @@ test('the route groups score-only changes and applies a recommendation outside t
   assert.ok(ranges.length > 3, 'this fixture has internal unlocks without a new action');
   assert.equal((table.match(/data-xp-apply=/g) || []).length, 3);
   for (const span of ['1–499','500–2,499','2,500–4,500']) assert.ok(table.includes(span), span);
-  assert.match(table,/259\.71–519\.42/,'a payout change appears within its recommendation');
+  assert.match(table,/292\.22–584\.44/,'a payout change appears within its recommendation');
   assert.match(app.elements.get('xp-plan-status').textContent, /3 recommendations/);
   assert.match(table, /Via Veteran’s Exp Share/);
   assert.match(table, /Industrialist/);
@@ -2280,7 +2305,7 @@ test('grouped comparisons use the current stage, allow payout previews, and appl
   const text = html => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
   assert.match(text(expanded()), /Level 1,000 unlock \+100%/);
   assert.match(text(expanded()), /Boss kills at levels 1,000–1,249/);
-  assert.match(text(expanded()), /519\.42/,'level 1,200 receives both Boss XP bonuses');
+  assert.match(text(expanded()), /584\.44/,'level 1,200 receives both Boss XP bonuses');
   assert.match(results.innerHTML, /data-xp-preview="1"/);
   await app.change('xp-plan-results', {xpPreview: String(index)}, 560);
   const comparison = expanded();
@@ -2292,8 +2317,10 @@ test('grouped comparisons use the current stage, allow payout previews, and appl
   assert.match(text(comparison), /Militia · Slot 1 Leveler attacks Veteran · Slot 2 Via Exp Share/);
   assert.deepEqual(factors['Personal Boss XP'], ['×2 Exp Factory +100%', '×2 Level 1,000 unlock +100%']);
   assert.deepEqual(factors['Personal EXP chance'], ['Super +10 pp · Ultra +3 pp', 'Super +0 pp · Ultra +0 pp']);
-  assert.deepEqual(factors['Chance spillover'], ['×6.95', '×6.3']);
-  assert.deepEqual(factors['XP received per boss'], ['259.71', '235.42'],
+  assert.deepEqual(factors['Super / Ultra overflow'], ['×6.8 / ×1.15', '×6.3 / ×1']);
+  assert.deepEqual(factors['Normal / Super only / Ultra'], ['0% / 0% / 100%', '0% / 0% / 100%']);
+  assert.deepEqual(factors['Expected tier payout'], ['×135.286', '×108.99']);
+  assert.deepEqual(factors['XP received per boss'], ['292.22', '235.42'],
     'self and shared XP both receive one complete kill payout with Veteran’s 258% share chance capped at 100%');
   assert.deepEqual(app.state(), saved, 'inspecting payouts leaves levels and teams intact');
   await app.click('xp-plan-results', {xpApply: String(index)});
@@ -3089,6 +3116,10 @@ test('Experience ranks who to level on the selected team and keeps ranking previ
   const second = app.xpRankingCalls.at(-1);
   assert.deepEqual(second.team.map(s => s.id),lineups.b.map(s => s.id));
   assert.equal(second.settings.heroAscensions.archer.milestoneLevel,2);
+  await app.change('support-xp-team-level',null,1);
+  await settleRankings();
+  assert.equal(app.xpRankingCalls.at(-1).level,1);
+  assert.deepEqual(supportRankingRows(app).map(row=>row.score),[3,2]);
   await app.change('support-xp-team-level',null,2750);
   await settleRankings();
   assert.equal(app.xpRankingCalls.at(-1).level,2750);
@@ -3273,7 +3304,7 @@ test('whole-climb rankings show lower effort first and explain the selected hero
   const climb = (_team, _settings, _allowed, options) => {
     const supports=['archer','veteran','ballista','ranger'].map(id=>slot(id,options.addedHeroLevel));
     const rows = ['archer','wizard'].map((id, index) => {
-      const stages = [[1,999,1,'veteran'],[1000,4499,2,'ballista']].map(([from,to,attackerIndex,attackerId], i) => ({
+      const stages = [[1500,2499,1,'veteran'],[2500,4499,2,'ballista']].map(([from,to,attackerIndex,attackerId], i) => ({
         from, to, score:20+i, effort:(i+1)*10*(index+1), xpCost:200*(i+1),
         levelerIndex:0, attackerIndex, attackerId, shared:true, shareChance:1,
         styleId:'expFactory', attackerTile:'experience', levelerTile:'normal',
@@ -3285,12 +3316,15 @@ test('whole-climb rankings show lower effort first and explain the selected hero
       }));
       return {id,name:index?'Wizard':'Archer',rank:index+1,relativeEffort:index+1,effort:30*(index+1),ascensionCount:index+2,stages,reason:null};
     });
-    return {from:1,to:4500,rows};
+    return {from:1500,to:4500,rows};
   };
   const app = load(saved, null, climb);
   await app.focus('experience');
   await settleRankings();
   assert.equal(app.elements.get('support-xp-mode').value,'climb');
+  const template=fs.readFileSync(path.join(root,'index.template.html'),'utf8');
+  assert.match(template,/<option value="climb">[^<]*1,500[^<]*4,500<\/option>/);
+  assert.match(app.elements.get('support-context').textContent,/1,500\s*→\s*4,500/);
   assert.equal(app.elements.get('xp-climb-level-mode').value,'suggest');
   assert.equal(Number(app.elements.get('xp-climb-support-level').value),15000);
   assert.equal(app.elements.get('support-xp-base').hidden,true);
@@ -3307,7 +3341,11 @@ test('whole-climb rankings show lower effort first and explain the selected hero
   await app.click('support-rankings',{supportHero:'wizard'});
   const details = app.elements.get('support-hero-details');
   assert.match(details.innerHTML,/support-xp-stage/);
-  assert.match(details.innerHTML,/1,?000\s*→\s*4,?500/);
+  assert.match(details.innerHTML,/Breakdown by rank range/);
+  assert.match(details.innerHTML,/1,500\s*→\s*2,500/);
+  assert.match(details.innerHTML,/2,500\s*→\s*4,500/);
+  assert.match(details.innerHTML,/Suggested team at rank 1,500/);
+  assert.doesNotMatch(details.innerHTML,/\b1\s*→/);
   assert.match(details.innerHTML,/Ascension 3/);
   assert.match(details.innerHTML,/Super (Exp|XP) Amount/i);
   assert.match(details.innerHTML,/Viking/);
@@ -3437,7 +3475,7 @@ test('changing climb settings invalidates workers and ignores late progress and 
     postMessage(message){this.requests.push(message);}
     terminate(){this.terminated=true;}
   }
-  const reports=(team,settings)=>({from:1,to:4500,baseTeam:team,baseLevelerIndex:settings.experienceLeveler,
+  const reports=(team,settings)=>({from:1500,to:4500,baseTeam:team,baseLevelerIndex:settings.experienceLeveler,
     rows:roster.map((id,i)=>({id,name:id[0].toUpperCase()+id.slice(1),rank:i+1,relativeEffort:i+1,effort:i+1,
       reason:'This test candidate has no eligible slot.',stages:[]}))});
   const app=load(saved,null,reports,{WorkerClass:ControlledWorker});
@@ -3447,6 +3485,7 @@ test('changing climb settings invalidates workers and ignores late progress and 
   const first=old[0],stale=first.onmessage;
   const progress=app.elements.get('support-xp-progress');
   assert.equal(progress.hidden,false);
+  assert.match(progress.textContent,/Druid · rank 1,500/);
   stale({data:{from:4000}});
   assert.match(progress.textContent,/4,?000/);
   const firstId=first.requests[0].heroId;
@@ -3475,12 +3514,12 @@ test('changing climb settings invalidates workers and ignores late progress and 
 test('the workerless climb yields between search ranges and cancels queued work when the focus changes',async()=>{
   const saved=fixture();saved.focus='experience';saved.supportRanking.xpMode='climb';
   saved.supportRanking.selectedHero='druid';
-  const makeReport=team=>({from:1,to:4500,baseTeam:team,baseLevelerIndex:0,
-    rows:['archer','druid'].map(id=>({id,name:id,reason:'No eligible slot',stages:[{from:1,to:99},{from:100,to:4499}]}))});
+  const makeReport=team=>({from:1500,to:4500,baseTeam:team,baseLevelerIndex:0,
+    rows:['archer','druid'].map(id=>({id,name:id,reason:'No eligible slot',stages:[{from:1500,to:2499},{from:2500,to:4499}]}))});
   const app=load(saved,null,makeReport,{stepThroughClimb:true}),progress=app.elements.get('support-xp-progress');
   assert.equal(progress.hidden,false);
   await app.step();
-  assert.match(progress.textContent,/Druid.+100/);
+  assert.match(progress.textContent,/Druid.+2,500/);
   await app.focus('gold');
   assert.equal(progress.hidden,true);
   await app.flush();
@@ -3507,7 +3546,7 @@ test('Experience alone shows its saved ranking calibration and the selected hero
   assert.ok(rows.find(r => r.id === 'apprentice').rank < rows.find(r => r.id === 'necromancer').rank);
   const factors = report.heroes.find(h => h.id === 'apprentice').xpFactors;
   const details = app.elements.get('support-hero-details').innerHTML;
-  for (const [key, label] of Object.entries({rankXp: 'Rank XP', superAmount: 'Super XP Amount', ultraAmount: 'Ultra XP Amount', spillover: 'Chance spillover'})) {
+  for (const [key, label] of Object.entries({rankXp: 'Rank XP', tierPayout: 'Expected tier payout'})) {
     const shown = details.match(new RegExp(`<tr><td>${label}</td><td>[^<]*</td><td class="numeric">×([\\d,.]+)</td></tr>`));
     assert.ok(shown && Math.abs(Number(shown[1].replaceAll(',', '')) / factors[key] - 1) < 1e-6, label);
   }
@@ -3525,10 +3564,10 @@ test('editing the XP reference updates ranking scores and round-trips without al
   await app.change('support-rank-xp', null, '1.25e2');
   assert.ok(necro() > before);
   await app.change('support-rank-xp', null, '2.5T');
-  await app.change('support-super-xp-chance', null, 100);
-  await app.change('support-ultra-xp-chance', null, 200);
+  await app.change('support-super-xp-chance', null, 0);
+  await app.change('support-ultra-xp-chance', null, 50);
   assertSupportRankingValues(app);
-  assert.deepEqual(app.state().supportRanking.xpReference, {rankXp: 2.5e12, superChance: 100, ultraChance: 200});
+  assert.deepEqual(app.state().supportRanking.xpReference, {rankXp: 2.5e12, superChance: 0, ultraChance: 50});
   assert.deepEqual(app.state().supportRanking.damageReference, initial.supportRanking.damageReference);
   assert.deepEqual(app.state().settings, initial.settings);
   assert.deepEqual(app.state().focusTeams, initial.focusTeams);

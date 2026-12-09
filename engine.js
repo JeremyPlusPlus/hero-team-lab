@@ -515,11 +515,11 @@
     }
     return out;
   }
-  function overflowFor(bucket, s, leveling = false, damageRolls = null) {
+  function overflowFor(bucket, s, damageRolls = null) {
     const result = Object.fromEntries(Object.entries(chances).map(([key, types]) => [key,
       1 + (s.baseOverflow + s.overflowRate * types.reduce((sum, type) => sum + (bucket[type] || 0), 0)) / 100]));
-    if (leveling && s.experienceReference) result.experience = experienceChanceFor(
-      bucket['Super Exp Chance'] || 0,bucket['Ultra Exp Chance'] || 0,s).factor;
+    result.experience = experienceChanceFor(bucket['Super Exp Chance']||0,bucket['Ultra Exp Chance']||0,s,
+      bucket['Super Exp Amount']??1,bucket['Ultra Exp Amount']??1,true).overflowFactor;
     for (const focus of ['gold','damage']) if (chanceReferenceFor(s,focus)) result[focus] =
       chanceFactorFor(chances[focus].map(type=>bucket[type]||0),s,focus,focus==='damage'?damageRolls:null);
     return result;
@@ -612,6 +612,14 @@
   }
   function chanceDetailsFor(bonuses,settings,focus,rolls = null) {
     const s = settingsFor(settings), metric = focus==='damageBuffSwap'?'damage':focus;
+    if (metric==='experience') {
+      const added=chances.experience.map(type=>bonuses[type]||0);
+      const receipt=experienceChanceFor(added[0],added[1],s,bonuses['Super Exp Amount']??1,bonuses['Ultra Exp Amount']??1,true);
+      const totals=[receipt.totalSuperChance,receipt.totalUltraChance];
+      return {...receipt,types:chances.experience.slice(),totals,added,excess:totals.map(value=>Math.max(0,value-100)),
+        factor:receipt.overflowFactor,baseOverflow:s.baseOverflow,mode:s.experienceReference?'recorded':'legacy',
+        reference:s.experienceReference,baselineOverflowFactor:experienceBaselineOverflow(s),expectedRolls:true};
+    }
     return chanceForValues(chances[metric].map(type=>bonuses[type]||0),s,focus,rolls);
   }
   function experienceRankFactor(b,baseRankXp,reference = null) {
@@ -630,7 +638,8 @@
     return {
       damage: damageFactors.reduce((value,type)=>value*factor(type),1) * singleTargetSplash(b['Splash Damage']) * overflow.damage,
       gold: factor('Kill Gold') * factor('Boss Gold') * factor('Super Gold Amount') * factor('Ultra Gold Amount') * overflow.gold,
-      experience: experienceRankFactor(b,baseRankXp,experienceReference) * factor('Exp Reward Multiplier') * factor('Super Exp Amount') * factor('Ultra Exp Amount') * overflow.experience,
+      experience: experienceRankFactor(b,baseRankXp,experienceReference) * factor('Exp Reward Multiplier') *
+        experienceChanceFor(b['Super Exp Chance']||0,b['Ultra Exp Chance']||0,s,factor('Super Exp Amount'),factor('Ultra Exp Amount')),
       energy,
       powerMageEnergy: energy * factor('Power Mage Energy')
     };
@@ -947,8 +956,8 @@
   function xpRankingReference(input = {}) {
     return {
       rankXp: rankingReferenceNumber(input?.rankXp, 6.98e12, 1, 1e100),
-      superChance: rankingReferenceNumber(input?.superChance, 359),
-      ultraChance: rankingReferenceNumber(input?.ultraChance, 536)
+      superChance: rankingReferenceNumber(input?.superChance, 359, 0),
+      ultraChance: rankingReferenceNumber(input?.ultraChance, 536, 0)
     };
   }
   function damageRankingReference(input = {}) {
@@ -972,7 +981,7 @@
   // A separate Damage column also includes the captured global support skill.
   function rankMilestoneSupport(inputSettings = {}, options = {}) {
     options = options || {};
-    const s = settingsFor({...inputSettings,chanceReferences:null});
+    const s = settingsFor({...inputSettings,chanceReferences:null,experienceReference:null});
     const bounded = (value, fallback, max) => Number.isFinite(Number(value ?? fallback))
       ? Math.max(0, Math.min(max, Math.floor(Number(value ?? fallback)))) : fallback;
     const level = bounded(options.level, 15000, 1000000);
@@ -986,13 +995,13 @@
     const focuses = Object.keys(baseline), warnings = [];
     const allFocuses = Object.keys(focusStats);
     const rankingFocuses = [...focuses,'damageWithSupport'];
-    const xpReference = withRankingSpillover(xpRankingReference(options.xpReference), ['superChance', 'ultraChance'], s.overflowRate);
+    const xpReference = xpRankingReference(options.xpReference);
+    const xpBaseline = experienceRollPayout(xpReference.superChance,xpReference.ultraChance,1,1,s.overflowRate,0,true);
+    Object.assign(xpReference,xpBaseline,{spilloverFactor:xpBaseline.overflowFactor});
     const damageReference = withRankingSpillover(damageRankingReference(options.damageReference), ['critChance', 'superChance', 'ultraChance'], s.overflowRate);
     baseline.damage = damageReference.spilloverFactor;
     baseline.damageWithSupport = damageReference.spilloverFactor;
-    // XP indices use one unit of starting Rank XP. The reference and candidate
-    // share the starting Super/Ultra amounts, so those cancel in the ratio.
-    baseline.experience = xpReference.spilloverFactor;
+    baseline.experience = xpBaseline.expectedRollFactor;
     const supportSettings = {...s,snowFort:true};
     const damageSupportContext = {enabled:s.damageSupportSkills,mode:s.damageSupportMode,seconds:s.damageSupportSeconds,
       stacks:s.damageKillStacks ?? s.damageSupportStacks,teleports:s.damageSupportTeleports,necromancerRoll:necromancerRollLabel(s),
@@ -1021,7 +1030,10 @@
           kind:'ascension',rawType:type,unit:'percent',scored:true,focuses:related});
       }
       const overflow = overflowFor(bonuses, s);
-      overflow.experience = rankingOverflow('experience', xpReference, bonuses, s.overflowRate);
+      const xpPayout=experienceRollPayout(xpReference.superChance+(bonuses['Super Exp Chance']||0),
+        xpReference.ultraChance+(bonuses['Ultra Exp Chance']||0),bonuses['Super Exp Amount']??1,
+        bonuses['Ultra Exp Amount']??1,s.overflowRate,0,true);
+      overflow.experience = xpPayout.overflowFactor;
       overflow.damage = rankingOverflow('damage', damageReference, bonuses, s.overflowRate);
       const metrics = metricsFor(bonuses, s, overflow);
       const xpFactors = {
@@ -1029,9 +1041,10 @@
         rankMultiplier: bonuses['Rank Exp Multiplier'] ?? 1,
         superAmount: bonuses['Super Exp Amount'] ?? 1,
         ultraAmount: bonuses['Ultra Exp Amount'] ?? 1,
-        spillover: overflow.experience / xpReference.spilloverFactor
+        spillover: overflow.experience / xpReference.spilloverFactor,
+        tierPayout: xpPayout.expectedRollFactor / xpBaseline.expectedRollFactor
       };
-      metrics.experience = xpFactors.rankXp * xpFactors.rankMultiplier * xpFactors.superAmount * xpFactors.ultraAmount * overflow.experience;
+      metrics.experience = xpFactors.rankXp * xpFactors.rankMultiplier * xpPayout.expectedRollFactor;
       const damageSupportSkill = damageSupportFor({id:hero.id,tile},supportSettings);
       // Support chance shares the milestone overflow pool. Multiplying a
       // separately scored skill would count that pool and its baseline twice.
@@ -1260,15 +1273,34 @@
     });
     return sameTeam ? expected : reference;
   }
-  function experienceChanceFor(superAdded,ultraAdded,s) {
-    const ref = s.experienceReference;
-    const totalSuperChance = ref ? Math.max(0,ref.superChance + (superAdded - ref.modeledSuperChance)) : 100 + superAdded;
-    const totalUltraChance = ref ? Math.max(0,ref.ultraChance + (ultraAdded - ref.modeledUltraChance)) : 100 + ultraAdded;
-    const excessPoints = Math.max(0,totalSuperChance-100) + Math.max(0,totalUltraChance-100);
-    const baselineExcess = ref ? Math.max(0,ref.superChance-100) + Math.max(0,ref.ultraChance-100) : 0;
-    return {totalSuperChance,totalUltraChance,excessPoints,belowCap:totalSuperChance<100-1e-9 || totalUltraChance<100-1e-9,
-      factor:1+(s.baseOverflow+s.overflowRate*excessPoints)/100,
-      baselineOverflowFactor:1+(s.baseOverflow+s.overflowRate*baselineExcess)/100};
+  // A normal boss rolls Ultra only after Super succeeds. Both tiers start
+  // at ×3. Dividing by nine preserves the XP index's unboosted, capped unit.
+  function experienceRollPayout(totalSuperChance,totalUltraChance,superAmount=1,ultraAmount=1,rate=5,baseOverflow=0,details=false) {
+    totalSuperChance=Math.max(0,totalSuperChance);
+    totalUltraChance=Math.max(0,totalUltraChance);
+    const superProc=Math.min(1,totalSuperChance/100), ultraProc=Math.min(1,totalUltraChance/100);
+    const normalProbability=1-superProc, superProbability=superProc*(1-ultraProc), ultraProbability=superProc*ultraProc;
+    const superExcess=Math.max(0,totalSuperChance-100), ultraExcess=Math.max(0,totalUltraChance-100);
+    const superOverflowFactor=1+rate*superExcess/100, ultraOverflowFactor=1+rate*ultraExcess/100;
+    const extraOverflowFactor=1+baseOverflow/100, superBase=3*superAmount, ultraBase=3*ultraAmount;
+    const expectedRollFactor=extraOverflowFactor*(normalProbability+superBase*superOverflowFactor*
+      (superProbability+ultraProbability*ultraBase*ultraOverflowFactor))/9;
+    if (!details) return expectedRollFactor;
+    const beforeOverflowRollFactor=(normalProbability+superBase*(superProbability+ultraProbability*ultraBase))/9;
+    const overflowFactor=beforeOverflowRollFactor>0?expectedRollFactor/beforeOverflowRollFactor:1;
+    return {totalSuperChance,totalUltraChance,normalProbability,superProbability,ultraProbability,
+      superOverflowFactor,ultraOverflowFactor,extraOverflowFactor,expectedRollFactor,beforeOverflowRollFactor,
+      overflowFactor,excessPoints:superExcess+ultraExcess,belowCap:totalSuperChance<100 || totalUltraChance<100};
+  }
+  function experienceChanceFor(superAdded,ultraAdded,s,superAmount=1,ultraAmount=1,details=false) {
+    const ref=s.experienceReference;
+    const superTotal=ref?ref.superChance+(superAdded-ref.modeledSuperChance):100+superAdded;
+    const ultraTotal=ref?ref.ultraChance+(ultraAdded-ref.modeledUltraChance):100+ultraAdded;
+    return experienceRollPayout(superTotal,ultraTotal,superAmount,ultraAmount,s.overflowRate,s.baseOverflow,details);
+  }
+  function experienceBaselineOverflow(s) {
+    return experienceRollPayout(s.experienceReference?.superChance??100,s.experienceReference?.ultraChance??100,
+      1,1,s.overflowRate,s.baseOverflow,true).overflowFactor;
   }
   // Hero progression and combat style belong to the hero identity, while the
   // selected recipient, placements and locks still belong to individual slots.
@@ -1411,9 +1443,9 @@
       // Tile strength adds to the Grand Master pool; these are explanatory metadata.
       if(s.snowFort && slot.tile==='milestone') bonuses['Milestone Bonus']=style.bonusScale+0.2;
       if(s.snowFort && slot.tile==='synergy') bonuses['Synergy Bonus']=style.synergyBonusScale+0.1;
-      const overflow = overflowFor(bonuses, s, leveler !== null, damageSkills[index].chanceRolls);
-      const metrics=metricsFor(bonuses,s,overflow,leveler === null ? 100 : s.experienceBaseRankXp,
-        leveler === null ? null : s.experienceReference);
+      const overflow = overflowFor(bonuses, s, damageSkills[index].chanceRolls);
+      const metrics=metricsFor(bonuses,s,overflow,leveler===null?100:s.experienceBaseRankXp,
+        leveler===null?null:s.experienceReference);
       if(damageSkills[index].castFactor!==undefined) metrics.damage*=damageCastMultiplier(damageSkills[index],
         bonuses['Attack Speed']??1,(bonuses['Triple Shot Damage']??1)*singleTargetSplash(bonuses['Splash Damage']),warlock,true);
       if (leveler !== null) metrics.experience *= bonuses['Boss Exp'] ?? 1;
@@ -1446,7 +1478,7 @@
       const shared = !direct(attacker), killScore = heroes[attacker].experienceKillScore;
       experiencePlan = {levelerIndex:leveler,levelerCount,recipientCopies,sharedRankPool:pool,recipientFactor:factor(attacker),attackerIndex:attacker,styleId:levelerStyle.id,shared,tier,
         baseRankXp:s.experienceBaseRankXp,baseOverflow:s.baseOverflow,overflowRate:s.overflowRate,
-        reference:s.experienceReference,baselineOverflowFactor:experienceChanceFor(0,0,s).baselineOverflowFactor,
+        reference:s.experienceReference,baselineOverflowFactor:experienceBaselineOverflow(s),
         veteranIndex:veteran.index,shareChance:veteran.chance,killScore,attackerTileFactor:heroes[attacker].experienceTileFactor,score:payout(attacker),
         supportStyles:allGrandMasters?Object.fromEntries(Object.keys(supportContext.stylesById).map(id=>[id,'grandMaster'])):supportContext.stylesById};
     }
@@ -1461,7 +1493,7 @@
       tagCasters[focus]=strongestTagCaster(heroes,tag,s,global,style);
       metrics[focus]=tagCasters[focus]?.score??0;
     }
-    return {metrics, global, heroes, effects, counts, style, map, tagCasters, goldSkills, experienceSkills, damageSupportSkills, damageSkills:heroes.map(hero=>hero.damageSkill), attackerIndex, goldIndex, experienceIndex, experiencePlan, overflow: overflowFor(global.total, s, leveler !== null)};
+    return {metrics, global, heroes, effects, counts, style, map, tagCasters, goldSkills, experienceSkills, damageSupportSkills, damageSkills:heroes.map(hero=>hero.damageSkill), attackerIndex, goldIndex, experienceIndex, experiencePlan, overflow: overflowFor(global.total, s)};
   }
 
   // Compare kills on the same boss with the evaluated lineup, placements and
@@ -1486,15 +1518,15 @@
       const ultraAmountFactor = bonuses['Ultra Exp Amount'] ?? 1;
       const rewardFactor = bonuses['Exp Reward Multiplier'] ?? 1;
       const superChance = bonuses['Super Exp Chance'] || 0, ultraChance = bonuses['Ultra Exp Chance'] || 0;
-      const chance = experienceChanceFor(superChance,ultraChance,{...plan,experienceReference:plan.reference});
+      const chance = experienceChanceFor(superChance,ultraChance,{...plan,experienceReference:plan.reference},
+        superAmountFactor,ultraAmountFactor,true);
       const killScore = hero.experienceKillScore;
       const attackerTileFactor=hero.experienceTileFactor;
       const factor=recipientFactor(!shared,plan.shareChance,plan.recipientCopies);
       return {index,id,name,level,shared,eligible:!shared || plan.shareChance>0,killScore,recipientFactor:factor,recipientCopies:plan.recipientCopies,
         score:killScore*factor,attackerTileFactor,rankFactor,bossFactor,superAmountFactor,ultraAmountFactor,rewardFactor,
-        beforeSpillover:rankFactor*bossFactor*superAmountFactor*ultraAmountFactor*rewardFactor*attackerTileFactor,
-        overflowFactor:hero.overflow.experience,personalBossFactor:bossFactor/globalBossFactor,superChance,ultraChance,
-        totalSuperChance:chance.totalSuperChance,totalUltraChance:chance.totalUltraChance,excessPoints:chance.excessPoints,belowCap:chance.belowCap,
+        beforeSpillover:rankFactor*bossFactor*chance.beforeOverflowRollFactor*rewardFactor*attackerTileFactor,
+        ...chance,personalBossFactor:bossFactor/globalBossFactor,superChance,ultraChance,
         personalSuperChance:superChance-globalSuperChance,personalUltraChance:ultraChance-globalUltraChance,...personal[index]};
     });
     return {levelerIndex:plan.levelerIndex,selectedIndex:plan.attackerIndex,styleId:plan.styleId,shareChance:plan.shareChance,
@@ -1502,17 +1534,18 @@
       globalBossFactor,globalSuperChance,globalUltraChance,rows};
   }
 
-  // Keep the two chance totals separate: only each tier's excess above 100%
-  // enters spillover. Amount and percentage rank/boss bonuses share a product.
+  // Super and Ultra amounts affect different branches of the boss XP roll.
   function xpChannel(type) {
     if (type === 'Rank Exp') return 0;
     if (type === 'Super Exp Chance') return 2;
     if (type === 'Ultra Exp Chance') return 3;
-    if (['Super Exp Amount','Ultra Exp Amount','Boss Exp','Rank Exp Multiplier','Exp Reward Multiplier'].includes(type)) return 1;
+    if (type === 'Super Exp Amount') return 5;
+    if (type === 'Ultra Exp Amount') return 6;
+    if (['Boss Exp','Rank Exp Multiplier','Exp Reward Multiplier'].includes(type)) return 1;
     return -1;
   }
   function accumulateXp(bucket,channel,value) {
-    if (channel === 1) bucket[1] *= 1+value/100;
+    if (channel === 1 || channel === 5 || channel === 6) bucket[channel] *= 1+value/100;
     else bucket[channel] += value;
   }
   function makeLevelingScorer(s,leveler) {
@@ -1541,7 +1574,7 @@
         const cached = byTile[slot.tile];
         if (cached && cached.level === effectiveLevel) return cached;
         const rank = s.experienceLevelerRank==null ? effectiveLevel : xpPermanentRank(slot,levelerId,s);
-        const globals = [0,1,0,0,0], personal = [0,rank>=1000?2:1,0,0,0];
+        const globals = [0,1,0,0,0,1,1], personal = [0,rank>=1000?2:1,0,0,0,1,1];
         const scales = scalesFor(slot,strength,map,s,true), hero = records.get(slot.id);
         globals[1]=hero.rankExpFactor;
         for (const m of hero.milestones) if (m.level <= effectiveLevel) accumulateXp(m.global?globals:personal,m.channel,gameXpUpgradeValue(m.value,null,scales.xp));
@@ -1554,14 +1587,16 @@
         byTile[slot.tile] = profile;
         return profile;
       }
-      const locals = Array.from({length:size},() => [0,1,0,0,0]), personalPower=Array(size).fill(0);
+      const locals = Array.from({length:size},() => [0,1,0,0,0,1,1]), personalPower=Array(size).fill(0);
       return function scoreStyle(team,links,skills,fixed,placement) {
-        const globals = [0,supportRankFactor,0,0,0];
+        const globals = [0,supportRankFactor,0,0,0,1,1];
         for (let i=0; i<team.length; i++) {
           const p = slotProfile(team[i],i), local = locals[i];
           globals[0] += p.globals[0]; globals[1] *= p.globals[1]; globals[2] += p.globals[2]; globals[3] += p.globals[3];
           local[0] = p.personal[0]; local[1] = p.personal[1]; local[2] = p.personal[2]; local[3] = p.personal[3];
           globals[4]+=p.globals[4]; local[4]=p.personal[4];
+          globals[5]*=p.globals[5]; local[5]=p.personal[5];
+          globals[6]*=p.globals[6]; local[6]=p.personal[6];
           for (const link of links[i]) accumulateXp(link.global?globals:local,link.channel,p.values[link.ordinal]);
           personalPower[i]=local[4];
         }
@@ -1570,7 +1605,8 @@
           skills=experienceSkillsForSettings(team,s,false,owners);
         }
         const veteran=skills.veteran;
-        globals[1]*=(1+veteran.superAmount/100)*skills.rewardFactor;
+        globals[1]*=skills.rewardFactor;
+        globals[5]*=1+veteran.superAmount/100;
         globals[2]+=veteran.superChance;
         let best = 0;
         for (let i=0; i<team.length; i++) {
@@ -1578,9 +1614,7 @@
           if ((fixed !== null && i !== fixed) || (!direct && !veteran.chance)) continue;
           const local = locals[i];
           const superAdded = globals[2]+local[2], ultraAdded = globals[3]+local[3];
-          const excess = reference ? Math.max(0,reference.superChance+(superAdded-reference.modeledSuperChance)-100)
-            + Math.max(0,reference.ultraChance+(ultraAdded-reference.modeledUltraChance)-100) : superAdded+ultraAdded;
-          const spillover = 1+(s.baseOverflow+s.overflowRate*excess)/100;
+          const tierPayout=experienceChanceFor(superAdded,ultraAdded,s,globals[5]*local[5],globals[6]*local[6]);
           const rank = reference ? Math.max(0,observedRank/reference.rankMultiplier+(globals[0]+local[0]-reference.rankFlat))/observedRank
             : 1+(globals[0]+local[0])/s.experienceBaseRankXp;
           // During a placement search the single XP tile can go to any free
@@ -1588,7 +1622,7 @@
           // share one pass over the roster, even with automatic attackers.
           const canPlace = placement && team[i].tile==='normal' && s.experienceTile>0;
           const tileFactor = canPlace ? 1+s.experienceTile/100 : experienceTileFactor(team[i],s);
-          const score = rank*globals[1]*local[1]*spillover*tileFactor*recipientFactor(direct,veteran.chance,pooled?levelerCount:1);
+          const score = rank*globals[1]*local[1]*tierPayout*tileFactor*recipientFactor(direct,veteran.chance,pooled?levelerCount:1);
           best = Math.max(best,score);
           if (placement && score>placement.score) {placement.score=score;placement.index=canPlace?i:null;}
         }
@@ -1646,7 +1680,8 @@
     if (leveler !== null) return focus === 'experience' ? makeLevelingScorer(s,leveler) : team => evaluate(team,s,true).metrics[focus];
     const style = styleFor(s, template.length), map=mapFor(s);
     const dynamic=focus==='experience' && s.experienceSkills && s.experienceSkillPowerMode==='lineup';
-    const names = dynamic ? [...focusStats[focus],'Skill Power'] : focusStats[focus];
+    const names = focus==='experience' ? [...focusStats.experience,'Rank Exp Multiplier','Exp Reward Multiplier',
+      ...(dynamic?['Skill Power']:[])] : focusStats[focus];
     const tag=tagFocuses[focus],tagId=tag?.heroId,basePower=tag?s[tag.baseSetting]:0;
     const grandMasterPower=tagId?1.05**style.count:1;
     const modes = names.map(n => statMode(n) === 'multiply');
@@ -1741,11 +1776,13 @@
           chances.damage.forEach((type,k)=>{b[damageChanceStart+k]+=damageProfile.chanceByType[type]||0;});
         }
         const chanceStart = focus === 'damage' ? damageChanceStart : focus === 'gold' || focus === 'powerMageEnergy' ? 4 : 3;
-        const overflow = focus==='gold'||focus==='damage' ? chanceFactorFor(b.slice(chanceStart),s,focus,damageProfile?.chanceRolls)
+        const overflow = focus==='experience' ? experienceChanceFor(b[3],b[4],s,b[1],b[2])
+          : focus==='gold'||focus==='damage' ? chanceFactorFor(b.slice(chanceStart),s,focus,damageProfile?.chanceRolls)
           : 1 + (s.baseOverflow + s.overflowRate * b.slice(chanceStart,dynamic?names.length-1:undefined).reduce((a,v) => a+v, 0)) / 100;
         let value = focus === 'damage' ? b.slice(0,damageFactors.length).reduce((product,value)=>product*value,1)
           : focus === 'gold' ? b[0]*b[1]*b[2]*b[3]
-          : focus === 'experience' ? (1+b[0]/100)*b[1]*b[2]*xpSkills.rewardFactor*experienceTileFactor(team[i],s) : (s.baseEnergy+b[0])*b[1]*b[2];
+          : focus === 'experience' ? (1+b[0]/100)*b[5]*b[6]*xpSkills.rewardFactor*experienceTileFactor(team[i],s)
+          : (s.baseEnergy+b[0])*b[1]*b[2];
         if (focus === 'powerMageEnergy') value *= b[3];
         const attackGold=focus==='gold'&&team[i].id==='crusader'?b[0]/goldSupportMultiplier*crusaderMultipliers[team[i].tile==='skill'?'skill':'normal']:0;
         const total=(focus==='gold'&&s.goldMimicFarming
@@ -2506,7 +2543,7 @@
       row.rank = rank;
     });
   }
-  function experienceUnlockRanges(hero, s, lastLevel, possibleOwners=null) {
+  function experienceUnlockRanges(hero, s, lastLevel, possibleOwners=null, firstLevel=1) {
     const powers=s.experienceSkillPowerMode==='lineup' && s.experienceSkills;
     const affectsXp=effect=>xpChannel(canonicalType(effect.type,s))>=0 || powers && effect.type==='Skill Power';
     // In a climb study the full eligible roster is known. A tier can change
@@ -2519,7 +2556,7 @@
       : experienceTierLevels.slice(0,s.maxTier);
     const styles=possibleOwners && s.experienceStyle!=='auto'
       ? experienceStyles.filter(style=>style.id===s.experienceStyle) : experienceStyles;
-    const levels=new Set([1,1000,...styles.map(style=>style.level),...tiers]);
+    const levels=new Set([firstLevel,1000,...styles.map(style=>style.level),...tiers]);
     if (powers && s.heroAscensionCounts[hero.id]>0 && s.experienceSkillPowerProfile?.heroAttributes[hero.id]?.secondary>0) levels.add(500);
     if (s.experienceLevelerRank!=null && s.experienceSkills && ['archer','ballista','veteran'].includes(hero.id)) {
       const completions=s.experienceMasteryCompletions?.[hero.id] ?? 10;
@@ -2528,7 +2565,7 @@
     for(const milestone of s.experienceLevelerRank==null ? hero.milestones : []) {
       if(affectsXp(milestone)) levels.add(milestone.level);
     }
-    const starts=[...levels].filter(level=>level>=1 && level<=lastLevel).sort((a,b)=>a-b);
+    const starts=[...levels].filter(level=>level>=firstLevel && level<=lastLevel).sort((a,b)=>a-b);
     return starts.map((from,i)=>({from,to:i+1<starts.length?starts[i+1]-1:lastLevel}));
   }
   function experienceRanges(rawTeam, settings={}) {
@@ -2574,11 +2611,15 @@
     }
     const accountRoles=account ? {experienceLeveler:0,experienceHero:'best',experienceAttacker:'best',
       experienceStyle:'auto',experienceOptimizeSupportStyles:true,experienceSupportLevel:addedHeroLevel} : {};
-    const s=settingsFor({...settings,...accountRoles,requiredHeroes:required,experienceLevelerRank:levelMode==='permanent'?1:null});
-    const from=1, to=4500, {levelCosts,costForLevel}=options;
-    if (levelCosts != null && (!Array.isArray(levelCosts) || levelCosts.length !== to-from ||
-        !levelCosts.every(cost=>Number.isFinite(cost) && cost>0))) {
-      throw new Error('Supply one positive XP cost for each of the 4,499 rank transitions.');
+    const from=account?1500:1, to=4500, {levelCosts,costForLevel}=options;
+    const s=settingsFor({...settings,...accountRoles,requiredHeroes:required,experienceLevelerRank:levelMode==='permanent'?from:null});
+    // A full curve can be shared with the team planner. A local cost table
+    // starts at the account study's first rank instead.
+    const costTableStart=levelCosts?.length===to-1?1:from;
+    if (levelCosts != null && (!Array.isArray(levelCosts) || levelCosts.length !== to-costTableStart ||
+        !levelCosts.slice(from-costTableStart).every(cost=>Number.isFinite(cost) && cost>0))) {
+      throw new Error(account?'Supply 3,000 positive XP costs starting at rank 1,500 or a full 4,499-entry table.'
+        :'Supply one positive XP cost for each of the 4,499 rank transitions.');
     }
     if (costForLevel != null && (typeof costForLevel !== 'function' || levelCosts != null)) {
       throw new Error('Choose either a rank cost function or a table of costs.');
@@ -2591,7 +2632,7 @@
     for (const slot of baseTeam) if (slot.id===originalId) slot.level=s.experienceSupportLevel;
     const eligible=new Set([...allowedIds,...required,...baseTeam.map(slot=>slot.id)]);
     const candidates=DATA.heroes.filter(hero=>eligible.has(hero.id)), candidateIds=candidates.map(hero=>hero.id);
-    const ranges=new Map(candidates.map(hero=>[hero.id,experienceUnlockRanges(hero,s,to-1,candidates)]));
+    const ranges=new Map(candidates.map(hero=>[hero.id,experienceUnlockRanges(hero,s,to-1,candidates,from)]));
     const costMode=costForLevel || levelCosts ? 'custom' : 'game';
     function targetTeam(id) {
       if (account) {
@@ -2668,7 +2709,7 @@
           xpCost=experienceRankThreshold(last+1,ascensionCount)-experienceRankThreshold(first,ascensionCount);
         } else {
           for (let level=first;level<=last;level++) {
-            const cost=levelCosts ? levelCosts[level-from] : costForLevel(level,id);
+            const cost=levelCosts ? levelCosts[level-costTableStart] : costForLevel(level,id);
             if (!Number.isFinite(cost) || cost<=0) throw new Error(`Invalid XP cost for rank ${level}.`);
             xpCost+=cost;
           }
@@ -2695,7 +2736,7 @@
       return {from,to,costMode,levelMode,scope,baseTeam:copyTeam(baseTeam),baseLevelerIndex,rows};
     }
     const totalStages=[...ranges.values()].reduce((sum,stages)=>sum+stages.length,0);
-    return {candidateIds,totalStages,stagesFor,report};
+    return {from,to,candidateIds,totalStages,stagesFor,report};
   }
   function rankExperienceClimb(rawTeam,settings={},allowedIds=DATA.heroes.map(h=>h.id),options={}) {
     const climb=createExperienceClimb(rawTeam,settings,allowedIds,options);
@@ -2757,5 +2798,5 @@
     }
     return groups;
   }
-  root.HeroEngine = {evaluate,rankMilestoneSupport,rankExperienceLevelers,createExperienceClimb,rankExperienceClimb,experienceRankThreshold,normalizeHeroAscensionCounts:normalizeHeroIntegerMap,xpRankingReference,damageRankingReference,optimizeTeam,optimizePlacements,optimizeExperienceSupportStyles,experienceRanges,suggestExperienceRange,groupExperienceRanges,experienceStyles,experienceTierLevels,experienceSkillsFor,compareExperienceAttackers,compareExperienceAttackerTiles,compareExperienceLevelerTiles:compareExperienceAttackerTiles,normalizeExperienceReference,captureExperienceReference,defaultExperienceReference,upgradeExperienceReference,normalizeGoldGameProfile,normalizeExperienceSkillPowerProfile,normalizeChanceReference,defaultChanceReferences,captureChanceReference,chanceDetailsFor,compareGoldAttackerTiles,compareDamageAttackerTiles,damageSkillDefinitions,damageSupportDefinitions,statMode,canonicalType,synergyActive,synergyPartnersNeeded,cleanTeam,settingsFor,normalizeHeroAscensions,ascensionLevelCaps,ascensionFactors,makeScorer,defaults,merge,styleFor,mapFor,scalesFor,tierScale,damageSkillFor,damageSupportFor,tagFocuses,effectiveSkillPower};
+  root.HeroEngine = {evaluate,experienceRollPayout,rankMilestoneSupport,rankExperienceLevelers,createExperienceClimb,rankExperienceClimb,experienceRankThreshold,normalizeHeroAscensionCounts:normalizeHeroIntegerMap,xpRankingReference,damageRankingReference,optimizeTeam,optimizePlacements,optimizeExperienceSupportStyles,experienceRanges,suggestExperienceRange,groupExperienceRanges,experienceStyles,experienceTierLevels,experienceSkillsFor,compareExperienceAttackers,compareExperienceAttackerTiles,compareExperienceLevelerTiles:compareExperienceAttackerTiles,normalizeExperienceReference,captureExperienceReference,defaultExperienceReference,upgradeExperienceReference,normalizeGoldGameProfile,normalizeExperienceSkillPowerProfile,normalizeChanceReference,defaultChanceReferences,captureChanceReference,chanceDetailsFor,compareGoldAttackerTiles,compareDamageAttackerTiles,damageSkillDefinitions,damageSupportDefinitions,statMode,canonicalType,synergyActive,synergyPartnersNeeded,cleanTeam,settingsFor,normalizeHeroAscensions,ascensionLevelCaps,ascensionFactors,makeScorer,defaults,merge,styleFor,mapFor,scalesFor,tierScale,damageSkillFor,damageSupportFor,tagFocuses,effectiveSkillPower};
 })(typeof window !== 'undefined' ? window : globalThis);

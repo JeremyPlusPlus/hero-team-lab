@@ -33,7 +33,8 @@ function check(engine, team, settings, expected) {
   const comparison = engine.compareExperienceAttackers(result);
   for (const row of comparison.rows) {
     near(row.killScore, row.beforeSpillover * row.overflowFactor, 'comparison breakdown reproduces payout');
-    near(row.beforeSpillover, row.rankFactor * row.bossFactor * row.superAmountFactor * row.ultraAmountFactor * row.rewardFactor * row.attackerTileFactor, 'comparison factors');
+    near(row.killScore,row.rankFactor*row.bossFactor*row.rewardFactor*row.attackerTileFactor*row.expectedRollFactor,
+      'conditional tier payout enters the boss reward once');
   }
   near(comparison.rows[comparison.selectedIndex].score, expected, 'comparison selected payout');
   return result;
@@ -64,49 +65,91 @@ test('a captured team reproduces observed Rank XP and total chances without addi
   near(reference.modeledSuperChance, 50, 'captured total Super chance contribution');
   near(reference.modeledUltraChance, 50, 'captured total Ultra chance contribution');
   assert.equal(reference.label, 'Observed team');
-  const result = check(E, team, settings, 1.25 * 21);
+  const result = check(E, team, settings, 1.25 * 11 * 11);
   const row = E.compareExperienceAttackers(result).rows[0];
   near(row.rankFactor, 1, 'reference rank is normalized');
   near(row.totalSuperChance, 300, 'captured Super total');
   near(row.totalUltraChance, 300, 'captured Ultra total');
-  near(result.heroes[0].overflow.experience, 21, 'only 200 + 200 excess points spill over');
-  check(E, team, {...settings, experienceBaseRankXp: 5000}, 1.25 * 21);
+  near(row.superOverflowFactor,11,'200 excess Super points');
+  near(row.ultraOverflowFactor,11,'200 excess Ultra points');
+  check(E, team, {...settings, experienceBaseRankXp: 5000}, 1.25 * 11 * 11);
 });
 
 test('300 flat Rank XP on 66 million and 44 extra chance points produce only incremental gains', () => {
   const {E, reference, settings} = fixture();
   const team = [slot('trainee'), slot('candidate')];
   const rankFactor = 1 + 300 * 1.05 / (100 + 66000000);
-  const result = check(E, team, settings, rankFactor * 1.25 * (21 + 44 * .05));
+  const result = check(E, team, settings, rankFactor * 1.25 * 11.75 * 12.45);
   const comparison = E.compareExperienceAttackers(result);
   near(comparison.rows[0].rankFactor, rankFactor, 'small flat reward ratio');
   near(comparison.rows[0].totalSuperChance, 315, 'incremental Super total');
   near(comparison.rows[0].totalUltraChance, 329, 'incremental Ultra total');
   assert.ok(comparison.rows[0].rankFactor < 1.000005);
-  near(result.metrics.experience / (1.25 * 21), rankFactor * 23.2 / 21, 'existing spillover pool retained');
+  near(result.metrics.experience / (1.25 * 121), rankFactor * (11.75 / 11) * (12.45 / 11), 'separate gains on captured tiers');
   assert.equal(reference.rankFlat, 250, 'reference stays anchored to the observed lineup');
 });
 
 test('amount and percentage Rank XP bonuses keep multiplying the calibrated payout', () => {
   const {E, team, settings} = fixture();
-  check(E, [...team, slot('amount')], settings, 1.25 * 2 * 21);
-  check(E, [...team, slot('percent')], settings, 1.1 * 1.25 * 21);
-  check(E, [...team, slot('amount'), slot('percent')], settings, 1.1 * 1.25 * 2 * 21);
+  check(E, [...team, slot('amount')], settings, 1.25 * 2 * 121);
+  check(E, [...team, slot('percent')], settings, 1.1 * 1.25 * 121);
+  check(E, [...team, slot('amount'), slot('percent')], settings, 1.1 * 1.25 * 2 * 121);
   check(E, [slot('trainee'),slot('candidate'),slot('amount'),slot('percent')],settings,
-    (1+300*1.05/66000100)*1.1*1.25*2*23.2);
+    (1+300*1.05/66000100)*1.1*1.25*2*11.75*12.45);
 });
 
-test('Super and Ultra chances each reach their own cap before entering shared spillover', () => {
+test('Ultra XP requires a successful Super roll and multiplies its payout with its own overflow', () => {
   const E = load([{id: 'trainee'}, {id: 'old', milestones: [milestone('Super Exp Chance', 50), milestone('Ultra Exp Chance', 50)]},
     {id: 'shift', milestones: [milestone('Super Exp Chance', 80), milestone('Ultra Exp Chance', 20)]},
     {id: 'cross', milestones: [milestone('Super Exp Chance', 120), milestone('Ultra Exp Chance', -20)]}]);
   const team = [slot('trainee'), slot('old')];
   const reference = E.captureExperienceReference(team, neutral, {...observed, superChance: 50, ultraChance: 300}, 'One uncapped tier');
   const settings = {...neutral, experienceReference: reference};
-  check(E, team, settings, 11);
-  check(E, [slot('trainee'), slot('shift')], settings, 1 + 170 * .05);
-  check(E, [slot('trainee'), slot('cross')], settings, 1 + (20 + 130) * .05);
-  check(E, [slot('trainee'), slot('cross')], {...settings, baseOverflow: 80, overflowRate: 2}, 1 + .8 + 150 * .02);
+  check(E, team, settings, (.5 + .5 * 9 * 11) / 9);
+  check(E, [slot('trainee'), slot('shift')], settings, (.2 + .8 * 9 * 9.5) / 9);
+  check(E, [slot('trainee'), slot('cross')], settings, 2 * 7.5);
+  check(E, [slot('trainee'), slot('cross')], {...settings, baseOverflow: 80, overflowRate: 2}, 1.8 * 1.4 * 3.6);
+});
+
+test('normal, Super-only and Ultra rewards use conditional probabilities, 3× tier amounts and one extra overflow',()=>{
+  const E=load([{id:'trainee'}]), team=[slot('trainee')];
+  const config={...neutral,experienceSkills:false};
+  const cases=[
+    // Super %, Ultra %, normal/Super-only/Ultra odds, and payout before the neutral 9× normalization.
+    [0,0,[1,0,0],1], [0,400,[1,0,0],1], [100,0,[0,1,0],3],
+    [50,40,[.5,.3,.2],.5+.3*3+.2*9], [100,100,[0,0,1],9],
+    [120,40,[0,.6,.4],.6*6+.4*18], [50,130,[.5,0,.5],.5+.5*22.5],
+    [120,130,[0,0,1],45]
+  ];
+  for(const [superChance,ultraChance,probs,reward] of cases) {
+    const ref=E.captureExperienceReference(team,config,{...observed,superChance,ultraChance});
+    for(const baseOverflow of [0,50]) {
+      const s={...config,experienceReference:ref,baseOverflow};
+      const expected=reward/9*(1+baseOverflow/100);
+      const result=check(E,team,s,expected),row=E.compareExperienceAttackers(result).rows[0];
+      for(const [i,key] of ['normalProbability','superProbability','ultraProbability'].entries()) near(row[key],probs[i],key);
+      near(E.evaluate(team,{...s,experienceLeveler:null}).metrics.experience,expected,'ordinary team reference');
+      near(E.makeScorer({...s,experienceLeveler:null},'experience',team)(team),expected,'ordinary search reference');
+    }
+  }
+  check(E,team,config,1);
+});
+
+test('only qualifying XP drops receive their tier amounts and calculated chances stop at zero',()=>{
+  const E=load([{id:'trainee'},{id:'super',milestones:[milestone('Super Exp Amount',100)]},
+    {id:'ultra',milestones:[milestone('Ultra Exp Amount',100)]},
+    {id:'loss',milestones:[milestone('Super Exp Chance',-150),milestone('Ultra Exp Chance',-125)]}]);
+  const trainee=slot('trainee'),config={...neutral,experienceSkills:false};
+  const reference=E.captureExperienceReference([trainee],config,{...observed,superChance:50,ultraChance:40});
+  const s={...config,experienceReference:reference};
+  check(E,[trainee,slot('super')],s,(.5+.3*6+.2*18)/9);
+  check(E,[trainee,slot('ultra')],s,(.5+.3*3+.2*18)/9);
+  check(E,[trainee,slot('super'),slot('ultra')],s,(.5+.3*6+.2*36)/9);
+  const best=E.optimizeTeam([trainee,slot('ultra')],s,'experience',['ultra','super']);
+  assert.deepEqual(Array.from(best.team,h=>h.id),['trainee','super']);
+  near(best.score,(.5+.3*6+.2*18)/9,'optimizer chooses the amount that pays on both qualifying branches');
+  check(E,[trainee,slot('loss')],s,1/9);
+  check(E,[trainee,slot('loss')],config,1/9);
 });
 
 test('candidate evaluation and repeated searches never recapture or mutate the reference', () => {
@@ -123,7 +166,7 @@ test('candidate evaluation and repeated searches never recapture or mutate the r
 });
 
 test('capturing a new reference follows the displayed automatic style and attacker', () => {
-  const E = load([{id:'trainee'},{id:'carrier',milestones:[milestone('Boss Exp',100,false)]},{id:'veteran'}]);
+  const E = load([{id:'trainee'},{id:'carrier',milestones:[milestone('Boss Exp',110,false)]},{id:'veteran'}]);
   const team = [slot('trainee',1250),slot('carrier',1000),slot('veteran',500)];
   const config = {...neutral,experienceStyle:'auto',experienceAttacker:'best'};
   const legacy = E.evaluate(team,config);
@@ -142,7 +185,7 @@ test('capturing a new reference follows the displayed automatic style and attack
   near(captured.modeledUltraChance,0,'carrier does not receive Factory personal chance');
 });
 
-test('reference XP calibration leaves other metrics and ordinary team scoring unchanged', () => {
+test('the XP reference calibrates an ordinary team and leaves its other focus metrics unchanged', () => {
   const {E,team,settings} = fixture();
   const calibrated = E.evaluate(team,settings), legacy = E.evaluate(team,neutral);
   for (const focus of ['energy','powerMageEnergy','gold','damage']) {
@@ -151,9 +194,12 @@ test('reference XP calibration leaves other metrics and ordinary team scoring un
   }
   const ordinary = E.evaluate(team,{...neutral,experienceLeveler:null});
   const ordinaryWithReference = E.evaluate(team,{...settings,experienceLeveler:null});
-  for (const focus of ['energy','powerMageEnergy','gold','damage','experience']) {
+  for (const focus of ['energy','powerMageEnergy','gold','damage']) {
     near(ordinaryWithReference.metrics[focus],ordinary.metrics[focus],`${focus} without a leveling target`);
   }
+  const ordinaryExpected=(3.5*1.05*1.25*11*11+3*1.25*10*10.5)/2;
+  near(ordinaryWithReference.metrics.experience,ordinaryExpected,'ordinary card averages both hero-specific tier payouts');
+  near(E.makeScorer({...settings,experienceLeveler:null},'experience',team)(team),ordinaryExpected,'ordinary search parity');
 });
 
 test('the optimizer prefers multiplicative XP rewards over a negligible flat Rank XP increase', () => {
@@ -164,7 +210,7 @@ test('the optimizer prefers multiplicative XP rewards over a negligible flat Ran
   const settings = {...neutral, experienceReference: reference};
   const result = E.optimizeTeam(team, settings, 'experience', ['flat', 'amount']);
   assert.deepEqual(Array.from(result.team, hero => hero.id), ['trainee', 'amount']);
-  near(result.score, (1 - 300 / 66000100) * 1.1 * 21, 'winning calibrated score');
+  near(result.score, (1 - 300 / 66000100) * 1.1 * 121, 'winning calibrated score');
   check(E, result.team, settings, result.score);
 });
 
@@ -278,9 +324,10 @@ test('the earlier level-1500 Archer comparison remains reproducible with its exp
   assert.equal(after.experiencePlan.styleId,'expFactory');
   assert.equal(after.experiencePlan.attackerIndex,1);
   const ratio = before.metrics.experience/after.metrics.experience;
-  assert.ok(ratio > 1.5 && ratio < 1.65, `the previous team should be about 57% stronger, received ${ratio}`);
+  assert.ok(ratio > 1.30 && ratio < 1.31, `the previous team should be about 30.5% stronger, received ${ratio}`);
   check(E,previous,settings,before.metrics.experience);
   check(E,suggested,settings,after.metrics.experience);
-  near(before.heroes[1].overflow.experience,21,'300% + 300% are already the complete reference chances');
+  near(before.heroes[1].overflow.experience,121,'300% Super and 300% Ultra each give an 11× amount');
+  near(after.heroes[1].overflow.experience,11*17.45,'300% Super and 429% Ultra on the suggested lineup');
   near(E.compareExperienceAttackers(before).rows[1].rankFactor,1,'displayed Rank XP already includes the previous team');
 });

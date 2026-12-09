@@ -21,11 +21,10 @@ Tap Bonuses to see the bonus breakdown for your team.
 The calculator runs offline. No installation, account or server is needed.
 All required code, styling and hero data are inside the HTML file.
 
-The middle column ranks all candidates for the selected focus. Choose
-Team A or B and turn on the lineup filter to see only that team's heroes.
-In Experience, open Who to level next and choose Whole climb · 1–4,500.
-The first hero needs the least effort across all 4,499 rank upgrades.
-Select a hero to see the effort in each rank range and its XP synergies.
+In Experience, open Who to level next and choose Climb effort · 1,500–4,500.
+The ranking uses your account roster and the bonuses unlocked by rank 1,500.
+The first hero needs the fewest estimated boss kills for the next 3,000 ranks.
+Select a hero and rank range to see its suggested team and XP synergies.
 On Windows, double-click Export-IdleHeroTD.cmd in the extracted folder.
 It writes your .reg export next to the script and prints the filename.
 To use your account, choose Experience, then Import that .reg file.
@@ -156,12 +155,21 @@ The Experience reference is +66,000,000 Rank EXP, about 260% Super / 450% Ultra
 EXP chance on the recorded Wizard/Viking team with Archer level 5,000 and
 ten Grand Masters. Replace these with your own measured totals and capture
 the matching team. Other reference settings are assumptions shown in the app.
-The all-Grand-Master checkbox describes the capture, not the leveling plan.
+The all-Grand-Master checkbox describes the captured lineup. Later team edits
+adjust the recorded chances by the difference in team contributions.
 
-XP skill settings default to the supplied no-tile captures: Archer +13,240%
-with wave-75,000 mastery and full boss-tag coverage; Ballista +3,865% plus
-6.5% per mastery stack; Veteran +149.2 Super EXP chance points and +1,626%
-Super EXP at 100 stacks. Default mastery stacks are 100 for warmed-up farming.
+Boss XP rolls Super first and rolls Ultra only on a Super result. For example,
+50% Super and 50% Ultra gives 50% Normal, 25% Super only and 25% Ultra.
+Each tier pays three times the previous tier before amount bonuses. Above
+100%, each extra point of Super chance adds 5% to the Super amount by default.
+Ultra inherits that amount and gets its own bonus from excess Ultra chance.
+
+XP skill settings recalculate Skill Power for each lineup by default. Choose
+Use captured tooltips to use the no-tile captures for active abilities.
+The supplied captures give Archer +13,240% with wave-75,000 mastery and full
+boss-tag coverage, Ballista +3,865% plus 6.5% per mastery stack, and Veteran
++149.2 Super EXP chance points and +1,626% Super EXP amount at 100 stacks.
+Default mastery stacks are 100 for warmed-up farming.
 Change Ballista to 68 stacks to reproduce the screenshot's +442% mastery.
 The XP tile search compares the killer's XP tile and all three
 named skills with milestone/synergy tiles.
@@ -178,30 +186,16 @@ uses XP. Veteran shares their combined reward.
 Tile predictions start from the no-tile skill values in the XP panel. Update
 those values if your in-game abilities change with the lineup or level.
 
-LEVELING RESULTS FROM THE RECORDED ACCOUNT
-These comparisons used all 42 heroes, level-15,000 supports, wave 75,000,
-the synergy event, fully tagged bosses, guaranteed in-range Veteran sharing
-and equal boss kill rates. They used the previous account's ascension
-assumptions. Run Plan levels 1-4,500 with your own ranks to compare.
-The killer stands on the XP tile in every row.
+CHECK THE KILLER FOR A LEVEL RANGE
+Run Plan levels 1-4,500 with your own ranks, then choose Compare payouts for
+a range. Compare the target's own boss kills with XP from Veteran's Exp Share.
+The table shows the chance of each payout, the killer's XP tile and the final
+XP received per boss. If the XP values are close, compare each team's boss
+kills per hour in game.
 
-Hero to level   Levels                    Boss killer    Leveler's tile
-Archer          1-999                     Templar        Skill Power
-                1,000-1,249               Archer         XP
-                1,250-2,499               Templar        Skill Power
-                2,500-4,500               Archer         XP
-Ballista        1-999                     Viking         Skill Power
-                1,000-4,500               Ballista       XP
-Veteran         1-999                     Archer         Skill Power
-                1,000-4,500               Veteran        XP
-
-When Archer kills for Veteran, a second Archer on Skill Power supplies the
-mark. At levels 1,500-2,499, Ballista's own kills led Templar's shared kills
-by just 0.57% per boss. Kill speed can decide which earns more XP per hour.
-
-Scores are comparison indexes. Searches are heuristic. Mimic farming weights
-the actual chance of each payout tier. The standard boss, Damage and XP
-indexes flag below-cap tiers and keep their guaranteed-tier assumption.
+Scores are comparison indexes. Searches are heuristic. Mimic Gold and boss XP
+weight each tier by its probability. The standard boss Gold and Damage
+indexes flag below-cap tiers and assume guaranteed payouts.
 
 SAVING, UPDATING AND SHARING
 Changes save in this browser when local storage is available. Keep the HTML
