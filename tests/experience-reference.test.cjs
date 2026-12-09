@@ -236,7 +236,7 @@ test('only the exact old built-in XP reference upgrades to the confirmed ten-GM 
   // Replay the stored measurement from the previous release.
   const old={...E.captureExperienceReference(previous,
     {...capturedAscensions,...legacyExperienceSkills,experienceLeveler:1,experienceStyle:'expFactory',experienceAttacker:'self',synergyEvent:true},observed,oldLabel),
-    modeledSuperChance:220.01931970234375};
+    rankFlat:153.4326273210939,modeledSuperChance:220.01931970234375,modeledUltraChance:448.81474860039094};
   const upgraded=E.upgradeExperienceReference(old);
   assert.equal(JSON.stringify(upgraded),JSON.stringify(E.defaultExperienceReference()));
   for(const changed of [
@@ -254,8 +254,10 @@ test('the earlier ten-GM built-in reference upgrades Veteran contributions witho
   const prior={...current,rankFlat:168.35401505320328,rankMultiplier:1,
     modeledSuperChance:218.67725167257814,modeledUltraChance:487.46028596043004};
   const beforeTileCorrection={...prior,modeledSuperChance:270.27725167257813};
-  near(beforeTileCorrection.modeledSuperChance-current.modeledSuperChance,1.04,'only the Veteran tile chance changed');
-  for(const saved of [prior,beforeTileCorrection]) {
+  const beforeOwnerRounding={...prior,modeledSuperChance:269.23725167257817};
+  near(beforeTileCorrection.modeledSuperChance-beforeOwnerRounding.modeledSuperChance,1.04,'previous Veteran tile change');
+  assert.deepEqual([current.rankFlat,current.modeledSuperChance,current.modeledUltraChance],[175,269,510]);
+  for(const saved of [prior,beforeTileCorrection,beforeOwnerRounding]) {
     assert.equal(JSON.stringify(E.upgradeExperienceReference(saved)),JSON.stringify(current));
     for(const changed of [{...saved,superChance:261},{...saved,label:'My ten-GM observation'},
       {...saved,modeledSuperChance:saved.modeledSuperChance+1},

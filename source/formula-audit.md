@@ -16,7 +16,7 @@ Downloaded 2026-11-02. The workbook identifies its update as 2025-09-02, game V1
 
 Each owner needs all partner heroes deployed. Treat owner plus the partner list as a multiset, so repeated requirements need separate copies. Directional records are independently active; reciprocal synergies are not duplicates of one effect.
 
-The user's later rule overrides the source: all heroes need one fewer partner for three-hero and four-hero synergies. Consume the owner copy, count remaining partners as a multiset, then require any one of two listed partners or any two of three listed partners. Two-hero synergies still need their one partner. Source activation formulas do not implement this reduction.
+The Synergy Heroes Required ascension belongs to the owner. At level 1, a three-hero synergy needs any one of its two listed partners, and a four-hero synergy needs any two of three. Reserve the owner copy first and count remaining partners as a multiset. Two-hero synergies still need their one partner. A saved explicit level of 0 overrides the optional inherited reduction. Source activation formulas do not implement this upgrade.
 
 Source activation: `Data!N100` for one partner, `R100` for two, `T100` and `T110` for three. Examples with repeated requirements:
 
@@ -235,6 +235,8 @@ For an individual kill, multiply the killer's ordinary XP payout by 1.20 if it o
 Experience teams have one XP tile. Any slot may hold it. The attacker tile table compares legal exchanges on the current killer. Tile suggestions and the leveling plan also compare the killer's tile against milestone, synergy and Archer, Ballista or Veteran skill placements. Saved placements remain attached to their slots when the leveling target changes. Disabling Snow Fort disables the multiplier.
 
 ## Archer's mark and XP skill tiles — November 19, 2026
+
+In Steam build 26703178, `ci.bct` and `ci.bcv` scale milestones and synergies for the emitting hero, apply that owner's matching tile as a multiplier, and round via `ci.bbu` before team aggregation. This rounding also applies on ordinary tiles. `cl.bka` resolves partner eligibility per owner. `cq.bmy` applies each global Super EXP Amount contribution multiplicatively once per active owner copy. A reduced Ranger–Ballista–Dicemaster group can therefore have two active owner effects before Dicemaster qualifies for his own.
 
 The installed Steam build 26703178 applies the owner's skill tile to effective Skill Power before rounding (`cl.blc` and `ci.bbu`). Archer's tooltip gives +200% plus 20 percentage points per Skill Power. Its cast stores a full reward factor of `(3 + 0.2 × Skill Power) × (1 + mastery per wave × wave)` for an ordinary enemy (`cl.blz`). The mastery term derives from account Mastery Power (`ci.bbz`) and purchased mastery level. The kill calculation multiplies by that stored factor once (`by.zy`). Unmarked kills receive ×1 from the mark. Veteran passes the resulting killer XP to eligible recipients.
 

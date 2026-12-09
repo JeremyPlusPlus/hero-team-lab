@@ -153,6 +153,8 @@
       ? Math.round((base + increment * n(key)) * perkScale) : 0;
     // ci.bje ignores the map's equipment before the wave-25,000 unlock.
     const tilesUnlocked = n('statHighestWave') >= 25000;
+    const milestoneTilePercent = tilesUnlocked ? 2 * n('map2Slots_milestoneBonus') : 0;
+    const synergyTilePercent = tilesUnlocked ? n('map2Slots_synergyBonus') : 0;
     return {
       settings:{
         milestoneScale:(1 + n('supTechLevelMilestones') * 0.05) * (1 + n('masteryMilestoneBonus') * 0.05),
@@ -165,11 +167,13 @@
         goldKillGoldTile:tilesUnlocked ? 25 * n('map2Slots_gold') : 0
       },
       experienceSettings:{
+        experienceMilestoneTilePercent:milestoneTilePercent,
+        experienceSynergyTilePercent:synergyTilePercent,
         experienceTile:tilesUnlocked ? 2 * n('map2Slots_rankExpPct') : 0,
         damageSkillTileBoost:tilesUnlocked ? 2 * n('map2Slots_skillPowerPct') : 0
       },
-      milestoneTilePercent:tilesUnlocked ? 2 * n('map2Slots_milestoneBonus') : 0,
-      synergyTilePercent:tilesUnlocked ? n('map2Slots_synergyBonus') : 0,
+      milestoneTilePercent,
+      synergyTilePercent,
       skillTilePercent:tilesUnlocked ? 2 * n('map2Slots_skillPowerPct') : 0
     };
   }

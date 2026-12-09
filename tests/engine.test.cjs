@@ -1541,7 +1541,9 @@ test('default nine-GM milestone compounding reproduces all seventeen Militia scr
   const displayed = [66, 7, 199, 66, 53, 20, -106, 106, 27, 199, 239, 99, 33, 13, 166, 1990, 2321];
   assert.equal(milestones.length, 17);
   milestones.forEach((effect, i) => {
-    near(effect.value, hero('militia').milestones[i].value * scale, `fractional milestone ${effect.level}`);
+    const unrounded=hero('militia').milestones[i].value*scale;
+    const expected=['Rank Exp','Ultra Exp Amount'].includes(effect.type)?displayed[i]:unrounded;
+    near(effect.value,expected,`milestone ${effect.level}`);
     const shown = Math.sign(effect.value) * Math.round(Math.abs(effect.value));
     assert.equal(shown, displayed[i], `Militia screenshot milestone ${effect.level}`);
   });

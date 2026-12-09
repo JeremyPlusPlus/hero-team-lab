@@ -313,6 +313,8 @@
   margin: 10px 0;
 }
 #support-xp-controls .field { grid-column: auto; min-width: 0; }
+#support-xp-assume-reduction-field { grid-column: 1 / -1; white-space: normal; font-size: 12px; }
+#support-xp-assume-reduction { width: auto; flex: 0 0 auto; }
 .rankings-column .support-effect-scroll .subline { display: block; font-weight: 400; color: var(--muted); }
 .rankings-column .xp-stage-field { margin: 12px 0 5px; }
 .xp-stage-field select { width: 100%; }

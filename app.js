@@ -44,6 +44,7 @@
   const supportDefaults = {
     xpMode: 'climb',
     xpClimbCycle: 'current',
+    xpAssumeReduction: true,
     level: 15000, grandMasterCount: 10, tile: 'normal', team: 'a', lineupOnly: false, slot: 0, selectedHero: null,
     xpReference: ENGINE.xpRankingReference(), damageReference: ENGINE.damageRankingReference()
   };
@@ -176,6 +177,11 @@
   }
   defaults.experienceVeteranStacks = 100;
   defaults.experienceTile = ENGINE.defaults.experienceTile ?? 20;
+  const xpOwnerTiles = [
+    ['xp-milestone-tile-percent', 'experienceMilestoneTilePercent', 20],
+    ['xp-synergy-tile-percent', 'experienceSynergyTilePercent', 10]
+  ];
+  for (const [,key,initial] of xpOwnerTiles) defaults[key] = initial;
   defaults.experienceSkills = true;
   for (const [key,, ,value] of experienceSkillFields) defaults[key] = ENGINE.defaults[key] ?? value;
   defaults.experienceBaseRankXp = 100;
@@ -308,6 +314,7 @@
     clean.settings.experienceVeteranStacks = Math.round(clamp(s.experienceVeteranStacks ?? 100, 0, 100, 100));
     clean.settings.experienceSkills = s.experienceSkills !== false;
     clean.settings.experienceTile = clamp(s.experienceTile ?? defaults.experienceTile, 0, 1000000000, defaults.experienceTile);
+    for (const [,key,initial] of xpOwnerTiles) clean.settings[key] = clamp(s[key] ?? initial, 0, 10000, initial);
     for (const [key,,,fallback,min,max] of experienceSkillFields) clean.settings[key] = clamp(s[key] ?? fallback,min,max,fallback);
     for (const key of ['experienceWave','experienceBallistaStacks','experienceVeteranStacks']) clean.settings[key] = Math.floor(clean.settings[key]);
     clean.settings.experienceBaseRankXp = clamp(s.experienceBaseRankXp ?? 100, 1, 1e100, 100);
@@ -440,6 +447,7 @@
     const ranking = candidate.supportRanking || {};
     clean.supportRanking.xpMode = ['milestones','team'].includes(ranking.xpMode) ? ranking.xpMode : 'climb';
     clean.supportRanking.xpClimbCycle = ranking.xpClimbCycle === 'nextEligible' ? 'nextEligible' : 'current';
+    clean.supportRanking.xpAssumeReduction = ranking.xpAssumeReduction !== false;
     clean.supportRanking.level = Math.round(clamp(ranking.level ?? supportDefaults.level, 0, 1000000, supportDefaults.level));
     clean.supportRanking.grandMasterCount = Math.round(clamp(ranking.grandMasterCount ?? supportDefaults.grandMasterCount, 0, 10, supportDefaults.grandMasterCount));
     clean.supportRanking.tile = ['milestone', 'skill'].includes(ranking.tile) ? ranking.tile : 'normal';
@@ -672,7 +680,7 @@
     job.worker.onerror = fallback;
     try { job.worker.postMessage(input); } catch { fallback(); }
   }
-  function renderXpPlacement(hero, row, report) {
+  function renderXpPlacement(hero, row, report, settings) {
     const slot = row.levelerIndex, former = report.baseTeam[slot];
     const placement = former.id === hero.id ? `Level in slot ${slot + 1}` : `Replace ${esc(byId.get(former.id).name)} in slot ${slot + 1}`;
     const killer = esc(byId.get(row.attackerId).name);
@@ -685,8 +693,18 @@
     }
     const synergyTable = links => `<div class="support-effect-scroll"><table><thead><tr><th>Owner</th><th>Effect</th><th class="numeric">Per copy</th></tr></thead><tbody>${links.map(({effect, count}) => {
       const owner = esc(byId.get(effect.ownerId).name);
-      const partner = effect.candidateEnabled ? ` · needs ${esc(hero.name)}` : '';
-      return `<tr><th scope="row">${owner}${count > 1 ? ' ×' + count : ''}<span class="subline">Tier ${effect.tier} · ${effect.global ? 'global' : 'personal'}${partner}</span></th><td>${esc(statName(effect.type))}</td><td class="numeric">${effectFormat(effect)}</td></tr>`;
+      const partner = effect.candidateEnabled ? ` · needs ${esc(hero.name)}`
+        : !effect.candidateOwned && effect.requires.includes(hero.id) ? ` · active without ${esc(hero.name)}` : '';
+      const needed = ENGINE.synergyPartnersNeeded(effect.ownerId, effect, settings);
+      const partners = effect.requires.map(id => esc(byId.get(id).name)).join(', ');
+      const reduced = needed < effect.requires.length;
+      const inherited = settings.heroAscensions?.[effect.ownerId]?.synergyReductionLevel == null;
+      let rule = '';
+      if (reduced) {
+        rule = settings.assumeAllSynergyReductions ? ' · assumed −1 for every hero'
+          : inherited ? ' · inherited −1 partner' : ' · hero upgrade −1 partner';
+      }
+      return `<tr><th scope="row">${owner}${count > 1 ? ' ×' + count : ''}<span class="subline">Tier ${effect.tier} · ${effect.global ? 'global' : 'personal'}${partner}</span></th><td>${esc(statName(effect.type))}<span class="subline">${needed} of ${partners}${rule}</span></td><td class="numeric">${effectFormat(effect)}</td></tr>`;
     }).join('')}</tbody></table></div>`;
     const linked = [...groups.values()].filter(({effect}) => effect.candidateOwned || effect.candidateEnabled);
     const others = [...groups.values()].filter(({effect}) => !effect.candidateOwned && !effect.candidateEnabled);
@@ -699,13 +717,13 @@
     return (value >= 10000 ? value.toExponential(2) : value.toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:3})) + '×';
   }
   function stageRange(stage) { return number(stage.from) + ' → ' + number(stage.to + 1); }
-  function renderXpRankingDetails(row, report, climb) {
+  function renderXpRankingDetails(row, report, climb, settings) {
     const title = `<div class="support-detail-heading"><h3>${esc(row.name)}</h3></div>`;
     if (row.reason) return title + '<p>' + esc(row.reason) + '</p>';
     if (!climb) {
       const best = report.rows.find(hero => hero.rank === 1);
       const relative = best?.score > 0 ? ` · ${number(100 * row.score / best.score)}% of the top yield` : '';
-      return `${title}<p class="support-detail-label">XP per boss index · ${scoreFormat(row.score)}${relative}</p>${renderXpPlacement(row, row, report)}`;
+      return `${title}<p class="support-detail-label">XP per boss index · ${scoreFormat(row.score)}${relative}</p>${renderXpPlacement(row, row, report, settings)}`;
     }
     const index = xpStageSelection.hero === row.id ? Math.min(xpStageSelection.index, row.stages.length - 1) : 0;
     xpStageSelection = {hero:row.id, index};
@@ -733,12 +751,13 @@
     return `${title}<p class="support-detail-label">${climbEffort(row.relativeEffort)} the effort of the fastest hero · Ascension ${number(row.ascensionCount)}${rankLabel}</p>
       <details class="ranking-reference"><summary>Breakdown of the whole climb</summary><div class="support-effect-scroll"><table><thead><tr><th>From → to rank</th><th class="numeric">XP per boss index</th><th class="numeric">Share of effort</th><th>New active XP links</th></tr></thead><tbody>${ranges}</tbody></table></div></details>
       <label class="field xp-stage-field">Inspect a rank range<select id="support-xp-stage">${options}</select></label>
-      <p class="support-detail-label">Rank ${stageRange(stage)} · ${stageShare(stage)} of climb effort</p>${renderXpPlacement(row, stage, report)}`;
+      <p class="support-detail-label">Rank ${stageRange(stage)} · ${stageShare(stage)} of climb effort</p>${renderXpPlacement(row, stage, report, settings)}`;
   }
   function renderXpTeamRankings(team, key, climb) {
     const level = Math.max(1, state.supportRanking.level), side = key.toUpperCase();
     $('support-xp-team-level').value = level;
     const settings = teamSettings(key);
+    settings.assumeAllSynergyReductions = state.supportRanking.xpAssumeReduction;
     const nextEligible = climb && state.supportRanking.xpClimbCycle === 'nextEligible';
     if (nextEligible) {
       const counts = {...settings.heroAscensionCounts};
@@ -780,7 +799,7 @@
     $('support-xp-base-lineup').innerHTML = `<table><thead><tr><th>Slot</th><th>Hero</th><th class="numeric">${climb ? 'Run level' : 'Level'}</th><th>Tile</th></tr></thead><tbody>${lineup}</tbody></table><p class="hint">Each trial levels a deployed hero or replaces one hero. Tiles stay in their slots. ${levelsNote}</p>`;
     const rows = report.rows.map(hero => ({...hero, value:climb ? hero.relativeEffort : hero.score}));
     const row = renderSupportTable(rows, climb ? 'Climb effort' : 'XP per boss', climb ? climbEffort : scoreFormat, 'Candidate roster', climb ? 'ascending' : 'descending');
-    if (row) $('support-hero-details').innerHTML = renderXpRankingDetails(row, report, climb);
+    if (row) $('support-hero-details').innerHTML = renderXpRankingDetails(row, report, climb, settings);
   }
   function renderSupportRankings() {
     const options = state.supportRanking, key = rankingTeam();
@@ -790,6 +809,8 @@
     $('support-heading').textContent = teamXp ? 'Who to level next' : 'Global support rankings';
     $('support-xp-controls').hidden = !experience;
     $('support-xp-mode').value = options.xpMode;
+    $('support-xp-assume-reduction-field').hidden = !teamXp;
+    $('support-xp-assume-reduction').checked = options.xpAssumeReduction;
     $('xp-climb-cycle-field').hidden = !experience || options.xpMode !== 'climb';
     $('xp-climb-cycle').value = options.xpClimbCycle;
     $('support-xp-team-level-field').hidden = !experience || options.xpMode !== 'team';
@@ -1013,6 +1034,9 @@
     $('synergy-grand-master-stacking').value = state.settings.synergyGrandMasterStacking;
     $('synergy-grand-master-stacking').disabled = !state.settings.grandMaster;
     $('snow-fort').checked = state.settings.snowFort;
+    $('xp-owner-tile-fields').hidden = state.focus !== 'experience';
+    $('snow-fort-standard-tile-note').hidden = state.focus === 'experience';
+    for (const [id,key] of xpOwnerTiles) { $(id).value = state.settings[key]; $(id).disabled = !state.settings.snowFort; }
     for (const [id, key] of [['map-t56', 'mapT56'], ['map-t7', 'mapT7'], ['map-mastery', 'mapMastery'], ['map-attack-speed', 'mapAttackSpeed']]) { $(id).value = state.settings[key]; $(id).disabled = !state.settings.snowFort; }
     if (state.focus === 'experience') $('placement-note').textContent = 'Experience suggestions compare XP +20% on the boss attacker with milestone, synergy and skill placements. Veteran shares the attacker’s boosted kill reward. All copies of the leveling hero share its level and combat style. Support styles are shown per hero; suggestions can compare Grand Master, Tycoon and Magnate when enabled.';
     $('suggestion-help').textContent = suggestionHelp();
@@ -2163,7 +2187,11 @@
     const style = result.style;
     $('style-summary').innerHTML = style && state.settings.grandMaster ? `<div><strong>Grand Master on ${number(style.count ?? team.length)} heroes</strong><span>Milestones ${state.settings.grandMasterStacking === 'add' ? 'add +10% per hero' : 'multiply ×1.1 per hero'} · synergies ${state.settings.synergyGrandMasterStacking === 'add' ? 'add +10% per hero' : 'multiply ×1.1 per hero'} · each hero has ×0.1 personal attack speed${state.settings.synergyEvent ? ' · event included: milestones ×1.25 / synergies ×1.10' : ''}</span></div><div class="style-factors"><span>Milestones before ascension and tile <strong>×${precise(style.effectiveMilestoneScale ?? state.settings.milestoneScale * (style.bonusScale ?? 1))}</strong></span><span>Synergies before account / tile <strong>×${precise(style.effectiveSynergyScale ?? 1)}</strong></span></div>` : `<div><strong>No combat style applied</strong><span>Reference milestone strength is ×${precise(style?.effectiveMilestoneScale ?? state.settings.milestoneScale)} before ascension and tiles.${state.settings.synergyEvent ? ' Includes event milestones ×1.25; synergies also receive ×1.10.' : ''} Enable Grand Master in Calculation settings to apply it to every deployed hero.</span></div>`;
     const map = result.map;
-    $('map-summary').innerHTML = `<div><strong>${state.settings.snowFort ? 'Snow Fort' : 'No map modifiers'}</strong><span>${state.settings.snowFort ? `Tier 5–6 synergy +${number(state.settings.mapT56)}% · tier 7 +${number(state.settings.mapT7)}% · attack speed ${number(state.settings.mapAttackSpeed)}%` : 'Placement assignments are retained; their bonuses are inactive.'}</span></div><div class="style-factors">${state.settings.snowFort ? '<span>Milestone tiles <strong>+20%</strong></span><span>Synergy tiles <strong>+10%</strong></span><span>Skill tiles <strong>+20%</strong></span>' : '<span>Tile bonuses <strong>Off</strong></span>'}</div>`;
+    const xpTiles = state.focus === 'experience';
+    const milestoneTilePercent = xpTiles ? state.settings.experienceMilestoneTilePercent : 20;
+    const synergyTilePercent = xpTiles ? state.settings.experienceSynergyTilePercent : 10;
+    const skillTilePercent = xpTiles ? state.settings.damageSkillTileBoost : 20;
+    $('map-summary').innerHTML = `<div><strong>${state.settings.snowFort ? 'Snow Fort' : 'No map modifiers'}</strong><span>${state.settings.snowFort ? `Tier 5–6 synergy +${number(state.settings.mapT56)}% · tier 7 +${number(state.settings.mapT7)}% · attack speed ${number(state.settings.mapAttackSpeed)}%` : 'Placement assignments are retained; their bonuses are inactive.'}</span></div><div class="style-factors">${state.settings.snowFort ? `<span>Milestone tiles <strong>+${number(milestoneTilePercent)}%</strong></span><span>Synergy tiles <strong>+${number(synergyTilePercent)}%</strong></span><span>Skill tiles <strong>+${number(skillTilePercent)}%</strong></span>` : '<span>Tile bonuses <strong>Off</strong></span>'}</div>`;
     if (isImmortal()) {
       const grandMasters = result.style.count;
       $('style-summary').innerHTML = `<div><strong>${number(grandMasters)} Grand Masters</strong><span>Immortal Skill Power and mastery power ×${precise(1.05 ** grandMasters)} before tile and map modifiers.</span></div>`;
@@ -2186,10 +2214,15 @@
       const ascension = (global ? result.global.ascension : result.heroes[index]?.local?.ascension) || {};
       const hasAscension = Object.keys(ascension).length > 0;
       const types = [...new Set([...Object.keys(ascension), ...Object.keys(milestone), ...Object.keys(synergy), ...Object.keys(combatStyle), ...Object.keys(mapTiles), ...Object.keys(skills)])].filter(type => (!query || `${type} ${statName(type)}`.toLowerCase().includes(query)) && (!focusOnly || related(type))).sort((a, b) => Number(related(b)) - Number(related(a)) || a.localeCompare(b));
-      const rows = types.map(type => { const multi = ENGINE.statMode(type) === 'multiply', m = milestone[type] ?? (multi ? 1 : 0), s = synergy[type] ?? (multi ? 1 : 0), c = combatStyle[type] ?? (multi ? 1 : 0), p = mapTiles[type] ?? (multi ? 1 : 0), a = skills[type] ?? (multi ? 1 : 0), asc = ascension[type] ?? (multi ? 1 : 0), total = multi ? m * s * c * p * a * asc : m + s + c + p + a + asc; const boost = /Milestone Bonus|Synergy Bonus|Synergy.*Tier|Tier.*Synergy/.test(type), tileBoost = !global && (type === 'Milestone Bonus' || type === 'Synergy Bonus') && p !== 1; return `<tr><td>${esc(statName(type))}${tileBoost ? `<span class="subline">Adds +${number((p - 1) * 100)} percentage points to Grand Master strength</span>` : boost ? '<span class="subline">Already applied to the effect values</span>' : type === 'Skill Power (tile)' ? '<span class="subline">Applies to the occupant’s modeled skills</span>' : !isScoredStat(type) ? '<span class="subline">Not included in focus scores</span>' : ''}</td><td class="numeric">${bonusFormat(type, m)}</td><td class="numeric">${bonusFormat(type, s)}</td><td class="numeric">${bonusFormat(type, c)}</td><td class="numeric">${bonusFormat(type, p)}</td><td class="numeric">${bonusFormat(type, a)}</td>${hasAscension ? `<td class="numeric">${bonusFormat(type, asc)}</td>` : ''}<td class="numeric">${bonusFormat(type, total)}</td><td class="muted">${tileBoost ? 'Add to GM' : multi ? 'Multiply' : isScoredStat(type) ? 'Add' : 'Raw sum'}</td></tr>`; }).join('');
+      const rows = types.map(type => { const multi = ENGINE.statMode(type) === 'multiply', m = milestone[type] ?? (multi ? 1 : 0), s = synergy[type] ?? (multi ? 1 : 0), c = combatStyle[type] ?? (multi ? 1 : 0), p = mapTiles[type] ?? (multi ? 1 : 0), a = skills[type] ?? (multi ? 1 : 0), asc = ascension[type] ?? (multi ? 1 : 0), total = multi ? m * s * c * p * a * asc : m + s + c + p + a + asc; const boost = /Milestone Bonus|Synergy Bonus|Synergy.*Tier|Tier.*Synergy/.test(type), tileBoost = !global && (type === 'Milestone Bonus' || type === 'Synergy Bonus') && p !== 1; return `<tr><td>${esc(statName(type))}${tileBoost ? `<span class="subline">${xpTiles ? 'Multiplies the owner’s XP effects before rounding' : 'Adds +' + number((p - 1) * 100) + ' percentage points to Grand Master strength'}</span>` : boost ? '<span class="subline">Already applied to the effect values</span>' : type === 'Skill Power (tile)' ? '<span class="subline">Applies to the occupant’s modeled skills</span>' : !isScoredStat(type) ? '<span class="subline">Not included in focus scores</span>' : ''}</td><td class="numeric">${bonusFormat(type, m)}</td><td class="numeric">${bonusFormat(type, s)}</td><td class="numeric">${bonusFormat(type, c)}</td><td class="numeric">${bonusFormat(type, p)}</td><td class="numeric">${bonusFormat(type, a)}</td>${hasAscension ? `<td class="numeric">${bonusFormat(type, asc)}</td>` : ''}<td class="numeric">${bonusFormat(type, total)}</td><td class="muted">${tileBoost && !xpTiles ? 'Add to GM' : multi ? 'Multiply' : isScoredStat(type) ? 'Add' : 'Raw sum'}</td></tr>`; }).join('');
       const overflow = global ? result.overflow : result.heroes[index]?.overflow;
       const overflowHtml = overflow ? `<div class="overflow-strip"><span>Shared spillover pools</span>${['energy', 'gold', 'experience', 'damage'].filter(key => key !== 'gold' || !state.settings.goldMimicFarming).map(key => `<span>${focusNames[key]}<strong>×${number(overflow[key] ?? 1)}</strong></span>`).join('')}</div>` : '';
-      const scales = global ? null : result.heroes[index]?.effectiveScales;
+      let scales = global ? null : result.heroes[index]?.effectiveScales;
+      if (xpTiles && scales?.xp) {
+        const xp = scales.xp, synergy = xp.synergy * xp.ownerSynergy * xp.synergyTile;
+        scales = {milestone:xp.milestone * xp.ownerMilestone * xp.milestoneTile, synergy,
+          tier12:synergy * xp.tier12, tier34:synergy * xp.tier34, tier56:synergy * xp.tier56, tier7:synergy * xp.tier7};
+      }
       const scalesHtml = scales ? `<p class="detail-caption">This owner’s effect strength: milestones ×${precise(scales.milestone)} · synergies before tier ×${precise(scales.synergy)} · tier 1–2 ×${precise(scales.tier12 ?? scales.synergy)} · tier 3–4 ×${precise(scales.tier34 ?? scales.synergy)} · tier 5–6 ×${number(scales.tier56)} · tier 7 ×${number(scales.tier7)}.</p>` : '';
       $('detail-content').innerHTML = overflowHtml + scalesHtml + `<p class="detail-caption">${global ? 'Global bonuses from milestones, synergies, combat styles, the map and configured active Gold skills. Personal effects are available in the scope selector.' : 'Personal bonuses only. This hero also receives every global team bonus.'} Milestone values already include the permanent multiplier once. Both milestone and synergy values include the owner’s style, map and tile boosts. Chance totals are percentage points; Energy Income and Rank XP are flat, while their separately named multipliers scale those amounts. Unscored additive stats show raw sums, not modeled in-game effects.</p><div class="table-scroll"><table><thead><tr><th>Bonus</th><th class="numeric">Milestones</th><th class="numeric">Synergies</th><th class="numeric">Combat style</th><th class="numeric">Map / tiles</th><th class="numeric">Active / mastery skills</th>${hasAscension ? `<th class="numeric">${global ? 'Global' : 'Personal'} ascension</th>` : ''}<th class="numeric">Combined</th><th>Stacking</th></tr></thead><tbody>${rows || `<tr><td colspan="${hasAscension ? 9 : 8}" class="table-empty">No matching bonuses in this scope.</td></tr>`}</tbody></table></div>`;
     } else {
@@ -2197,7 +2230,7 @@
       const audit = synergyAuditSummary();
       const effects = result.effects.filter(effect => (effect.kind === kind || kind === 'map' && effect.kind === 'placement') && (!focusOnly || related(effect.type)) && (!query || `${effect.ownerName} ${effect.type} ${statName(effect.type)} ${(effect.requires || []).map(id => byId.get(id)?.name || id).join(' ')}`.toLowerCase().includes(query)));
       const rows = effects.map(effect => `<tr><td>${esc(effect.ownerName || (effect.kind === 'map' ? 'Snow Fort' : 'Tile'))}<span class="subline">${effect.kind === 'map' ? 'Applies once to the team' : `Slot ${Number(effect.ownerIndex ?? 0) + 1}${kind === 'style' ? ' · ' + esc(effect.styleName || 'Grand Master') : effect.kind === 'placement' ? ' · placement' : ''}`}</span></td><td class="muted">${kind === 'synergy' ? 'T' + effect.tier : kind === 'style' || kind === 'map' ? '—' : number(effect.level)}</td>${kind === 'synergy' ? `<td class="muted">${(effect.requires || []).map(id => esc(byId.get(id)?.name || id)).join(' / ')}<span class="subline">${effect.partnersNeeded} of ${(effect.requires || []).length} listed partner copies needed</span></td>` : ''}<td>${esc(statName(effect.type))}${!isScoredStat(effect.type) && effect.type !== 'Skill Power (tile)' && !/Milestone Bonus|Synergy Bonus|Synergy.*Tier|Tier.*Synergy/.test(effect.type) ? '<span class="subline">Not included in focus scores</span>' : ''}</td><td class="numeric">${effectFormat(effect)}</td><td><span class="scope-tag ${effect.global ? 'global' : ''}">${effect.global ? 'Global' : 'Personal'}</span></td></tr>`).join('');
-      $('detail-content').innerHTML = `<p class="detail-caption">${kind === 'synergy' ? `Only active links are shown. Amounts include the event boost when enabled. Listed partners come from the source records. The needed count uses each owner’s Synergy Heroes Required level. An owner cannot fill its own partner requirement. ${esc(audit.coverage)} ${esc(audit.corrections)} ${esc(audit.limitations)}` : kind === 'style' && result.experiencePlan ? 'Every copy of the leveling hero shares its level and selected style. Support heroes use their assigned Grand Master, Tycoon or Magnate style. Each copy contributes its style bonuses before milestones and synergies.' : kind === 'style' ? 'Grand Master effects from your screenshot. Damage and Kill Gold multiply per copy. Milestone and synergy stacking use separate controls, both defaulting to compound (1.1ⁿ). All 17 Militia milestones match the nine-Grand-Master screenshot at ×2.8125 × 1.1⁹. Each owner receives its attack-speed penalty once.' : kind === 'map' ? 'Snow Fort bonuses apply once. The selected tile rule adds 0.2 to the milestone Grand Master factor or 0.1 to the separate synergy factor; off-tile screenshots do not verify this interaction. Milestones use the permanent multiplier and the placed owner’s Milestone Bonus level. The event adds ×1.25 to milestone strength and ×1.10 to synergy strength when enabled. This amplifies effects emitted by the placed owner, including that owner’s global effects; they do not reapply to recipients. Skill tiles boost the configured Gold abilities and eligible Damage skill effects. The map-wide mastery perk applies to personal profiles matching the nine-GM measurements. In Experience, Skill Power strengthens the occupant’s active mark, aura or Veteran chances. Wave and stack mastery scale with account Mastery Power. Kill Gold and Damage tiles multiply only their occupant’s corresponding stat. The XP tile increases its occupant’s kill reward before Veteran shares it. All heroes are assumed in range.' : 'All unlocked screenshot-derived milestones are shown, including every deployed copy of a hero. Amounts include the permanent multiplier, Grand Master, active milestone tile and event boost when enabled. Flat units and signed cooldown changes are preserved; named instant skills remain unscored.'}</p><div class="table-scroll"><table><thead><tr><th>Owner</th><th>${kind === 'synergy' ? 'Tier' : 'Level'}</th>${kind === 'synergy' ? '<th>Source partners</th>' : ''}<th>Bonus</th><th class="numeric">Amount</th><th>Scope</th></tr></thead><tbody>${rows || `<tr><td colspan="${kind === 'synergy' ? 6 : 5}" class="table-empty">No matching ${detailTab}.</td></tr>`}</tbody></table></div>`;
+      $('detail-content').innerHTML = `<p class="detail-caption">${kind === 'synergy' ? `Only active links are shown. Amounts include the event boost when enabled. Listed partners come from the source records. The needed count uses each owner’s Synergy Heroes Required level. An owner cannot fill its own partner requirement. ${esc(audit.coverage)} ${esc(audit.corrections)} ${esc(audit.limitations)}` : kind === 'style' && result.experiencePlan ? 'Every copy of the leveling hero shares its level and selected style. Support heroes use their assigned Grand Master, Tycoon or Magnate style. Each copy contributes its style bonuses before milestones and synergies.' : kind === 'style' ? 'Grand Master effects from your screenshot. Damage and Kill Gold multiply per copy. Milestone and synergy stacking use separate controls, both defaulting to compound (1.1ⁿ). All 17 Militia milestones match the nine-Grand-Master screenshot at ×2.8125 × 1.1⁹. Each owner receives its attack-speed penalty once.' : kind === 'map' && xpTiles ? 'The milestone and synergy tiles multiply the XP effects emitted by their occupant before rounding. A Skill Power tile strengthens the occupant’s active XP ability. The XP tile increases the kill reward before Veteran shares it.' : kind === 'map' ? 'Snow Fort bonuses apply once. The selected tile rule adds 0.2 to the milestone Grand Master factor or 0.1 to the separate synergy factor; off-tile screenshots do not verify this interaction. Milestones use the permanent multiplier and the placed owner’s Milestone Bonus level. The event adds ×1.25 to milestone strength and ×1.10 to synergy strength when enabled. This amplifies effects emitted by the placed owner, including that owner’s global effects; they do not reapply to recipients. Skill tiles boost the configured Gold abilities and eligible Damage skill effects. The map-wide mastery perk applies to personal profiles matching the nine-GM measurements. In Experience, Skill Power strengthens the occupant’s active mark, aura or Veteran chances. Wave and stack mastery scale with account Mastery Power. Kill Gold and Damage tiles multiply only their occupant’s corresponding stat. The XP tile increases its occupant’s kill reward before Veteran shares it. All heroes are assumed in range.' : 'All unlocked screenshot-derived milestones are shown, including every deployed copy of a hero. Amounts include the permanent multiplier, Grand Master, active milestone tile and event boost when enabled. Flat units and signed cooldown changes are preserved; named instant skills remain unscored.'}</p><div class="table-scroll"><table><thead><tr><th>Owner</th><th>${kind === 'synergy' ? 'Tier' : 'Level'}</th>${kind === 'synergy' ? '<th>Source partners</th>' : ''}<th>Bonus</th><th class="numeric">Amount</th><th>Scope</th></tr></thead><tbody>${rows || `<tr><td colspan="${kind === 'synergy' ? 6 : 5}" class="table-empty">No matching ${detailTab}.</td></tr>`}</tbody></table></div>`;
     }
   }
   function update(renderAll = true) {
@@ -2837,6 +2870,10 @@
   $('grand-master-stacking').addEventListener('change', event => { state.settings.grandMasterStacking = event.target.value; edited(); });
   $('synergy-grand-master-stacking').addEventListener('change', event => { state.settings.synergyGrandMasterStacking = event.target.value; edited(); });
   $('snow-fort').addEventListener('change', event => { state.settings.snowFort = event.target.checked; edited(); });
+  for (const [id,key,initial] of xpOwnerTiles) $(id).addEventListener('change', event => {
+    state.settings[key] = clamp(event.target.value, 0, 10000, initial);
+    edited();
+  });
   for (const [id, key, min] of [['map-t56', 'mapT56', 0], ['map-t7', 'mapT7', 0], ['map-mastery', 'mapMastery', 0], ['map-attack-speed', 'mapAttackSpeed', -99.9]]) $(id).addEventListener('change', event => { state.settings[key] = clamp(event.target.value, min, 10000, defaults[key]); edited(); });
   $('roster').addEventListener('change', event => { const id = event.target.dataset.roster; if (!id) return; state.allowed = event.target.checked ? [...new Set([...state.allowed, id])] : state.allowed.filter(item => item !== id); clearRoadmap(); renderRoadmap(); renderRoster(); save(); });
   $('roster-search').addEventListener('input', renderRoster);
@@ -3020,6 +3057,10 @@
   });
   $('support-xp-team-level').addEventListener('change', event => {
     state.supportRanking.level = Math.round(clamp(event.target.value, 1, 1000000, supportDefaults.level));
+    renderSupportRankings(); save();
+  });
+  $('support-xp-assume-reduction').addEventListener('change', event => {
+    state.supportRanking.xpAssumeReduction = event.target.checked;
     renderSupportRankings(); save();
   });
   $('xp-climb-cycle').addEventListener('change', event => {

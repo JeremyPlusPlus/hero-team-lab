@@ -2159,7 +2159,8 @@ test('only the original default XP capture upgrades to the confirmed Archer 5000
     {defaultMilestoneLevel:5,heroSynergyDefault:25,heroSynergyCrusader:25,requirementReduction:1,experienceLeveler:1,experienceAttacker:'self',experienceStyle:'expFactory',synergyEvent:true,experienceVeteranSuperChance:106.2,experienceVeteranShareChance:258,experienceVeteranSuperAmountPerStack:16.3},
     {rankBonus:66000000,superChance:300,ultraChance:300},
     'Archer 1,500 + Wizard/Viking · supports 15,000 · Exp Factory · event on · Veteran 100 stacks'));
-  original.modeledSuperChance = 220.01931970234375;
+  Object.assign(original, {rankFlat:153.4326273210939, modeledSuperChance:220.01931970234375,
+    modeledUltraChance:448.81474860039094});
   initial.settings.experienceReference = original;
   const upgraded = load(initial).state().settings.experienceReference;
   assert.equal(upgraded.styleId, 'grandMaster');
@@ -2948,6 +2949,67 @@ test('the lineup filter includes each deployed hero once, keeps full-pool ranks 
   }
 });
 
+test('both XP team rankings default to the all-hero partner reduction and remember the saved-level alternative', async () => {
+  const saved=fixture();
+  delete saved.supportRanking.xpAssumeReduction;
+  saved.supportRanking.xpMode='climb';
+  saved.settings.requirementReduction=0;
+  saved.settings.heroAscensions={templar:{synergyReductionLevel:0},ranger:{synergyReductionLevel:1}};
+  const original=clone(saved.settings.heroAscensions);
+  const app=load(saved), control='support-xp-assume-reduction';
+  await app.focus('experience');
+  await settleRankings();
+  const partners={requires:['dicemaster','sniper']};
+  function checkRanking(view, calls, enabled) {
+    const {settings}=calls.at(-1);
+    assert.equal(view.elements.get(control+'-field').hidden,false);
+    assert.equal(view.elements.get(control).checked,enabled);
+    assert.equal(settings.assumeAllSynergyReductions===true,enabled);
+    assert.equal(view.engine.synergyPartnersNeeded('templar',partners,settings),enabled?1:2);
+    assert.equal(view.engine.synergyPartnersNeeded('ranger',partners,settings),1);
+    assert.equal(view.engine.synergyPartnersNeeded('wizard',partners,settings),enabled?1:2);
+  }
+  checkRanking(app,app.xpClimbCalls,true);
+  assert.equal(app.state().supportRanking.xpAssumeReduction,true);
+  await app.change('support-xp-mode',null,'team');
+  await settleRankings();
+  checkRanking(app,app.xpRankingCalls,true);
+  await app.check(control,false);
+  await settleRankings();
+  checkRanking(app,app.xpRankingCalls,false);
+  const exported=await app.export();
+  assert.equal(exported.supportRanking.xpAssumeReduction,false);
+  assert.deepEqual(exported.settings.heroAscensions,original);
+  assert.equal(exported.settings.requirementReduction,0);
+  assert.equal(exported.settings.assumeAllSynergyReductions,undefined);
+
+  const restored=load(exported);
+  await settleRankings();
+  checkRanking(restored,restored.xpRankingCalls,false);
+  await restored.change('support-xp-mode',null,'climb');
+  await settleRankings();
+  checkRanking(restored,restored.xpClimbCalls,false);
+  await restored.check(control,true);
+  await settleRankings();
+  checkRanking(restored,restored.xpClimbCalls,true);
+  const reenabled=await restored.export();
+  assert.equal(reenabled.supportRanking.xpAssumeReduction,true);
+  assert.deepEqual(reenabled.settings.heroAscensions,original);
+  assert.equal(reenabled.settings.assumeAllSynergyReductions,undefined);
+  await restored.change('support-xp-mode',null,'milestones');
+  assert.equal(restored.elements.get(control+'-field').hidden,true);
+  await restored.focus('gold');
+  assert.equal(restored.elements.get(control+'-field').hidden,true);
+  for(const view of [app,restored]) {
+    const ordinary=view.evaluationCalls.filter(call=>call.settings.experienceLeveler!=null);
+    assert.ok(ordinary.length,'normal Experience A/B evaluations ran');
+    for(const {settings} of ordinary) {
+      assert.notEqual(settings.assumeAllSynergyReductions,true);
+      assert.equal(view.engine.synergyPartnersNeeded('templar',partners,settings),2);
+    }
+  }
+});
+
 test('Experience ranks who to level on the selected team and keeps ranking previews out of saved lineups', async () => {
   const saved = fixture(), panel = saved.focusTeams.experience;
   panel.teams = {a:[slot('archer'),slot('ballista'),slot('veteran')], b:[slot('viking'),slot('archer'),slot('veteran')]};
@@ -3032,6 +3094,7 @@ test('Experience registry imports use the selected preset, permanent rank and bo
     experiencePresets:[{name:'Other Snow Fort team',team:[],unsupportedReason:'Unknown style'},preset],
     heroAscensions:{archer:{milestoneLevel:2}},heroAscensionCounts:{archer:2,veteran:4,ballista:3},
     heroRanks:{archer:5100,veteran:4501,ballista:1075},settings:{milestoneScale:1.875},
+    experienceSettings:{experienceMilestoneTilePercent:14,experienceSynergyTilePercent:0},
     milestoneTilePercent:20,synergyTilePercent:10,skillTilePercent:20};
   await app.openGameSave(data);
   assert.equal(app.elements.get('gold-save-preset').value,'1');
@@ -3056,6 +3119,8 @@ test('Experience registry imports use the selected preset, permanent rank and bo
   assert.deepEqual(saved.focusTeams.gold,initial.focusTeams.gold);
   assert.deepEqual(saved.settings.heroAscensionCounts,data.heroAscensionCounts);
   assert.deepEqual(saved.settings.heroRanks,data.heroRanks);
+  assert.equal(Number(app.elements.get('xp-milestone-tile-percent').value),14);
+  assert.equal(Number(app.elements.get('xp-synergy-tile-percent').value),0);
 
   await app.change('xp-climb-cycle',null,'nextEligible');
   await settleRankings();
@@ -3065,11 +3130,36 @@ test('Experience registry imports use the selected preset, permanent rank and bo
   await settleRankings();
   assert.equal(restored.elements.get('xp-climb-cycle').value,'nextEligible');
   assert.deepEqual(restored.xpClimbCalls.at(-1).settings.heroAscensionCounts,{archer:3,veteran:4,ballista:3});
+  assert.equal(restored.xpClimbCalls.at(-1).settings.experienceMilestoneTilePercent,14);
+  assert.equal(restored.xpClimbCalls.at(-1).settings.experienceSynergyTilePercent,0);
   assert.deepEqual(restored.state().focusTeams.experience.teams.a,panel.teams.a);
   await restored.change('support-xp-mode',null,'team');
   await settleRankings();
   assert.equal(restored.elements.get('xp-climb-cycle-field').hidden,true);
   assert.deepEqual(restored.xpRankingCalls.at(-1).settings.heroAscensionCounts,data.heroAscensionCounts);
+});
+
+test('Experience milestone and synergy tile inputs migrate, update both teams, and round-trip an explicit zero', async () => {
+  const input=fixture();
+  delete input.settings.experienceMilestoneTilePercent;
+  delete input.settings.experienceSynergyTilePercent;
+  const app=load(input);
+  await app.focus('experience');
+  assert.equal(Number(app.elements.get('xp-milestone-tile-percent').value),20);
+  assert.equal(Number(app.elements.get('xp-synergy-tile-percent').value),10);
+  await app.change('xp-milestone-tile-percent',null,0);
+  await app.change('xp-synergy-tile-percent',null,6);
+  await settleRankings();
+  const tilePercents = settings => [settings.experienceMilestoneTilePercent,settings.experienceSynergyTilePercent];
+  assert.deepEqual(app.evaluationCalls.slice(-2).map(call=>tilePercents(call.settings)),[[0,6],[0,6]]);
+  assert.deepEqual(tilePercents(app.xpClimbCalls.at(-1).settings),[0,6]);
+  const exported=await app.export();
+  assert.deepEqual(tilePercents(exported.settings),[0,6]);
+  const imported=load(); await imported.import(exported);
+  assert.deepEqual(tilePercents(imported.state().settings),[0,6]);
+  assert.equal(Number(imported.elements.get('xp-milestone-tile-percent').value),0);
+  assert.equal(Number(imported.elements.get('xp-synergy-tile-percent').value),6);
+  assert.deepEqual(imported.state().focusTeams.experience.teams,exported.focusTeams.experience.teams);
 });
 
 test('whole-climb rankings show lower effort first and explain the selected hero at each earning stage', async () => {

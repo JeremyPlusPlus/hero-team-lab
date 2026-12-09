@@ -86,7 +86,8 @@ test('team suggestions cannot borrow high-level milestones from an extra copy of
     const result=E.optimizeTeam(team,settings,'experience',['target','support']);
     assert.deepEqual(Array.from(result.team,s=>s.id),['target','support','support']);
     assert.deepEqual(Array.from(result.team,s=>s.level),[1,15000,15000]);
-    assert.ok(Math.abs(result.score-(1+2*(1.1**2+(snowFort ? .2 : 0)))*(snowFort ? 1.2 : 1))<1e-10);
+    const flatPerSupport=Math.round(100*1.1**2*(snowFort?1.2:1));
+    assert.ok(Math.abs(result.score-(1+2*flatPerSupport/100)*(snowFort?1.2:1))<1e-10);
     if(snowFort) assert.equal(result.team[0].tile,'experience');
     const replay=E.evaluate(result.team,settings);
     assert.equal(replay.style.count,2);

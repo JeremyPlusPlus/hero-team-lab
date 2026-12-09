@@ -106,7 +106,8 @@
   const damageSupportDefinitionMap=new Map(damageSupportDefinitions.map(def=>[def.id,def]));
   const defaults = {maxTier: 9, synergyScale: 1, milestoneScale: 1.875, defaultMilestoneLevel: 0, overflowRate: 5, baseOverflow: 0, baseEnergy: 10000,
     requirementReduction: 0, damageHero: null, goldHero: null, experienceHero: null, experienceVeteranStacks: 100, experienceBaseRankXp: 100, experienceSupportLevel: 15000, experienceReference: null, chanceReferences: null, requiredHeroes: [], ultraExpMode: 'exclude', grandMaster: true, grandMasterStacking: 'multiply', synergyGrandMasterStacking: 'multiply',
-    experienceOptimizeSupportStyles:false, experienceTile:20, experienceSkills:true, heroAscensionCounts:{}, experienceArcherBonus:13240, experienceArcherMasteryPerWave:0.65, experienceWave:75000, experienceArcherCoverage:100,
+    experienceOptimizeSupportStyles:false, experienceTile:20, experienceMilestoneTilePercent:20, experienceSynergyTilePercent:10,
+    experienceSkills:true, heroAscensionCounts:{}, experienceArcherBonus:13240, experienceArcherMasteryPerWave:0.65, experienceWave:75000, experienceArcherCoverage:100,
     experienceBallistaBonus:3865, experienceBallistaMasteryPerStack:6.5, experienceBallistaStacks:100,
     experienceVeteranSuperChance:149.2, experienceVeteranShareChance:365.5, experienceVeteranSuperAmountPerStack:16.26,
     accountSynergyBoosts: true, synergyEvent: false, tier12Scale: 6.25, tier34Scale: 2.5,
@@ -195,7 +196,7 @@
     }
     return team;
   }
-  function styleFor(s, count, levelerStyle = null, levelerCount = 1, supportCounts = {}) {
+  function styleFor(s, count, levelerStyle = null, levelerCount = 1, supportCounts = {}, styleOrder) {
     const n = s.grandMaster ? count : 0;
     const bonusScale = s.grandMasterStacking === 'multiply' ? Math.pow(1.1,n) : 1 + n * 0.1;
     const synergyBonus = (levelerStyle?.effects.find(effect => effect.type === 'Synergy Bonus')?.value || 0) / 100;
@@ -205,7 +206,26 @@
       : 1+n*0.1+synergyBonus*levelerCount+0.05*tycoons+0.08*magnates;
     const eventMilestoneScale = s.synergyEvent ? 1.25 : 1;
     const eventSynergyScale = s.synergyEvent ? 1.1 : 1;
+    // The game accumulates deployed styles in slot order in single precision.
+    const f=Math.fround;
+    let xpMilestoneStyle=1, xpSynergyStyle=1;
+    for(let i=0;i<n;i++) xpMilestoneStyle=f(xpMilestoneStyle*f(1.1));
+    if (styleOrder) {
+      const factors={grandMaster:s.grandMaster?1.1:1,tycoon:1.05,magnate:1.08,commander:1.04};
+      for(const id of styleOrder) {
+        xpSynergyStyle=f(xpSynergyStyle*f(factors[id] ?? 1));
+      }
+    } else xpSynergyStyle=xpMilestoneStyle;
+    if(s.grandMasterStacking==='add') xpMilestoneStyle=f(bonusScale);
+    if(s.synergyGrandMasterStacking==='add') xpSynergyStyle=f(synergyBonusScale);
+    let xpSynergyStrength=f(xpSynergyStyle*f(s.synergyScale));
+    if (s.accountSynergyBoosts) for(const percent of [s.synergyGlobalBonus1,s.synergyGlobalBonus2,s.synergyGlobalBonus3]) {
+      xpSynergyStrength=f(xpSynergyStrength*xpPercentFactor(percent));
+    }
+    xpSynergyStrength=f(xpSynergyStrength*f(eventSynergyScale));
+    const xpMilestoneStrength=f(f(xpMilestoneStyle*f(s.milestoneScale))*f(eventMilestoneScale));
     return {name:s.grandMaster?'Grand Master':'None',count:n,bonusScale,synergyBonusScale,milestoneScale:s.milestoneScale,
+      xpMilestoneStrength,xpSynergyStrength,
       synergyEvent:s.synergyEvent,eventMilestoneScale,eventSynergyScale,
       effectiveMilestoneScale:s.milestoneScale*bonusScale*eventMilestoneScale,
       effectiveSynergyScale:s.synergyScale*synergyBonusScale*eventSynergyScale};
@@ -215,7 +235,7 @@
       tier56:s.snowFort?1+s.mapT56/100:1,tier7:s.snowFort?1+s.mapT7/100:1,
       mastery:s.snowFort?1+s.mapMastery/100:1,attackSpeed:s.snowFort?1+s.mapAttackSpeed/100:1};
   }
-  function scalesFor(slot, style, map, settings) {
+  function scalesFor(slot, style, map, settings, teamXp=false) {
     // Account and event boosts multiply the shared Grand Master + owner tile pool.
     const ascension = settings.heroAscensions?.[slot.id];
     const milestoneLevel = ascension?.milestoneLevel ?? settings.defaultMilestoneLevel;
@@ -236,6 +256,14 @@
     const scales = {milestone,synergy,ownerSynergy,accountGlobalSynergy,accountTier12,accountTier34,
       tier12:synergy*accountTier12,tier34:synergy*accountTier34,
       tier56:synergy*map.tier56,tier7:synergy*map.tier7};
+    if (teamXp) {
+      scales.xp={milestone:style.xpMilestoneStrength,synergy:style.xpSynergyStrength,
+        ownerMilestone:Math.fround(1+Math.fround(milestoneLevel*Math.fround(0.1))),ownerSynergy:xpPercentFactor(settings.accountSynergyBoosts?ownerBonus:0),
+        tier12:Math.fround(accountTier12),tier34:Math.fround(accountTier34),tier56:xpPercentFactor(map.enabled?settings.mapT56:0),
+        tier7:xpPercentFactor(map.enabled?settings.mapT7:0),
+        milestoneTile:xpPercentFactor(map.enabled && slot.tile==='milestone'?settings.experienceMilestoneTilePercent:0),
+        synergyTile:xpPercentFactor(map.enabled && slot.tile==='synergy'?settings.experienceSynergyTilePercent:0)};
+    }
     if (settings.goldGameProfile) {
       // Game build 26703178 applies the owner's tile after the team style multiplier.
       const milestoneTile = map.enabled && slot.tile === 'milestone';
@@ -250,13 +278,35 @@
   const tierScale = (tier, scales) => tier===1 || tier===2 ? scales.tier12
     :tier===3 || tier===4 ? scales.tier34
     :tier===5 || tier===6 ? scales.tier56 : tier===7 ? scales.tier7 : scales.synergy;
+  function xpPercentFactor(percent) {
+    return Math.fround(1+Math.fround(Math.fround(percent)*Math.fround(0.01)));
+  }
+  function gameXpUpgradeValue(base,tier,xp) {
+    const f=Math.fround;
+    let value=f(base);
+    if (tier==null) {
+      value=f(value*xp.milestone);
+      value=f(value*xp.milestoneTile);
+      value=f(value*xp.ownerMilestone);
+    } else {
+      const tierBonus=tier<=2?xp.tier12:tier<=4?xp.tier34:tier<=6?xp.tier56:tier===7?xp.tier7:1;
+      value=f(value*xp.synergy);
+      value=f(value*xp.ownerSynergy);
+      value=f(value*tierBonus);
+      value=f(value*xp.synergyTile);
+    }
+    // ci.bbu floors negative values and rounds nonnegative halves upward.
+    return value%1>=0.5 ? Math.ceil(value) : Math.floor(value);
+  }
   function milestoneValue(type, baseValue, scales) {
+    if (scales.xp && xpChannel(type)>=0) return gameXpUpgradeValue(baseValue,null,scales.xp);
     if (scales.goldChanceMilestone !== undefined && chances.gold.includes(type)) {
       return Math.round(Math.fround(baseValue * scales.goldChanceMilestone));
     }
     return baseValue * scales.milestone;
   }
   function synergyValue(type, baseValue, tier, scales) {
+    if (scales.xp && xpChannel(type)>=0) return gameXpUpgradeValue(baseValue,tier,scales.xp);
     const value = baseValue * tierScale(tier, scales);
     if (scales.goldChanceSynergyTileRatio !== undefined && chances.gold.includes(type)) {
       return Math.round(Math.fround(value * scales.goldChanceSynergyTileRatio));
@@ -355,6 +405,7 @@
       ...['experienceArcherBonus','experienceArcherMasteryPerWave','experienceWave','experienceBallistaBonus','experienceBallistaMasteryPerStack',
         'experienceVeteranSuperChance','experienceVeteranShareChance','experienceVeteranSuperAmountPerStack'].map(key=>[key,0,1e9]),
       ['experienceArcherCoverage',0,100],['experienceBallistaStacks',0,100],['experienceTile',0,1e9],
+      ['experienceMilestoneTilePercent',0,1e9],['experienceSynergyTilePercent',0,1e9],
       ...damageSkillDefinitions.flatMap(def=>def.fields.map(field=>[field.key,field.key==='damageWardenReferenceDistance'?0.001:0,field.key==='damageDicemasterMaxRollChance'?100:1e9])),
       ...damageSupportDefinitions.flatMap(def=>def.fields.map(field=>[field.key,0,1e9])),
       ['goldKillGoldTile',0,1e9], ['goldRogueBonus',0,1e9], ['goldHunterBonus',0,1e9], ['goldSovereignChance',0,1e9], ['goldSovereignAmount',0,1e9],
@@ -423,7 +474,7 @@
   // Reserve the owner first. Each remaining copy can satisfy one listed partner only.
   function synergyPartnersNeeded(ownerId, synergy, settings = defaults.requirementReduction) {
     const reduction = typeof settings === 'object'
-      ? settings.heroAscensions?.[ownerId]?.synergyReductionLevel ?? settings.requirementReduction
+      ? settings.assumeAllSynergyReductions === true || (settings.heroAscensions?.[ownerId]?.synergyReductionLevel ?? settings.requirementReduction)
       : settings;
     return synergy.requires.length - (synergy.requires.length >= 2 && reduction ? 1 : 0);
   }
@@ -1144,7 +1195,7 @@
     const matches = numbers => Object.entries(numbers).every(([key,value])=>Math.abs(reference[key]-value)<1e-9);
     const original = reference.label===oldLabel && reference.styleId==='expFactory' && matches(oldNumbers);
     const prior = reference.label===expected.label && reference.styleId==='grandMaster' && reference.grandMasterCount===10
-      && (matches(priorNumbers) || matches(previousSkillNumbers));
+      && (matches(priorNumbers) || matches(previousSkillNumbers) || matches({...priorNumbers,modeledSuperChance:269.23725167257817}));
     if ((!original && !prior) || reference.levelerIndex!==1 || reference.attackerIndex!==1) return reference;
     const sameTeam = reference.team?.length===expected.team.length && reference.team.every((slot,i)=>{
       const other=expected.team[i];
@@ -1190,8 +1241,11 @@
     const levelerCount = rosterCounts[levelerId] || 0;
     const allGrandMasters = levelerStyle?.id==='grandMaster';
     const supportContext=leveler===null?null:supportCombatContext(team,s,leveler);
+    const styleOrder=leveler===null || allGrandMasters ? null :
+      team.map(slot=>slot.id===levelerId ? levelerStyle.id : supportContext.stylesById[slot.id]);
     const style = styleFor(s, allGrandMasters||leveler===null?team.length:supportContext.gmCount,
-      allGrandMasters?null:levelerStyle,allGrandMasters?0:levelerCount,allGrandMasters?{}:supportContext?.counts), map=mapFor(s);
+      allGrandMasters?null:levelerStyle,allGrandMasters?0:levelerCount,allGrandMasters?{}:supportContext?.counts,styleOrder), map=mapFor(s);
+    const slotScales=team.map(slot=>scalesFor(slot,style,map,s,true));
     const tier = leveler === null ? s.maxTier : levelerTier(s.experienceLevelerRank ?? team[leveler].level,s.maxTier);
     const permanentCounts=leveler!==null && s.experienceLevelerRank!=null ? xpEligibleCounts(team,levelerId,s) : null;
     const upperTierCounts = {...rosterCounts};
@@ -1201,7 +1255,7 @@
     const effects = [], counts = {synergies: 0, milestones: 0, styles: 0, maps:0, placements:0, skills:0, ascensions:0, ranks:0};
     function add(slot, index, hero, effect, kind) {
       const type = canonicalType(effect.type, s);
-      const scales=scalesFor(slot,style,map,s);
+      const scales=slotScales[index];
       const value = kind === 'synergy' ? synergyValue(type,effect.value,effect.tier,scales)
         : kind === 'milestone' ? milestoneValue(type,effect.value,scales) : effect.value;
       apply(effect.global ? global[kind] : locals[index][kind], type, value, effect.multiplier);
@@ -1222,7 +1276,9 @@
       });
       if(s.snowFort && slot.tile!=='normal') add(slot,index,hero,{
         type:{milestone:'Milestone Bonus',synergy:'Synergy Bonus',skill:'Skill Power (tile)',killGold:'Kill Gold',damage:'Damage',experience:'Own Kill Exp Multiplier'}[slot.tile],
-        value:slot.tile==='killGold'?s.goldKillGoldTile:slot.tile==='damage'?s.damageTile:slot.tile==='experience'?s.experienceTile:slot.tile==='synergy'?10:20,
+        value:{killGold:s.goldKillGoldTile,damage:s.damageTile,experience:s.experienceTile,
+          synergy:leveler===null?10:s.experienceSynergyTilePercent,
+          milestone:leveler===null?20:s.experienceMilestoneTilePercent,skill:20}[slot.tile],
         global:false,source:slot.tile==='experience'?'User-tested XP tile on the killer. Veteran shares the boosted kill reward.':'User-provided Snow Fort placements'
       },'placement');
       const supportStyleId=allGrandMasters?'grandMaster':supportContext?.stylesById[slot.id]||'grandMaster';
@@ -1303,7 +1359,7 @@
       metrics.gold=goldSkill.totalScore;
       const damageSkill={...damageSkills[index],passiveScore,activeScore:metrics.damage,score:metrics.damage};
       return {id: slot.id, index, name: heroMap.get(slot.id).name, level: slot.level, tile:slot.tile, bonuses,
-        effectiveScales:scalesFor(slot,style,map,s),
+        effectiveScales:slotScales[index],
         local: locals[index], overflow, metrics, damageSkill, goldSkill, experienceKillScore, experienceTileFactor:tileFactor};
     });
     const metrics = {energy: 0, powerMageEnergy: 0, gold: 0, experience: 0, damage: 0};
@@ -1399,8 +1455,9 @@
     }));
     let previousLevel = -1, previousSize = -1, previousLevelerId, tier, profilesByCount, previousIds, activeLinks;
 
-    function compileStyle(style,size,levelerId,level,levelerCount,supportContext) {
-      const strength = styleFor(s,supportContext.gmCount,style,levelerCount,supportContext.counts);
+    function compileStyle(style,size,levelerId,level,levelerCount,supportContext,styleOrder) {
+      const strength = styleFor(s,supportContext.gmCount,style,levelerCount,supportContext.counts,
+        styleOrder.map(id=>id ?? style.id));
       const supportRankFactor=Math.pow(1.05,supportContext.counts.tycoon)*Math.pow(1.12,supportContext.counts.magnate);
       const profilesBySlot = Array.from({length:size},() => new Map());
       function slotProfile(slot,index) {
@@ -1412,14 +1469,14 @@
         if (cached && cached.level === effectiveLevel) return cached;
         const rank = s.experienceLevelerRank==null ? effectiveLevel : xpPermanentRank(slot,levelerId,s);
         const globals = [0,1,0,0], personal = [0,rank>=1000?2:1,0,0];
-        const scales = scalesFor(slot,strength,map,s), hero = records.get(slot.id);
+        const scales = scalesFor(slot,strength,map,s,true), hero = records.get(slot.id);
         globals[1]=hero.rankExpFactor;
-        for (const m of hero.milestones) if (m.level <= effectiveLevel) accumulateXp(m.global?globals:personal,m.channel,m.value*scales.milestone);
+        for (const m of hero.milestones) if (m.level <= effectiveLevel) accumulateXp(m.global?globals:personal,m.channel,gameXpUpgradeValue(m.value,null,scales.xp));
         if (isLeveling) for (const effect of style.effects) {
           const channel = xpChannel(effect.type);
           if (channel !== -1) accumulateXp(effect.global?globals:personal,channel,effect.value);
         }
-        const values = hero.synergies.map(effect => Math.round(effect.value*tierScale(effect.tier,scales)));
+        const values = hero.synergies.map(effect => gameXpUpgradeValue(effect.value,effect.tier,scales.xp));
         const profile = {globals,personal,values,level:effectiveLevel};
         byTile[slot.tile] = profile;
         return profile;
@@ -1462,7 +1519,8 @@
       const levelerId = team[leveler].id;
       const levelerCount = team.reduce((count,slot) => count + (slot.id === levelerId ? 1 : 0),0);
       const supportContext=supportCombatContext(team,s,leveler);
-      const profileKey=[levelerCount,supportContext.gmCount,supportContext.counts.tycoon,supportContext.counts.magnate].join(':');
+      const styleOrder=team.map(slot=>slot.id===levelerId?null:supportContext.stylesById[slot.id]);
+      const profileKey=styleOrder.join(':');
       const level=s.experienceLevelerRank ?? team[leveler].level;
       if (previousLevel !== level || previousSize !== team.length || previousLevelerId !== levelerId) {
         previousLevel = level; previousSize = team.length;
@@ -1472,7 +1530,7 @@
         previousIds = null;
       }
       if (!profilesByCount.has(profileKey)) profilesByCount.set(profileKey,
-        allowedExperienceStyles(previousLevel,s.experienceStyle).map(style => compileStyle(style,team.length,levelerId,previousLevel,levelerCount,supportContext)));
+        allowedExperienceStyles(previousLevel,s.experienceStyle).map(style => compileStyle(style,team.length,levelerId,previousLevel,levelerCount,supportContext,styleOrder)));
       const profiles = profilesByCount.get(profileKey);
       // Placement permutations preserve all partner requirements.
       if (!previousIds || team.some((slot,i) => slot.id !== previousIds[i].id ||
@@ -1569,9 +1627,9 @@
         }
         if(focus==='gold'&&map.enabled&&team[i].tile==='killGold') locals[i][0]*=1+s.goldKillGoldTile/100;
         if(focus==='damage'&&map.enabled&&team[i].tile==='damage') locals[i][0]*=1+s.damageTile/100;
-        const scales=scalesFor(team[i],style,map,s);
-        for (const m of hero.milestones) if (m.level <= team[i].level) applyFast(m, i, milestoneValue(m.type,m.value,scales));
-        for (const e of hero.synergies) if (synergyActive(hero.id, e, count, s)) applyFast(e, i,synergyValue(e.type,e.value,e.tier,scales));
+        const scales=scalesFor(team[i],style,map,s,focus==='experience');
+        for (const m of hero.milestones) if (m.level <= team[i].level) applyFast(m, i, milestoneValue(names[m.stat],m.value,scales));
+        for (const e of hero.synergies) if (synergyActive(hero.id, e, count, s)) applyFast(e, i,synergyValue(names[e.stat],e.value,e.tier,scales));
       }
       if(tagId) {
         let strongest=0;

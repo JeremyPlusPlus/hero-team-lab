@@ -54,7 +54,8 @@ test('reads an exact .reg key, resolves Snow Fort slots and stored loadouts, and
   assert.equal(result.settings.goldKillGoldTile, 2475);
   assert.deepEqual([result.settings.mapT56, result.settings.mapT7, result.settings.mapMastery], [24,0,7]);
   assert.deepEqual([result.milestoneTilePercent,result.synergyTilePercent,result.skillTilePercent],[14,5,12]);
-  assert.deepEqual(result.experienceSettings, {experienceTile:16, damageSkillTileBoost:12, experienceMasteryCompletions:{}});
+  assert.deepEqual(result.experienceSettings, {experienceTile:16, damageSkillTileBoost:12,
+    experienceMilestoneTilePercent:14, experienceSynergyTilePercent:5, experienceMasteryCompletions:{}});
   assert.deepEqual(result.heroAscensions.crusader,{killGoldLevel:14,synergyLevel:0,milestoneLevel:5});
   const [preset] = result.presets;
   assert.equal(preset.name, 'GoldPush');
@@ -83,7 +84,8 @@ test('uses actual recorded loadouts, historical numeric levels, automation and a
   const [preset] = result.presets;
   assert.equal(result.accountGold.superChance, 57);
   assert.equal(result.settings.goldKillGoldTile, 0);
-  assert.deepEqual(result.experienceSettings, {experienceTile:0, damageSkillTileBoost:0, experienceMasteryCompletions:{}});
+  assert.deepEqual(result.experienceSettings, {experienceTile:0, damageSkillTileBoost:0,
+    experienceMilestoneTilePercent:0, experienceSynergyTilePercent:0, experienceMasteryCompletions:{}});
   assert.ok(preset.team.every(slot => slot.tile === 'normal'));
   assert.equal(preset.attackerIndex, null);
   assert.equal(preset.team[1].level, 47);

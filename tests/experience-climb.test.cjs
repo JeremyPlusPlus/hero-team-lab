@@ -148,3 +148,81 @@ test('support combat styles follow saved ranks and duplicate slots keep independ
   assert.equal(result.effects.filter(e=>e.kind==='milestone' && e.ownerId==='target').length,1);
   near(E.makeScorer(s,'experience',team)(team),result.metrics.experience);
 });
+
+test('Dicemaster VII adds one owner effect while reduced Ranger and Ballista links stay active',()=>{
+  const window={};
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'..','data.js'),'utf8'),{window});
+  vm.runInNewContext(engine,{window});
+  const E=window.HeroEngine;
+  const team=['dicemaster','archer','ballista','ranger','veteran','templar'].map(id=>slot(id,5000,true));
+  const settings={...bare,requirementReduction:1};
+  const dice=extra=>get(E.rankExperienceClimb(team,{...settings,...extra},[]),'dicemaster');
+  function links(row,rank) {
+    return at(row,rank).synergies.filter(s=>s.tier===7&&['dicemaster','ranger','ballista'].includes(s.ownerId));
+  }
+  const row=dice({});
+  assert.deepEqual(Array.from(links(row,499),s=>[s.ownerId,s.candidateEnabled]),[['ballista',false],['ranger',false]]);
+  assert.deepEqual(Array.from(links(row,500),s=>[s.ownerId,s.candidateOwned,s.candidateEnabled]),
+    [['dicemaster',true,false],['ballista',false,false],['ranger',false,false]]);
+  const templar=(result,rank)=>at(result,rank).synergies.filter(s=>s.ownerId==='templar'&&s.tier===5);
+  assert.equal(templar(row,149).length,0);
+  assert.equal(templar(row,150)[0].candidateEnabled,true);
+  const unreduced=dice({heroAscensions:{templar:{synergyReductionLevel:0}}});
+  assert.equal(templar(unreduced,150).length,0);
+  assert.equal(links(unreduced,500).length,3);
+  const stage=at(unreduced,500),replay={...settings,heroAscensions:{templar:{synergyReductionLevel:0}},experienceLeveler:0,experienceLevelerRank:500};
+  near(E.makeScorer(replay,'experience',stage.team)(stage.team),stage.score);
+});
+
+test('assuming every synergy reduction overrides saved zeroes while preserving ranks and two-hero links',()=>{
+  const E=load({archer:{synergies:[
+    {tier:1,requires:['absent'],type:'Boss Exp',value:100,global:true},
+    {tier:5,requires:['dice','absent'],type:'Boss Exp',value:100,global:true},
+    {tier:7,requires:['dice','veteran','absent'],type:'Boss Exp',value:100,global:true}
+  ]},dice:{},absent:{}});
+  const heroAscensions={archer:{synergyReductionLevel:0}};
+  const settings={...bare,requirementReduction:0,heroAscensions};
+  const rankDice=s=>get(E.rankExperienceClimb(board,s,['dice']),'dice');
+  const saved=rankDice(settings),assumed={...settings,assumeAllSynergyReductions:true};
+  const projected=rankDice(assumed);
+  for(const [rank,tiers] of [[149,[]],[150,[5]],[499,[5]],[500,[5,7]]]) {
+    const stage=at(projected,rank);
+    assert.deepEqual(Array.from(stage.synergies,e=>e.tier),tiers);
+    assert.ok(stage.synergies.every(e=>e.candidateEnabled));
+    assert.equal(at(saved,rank).synergies.length,0);
+    const replay={...assumed,experienceLeveler:stage.levelerIndex,experienceLevelerRank:rank};
+    near(E.evaluate(stage.team,replay).metrics.experience,stage.score);
+    near(E.makeScorer(replay,'experience',stage.team)(stage.team),stage.score);
+  }
+  assert.ok(projected.effort<saved.effort);
+  assert.deepEqual(heroAscensions,{archer:{synergyReductionLevel:0}});
+});
+
+test('XP uses the owner tile after style boosts and rounds each emitted effect before combining copies',()=>{
+  const E=load({m:{milestones:[{level:1,type:'Super Exp Chance',value:4,global:true},
+      {level:1,type:'Ultra Exp Chance',value:0.5,global:true},
+      {level:1,type:'Rank Exp',value:-0.1,global:true}]},
+    y:{synergies:[{tier:1,requires:['target'],type:'Super Exp Amount',value:10,global:true}]}});
+  const team=[slot('target'),{...slot('m'),tile:'milestone'},slot('m'),{...slot('y'),tile:'synergy'},slot('y')];
+  const settings={...bare,grandMaster:true,snowFort:true,experienceMilestoneTilePercent:50,experienceSynergyTilePercent:50};
+  const done=E.evaluate(team,settings);
+  const values=(kind,type)=>Array.from(done.effects.filter(e=>e.kind===kind&&e.type===type),e=>e.value);
+  // Four GM give 1.4641. On a 50% tile: 4*1.4641*1.5 rounds to 9 and 10*1.4641*1.5 rounds to 22.
+  assert.deepEqual(values('milestone','Super Exp Chance'),[9,6]);
+  assert.deepEqual(values('milestone','Ultra Exp Chance'),[1,1]);
+  assert.deepEqual(values('milestone','Rank Exp'),[-1,-1]);
+  assert.deepEqual(values('synergy','Super Exp Amount'),[22,15]);
+  near(done.global.total['Super Exp Amount'],1.22*1.15);
+  near(E.makeScorer(settings,'experience',team)(team),done.metrics.experience);
+  const noTiles={...settings,experienceMilestoneTilePercent:0,experienceSynergyTilePercent:0};
+  const flat=E.evaluate(team,noTiles),unplaced=E.evaluate(team.map(s=>({...s,tile:'normal'})),settings);
+  near(flat.metrics.experience,unplaced.metrics.experience);
+  near(E.makeScorer(noTiles,'experience',team)(team),flat.metrics.experience);
+  const legacyAlias=load({other:{milestones:[{level:1,type:'Ultra Exp',value:5,global:true}]}});
+  const aliasTeam=[{...slot('other'),tile:'milestone'},slot('target')];
+  for(const ultraExpMode of ['chance','amount']) {
+    const aliasSettings={...settings,experienceLeveler:null,ultraExpMode};
+    const result=legacyAlias.evaluate(aliasTeam,aliasSettings);
+    near(legacyAlias.makeScorer(aliasSettings,'experience',aliasTeam)(aliasTeam),result.metrics.experience);
+  }
+});

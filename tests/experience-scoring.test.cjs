@@ -140,7 +140,7 @@ test('one, two and three leveling copies leave nine, eight and seven Grand Maste
       ...supports.slice(0, 10 - copies).map(hero => slot(hero.id, 15000))];
     const before = JSON.stringify(team);
     const count = 10 - copies;
-    const expected = 1 + (copies * 100 + count * 10) * 1.1 ** count / 100;
+    const expected = 1 + (copies * Math.round(100*1.1**count) + count * Math.round(10*1.1**count))/100;
     const result = compare(engine, team, {...settings, grandMaster: true}, expected);
     assert.equal(result.style.count, count);
     assert.deepEqual(Array.from(result.heroes.slice(0, copies), hero => hero.level), Array(copies).fill(1));

@@ -168,7 +168,7 @@ test('normal reference capture retains support styles while explicit all-GM capt
   const gm=E.captureExperienceReference(team,{...plain,experienceCaptureGrandMaster:true},observed,'All GM');
   assert.equal(gm.grandMasterCount,3);
   assert.equal(gm.rankMultiplier,1);
-  near(gm.rankFlat,100*1.1**3,'all three GM milestone boosts');
+  near(gm.rankFlat,133,'all three GM boosts before milestone rounding');
   assert.ok(gm.team.every(hero=>!hero.combatStyle||hero.combatStyle==='grandMaster'));
 });
 
