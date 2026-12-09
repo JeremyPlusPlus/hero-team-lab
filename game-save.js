@@ -1,0 +1,264 @@
+(() => {
+  'use strict';
+
+  // HeroId in the Windows game. The workbook lists heroes in a different order.
+  const heroes = [
+    'militia', 'viking', 'ninja', 'assassin', 'peacekeeper', 'samurai', 'paladin',
+    'gladiator', 'berserker', 'chieftain', 'champion', 'warlord', 'apprentice', 'druid',
+    'sorcerer', 'witch', 'wizard', 'elementalist', 'battlemage', 'spelldancer', 'skymage',
+    'warlock', 'templar', 'necromancer', 'scout', 'hunter', 'forester', 'archer',
+    'ranger', 'arbalest', 'sniper', 'rogue', 'ballista', 'crusader', 'captain', 'warden',
+    'praetorian', 'titan', 'sovereign', 'dicemaster', 'deadeye', 'veteran'
+  ];
+  const ascensionFields = {
+    ascDamageMult: 'damageLevel', ascGoldMult: 'killGoldLevel',
+    ascFreeHeroLevelChance: 'freeHeroLevelChanceLevel', ascAttSpeedMax: 'maxAttackSpeedLevel',
+    ascSkillCdMax: 'minSkillCooldownLevel', ascSynergyHeroReduction: 'synergyReductionLevel',
+    ascSynergyBonus: 'synergyLevel', ascMilestoneBonus: 'milestoneLevel',
+    ascDamageProg: 'globalDamageLevel', ascGoldProg: 'globalKillGoldLevel',
+    ascRankExpPct: 'globalRankExpLevel', ascEnergyIncome: 'globalEnergyIncomeLevel'
+  };
+  const tiles = ['normal', 'damage', 'normal', 'normal', 'killGold', 'experience',
+    'skill', 'normal', 'synergy', 'milestone', 'normal'];
+  const experienceStyles = new Map([[0,'none'], [19,'commander'], [21,'tycoon'], [22,'expFactory'],
+    [24,'industrialist'], [27,'magnate'], [28,'grandMaster']]);
+  const maxBytes = 16 * 1024 * 1024;
+
+  function saveBytes(input) {
+    const bytes = new Uint8Array(input);
+    if (bytes.length > maxBytes) throw new Error('Choose an Idle Hero TD registry export under 16 MB.');
+    const encoding = bytes[0] === 0xff && bytes[1] === 0xfe || bytes[1] === 0 ? 'utf-16le'
+      : bytes[0] === 0xfe && bytes[1] === 0xff ? 'utf-16be' : 'utf-8';
+    const lines = new TextDecoder(encoding).decode(bytes).split(/\r?\n/);
+    let inGameKey = false;
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i].trim();
+      if (line.startsWith('[')) {
+        inGameKey = /^\[HKEY_CURRENT_USER\\Software\\Swell Games LLC\\IdleHeroTD\]$/i.test(line);
+        continue;
+      }
+      if (!inGameKey) continue;
+      const match = /^"NewUserData(?:_h\d+)?"=hex:(.*)$/i.exec(line);
+      if (!match) continue;
+      const parts = [];
+      let part = match[1];
+      while (part.endsWith('\\') && i + 1 < lines.length) {
+        parts.push(part.slice(0, -1));
+        part = lines[++i].trim();
+      }
+      parts.push(part);
+      const hex = parts.join('').split(',');
+      const ascii = new Uint8Array(hex.length);
+      for (let j = 0; j < hex.length; j++) {
+        if (!/^[\da-f]{2}$/i.test(hex[j])) throw new Error('The game save value is incomplete.');
+        ascii[j] = parseInt(hex[j], 16);
+      }
+      try {
+        const packed = atob(new TextDecoder().decode(ascii).replace(/\0+$/, ''));
+        return Uint8Array.from(packed, ch => ch.charCodeAt(0));
+      } catch {
+        throw new Error('The game save value has an unrecognized encoding.');
+      }
+    }
+    throw new Error('This export does not contain the Idle Hero TD game save.');
+  }
+
+  async function unpack(compressed) {
+    if (typeof DecompressionStream !== 'function') throw new Error('Open the calculator in a browser that supports gzip, such as current Edge or Chrome.');
+    const reader = new Blob([compressed]).stream().pipeThrough(new DecompressionStream('gzip')).getReader();
+    const decoder = new TextDecoder();
+    let length = 0;
+    const chunks = [];
+    try {
+      for (;;) {
+        const {done, value} = await reader.read();
+        if (done) break;
+        length += value.length;
+        if (length > maxBytes) {
+          await reader.cancel();
+          throw new Error();
+        }
+        chunks.push(decoder.decode(value, {stream:true}));
+      }
+      chunks.push(decoder.decode());
+      return JSON.parse(chunks.join(''));
+    } catch {
+      throw new Error('The compressed game save is incomplete, invalid, or too large.');
+    }
+  }
+
+  function record(value) {
+    try {
+      const result = typeof value === 'string' ? JSON.parse(value) : value;
+      return result && typeof result === 'object' && !Array.isArray(result) ? result : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function integer(value) {
+    if (value && typeof value === 'object') {
+      if (value.fakeValueActive === true) value = value.fakeValue;
+      else if (value.inited === true && Number.isInteger(value.currentCryptoKey) && Number.isInteger(value.hiddenValue)) {
+        value = value.currentCryptoKey ^ value.hiddenValue;
+      }
+    }
+    return Number.isSafeInteger(value) && value >= 0 ? value : null;
+  }
+
+  function accountGold(save) {
+    const n = key => integer(save[key]) ?? 0;
+    const spell = n('spellKillGold');
+    const goldAutomation = save.isAutomationActive === true && [1,2,3,4,5,6,7,8]
+      .some(i => save['functionActive' + i] === 2);
+    const automationChance = goldAutomation ? Math.floor(n('functionEffectGoldLevel') / 3) * n('workshopLevelIdleGoldSuper') : 0;
+    return {
+      superChance: n('prestigeBonusGoldChance') + n('tournBonusGoldChance') + n('ticketSuperGoldChance') + (save.chalGoldSkillKills === true ? 5 : 0) + automationChance,
+      ultraChance: n('prestigeUltraGoldChance') + n('ultimusUltraGoldChance') + n('ticketUltraGoldChance') + Math.round(n('runeUltraGoldChance') / 2) + (save.lbIconMastery4 === true ? 5 : 0),
+      adUltraChance: n('prestigeVideoAdUltraGoldChance'),
+      spellSuperChance: 5 * Math.min(5, Math.max(0, spell - 15)),
+      spellUltraChance: 2 * Math.min(5, Math.max(0, spell - 20))
+    };
+  }
+
+  function attributePreset(prefab) {
+    return integer(prefab.activeAttributePreset) || 1;
+  }
+
+  function attribute(prefab, key, preset) {
+    // The unsuffixed fields belong to the currently selected loadout. Older
+    // saves can have only that loadout. Other loadouts use their named fields.
+    if (preset === attributePreset(prefab) && integer(prefab[key]) !== null) return integer(prefab[key]);
+    return integer(prefab[key + '_p' + preset]) ?? 0;
+  }
+
+  function personalChance(prefab, preset) {
+    // Only Grand Master presets are currently scored. Grand Master contributes
+    // no personal Gold chance. Ascension relocks these two rank attributes.
+    const unascended = (integer(prefab.ascensionLevel) ?? 0) === 0;
+    const rank = integer(prefab.rank) ?? 0;
+    return [
+      unascended || rank >= 100 ? attribute(prefab, 'rankSuperGoldChance', preset) : 0,
+      unascended || rank >= 250 ? attribute(prefab, 'rankUltraGoldChance', preset) : 0
+    ];
+  }
+
+  function snowFortSettings(save) {
+    const n = key => integer(save[key]) ?? 0;
+    const perkScale = (1 + 0.02 * n('ultimusMapPerks')) * (1 + 0.02 * n('runeMapPerks'))
+      * (1 + 0.05 * n('masteryMapPerks')) * (save.chalWave35kAllMaps === true ? 1.1 : 1)
+      * (save.chal_lbIcons_unlockAll === true ? 1.1 : 1);
+    const equipped = Array.isArray(save.map2Perks_equipped) ? save.map2Perks_equipped : [];
+    const perk = (id, base, increment, key) => equipped.includes(id)
+      ? Math.round((base + increment * n(key)) * perkScale) : 0;
+    // ci.bje ignores the map's equipment before the wave-25,000 unlock.
+    const tilesUnlocked = n('statHighestWave') >= 25000;
+    return {
+      settings:{
+        milestoneScale:(1 + n('supTechLevelMilestones') * 0.05) * (1 + n('masteryMilestoneBonus') * 0.05),
+        synergyGlobalBonus1:n('researchSynergyBonus'), synergyGlobalBonus2:n('techSynergyBonus'),
+        synergyGlobalBonus3:save.fontColorChallengeCompleted?.[19] === true ? 5 : 0,
+        tier12Scale:(1 + 0.4 * n('masterySynergy12Bonus')) * (save.fontStyleChallengeCompleted?.[2] === true ? 1.25 : 1),
+        tier34Scale:1 + 0.15 * n('masterySynergy34Bonus'),
+        mapT56:perk(9, 15, 3, 'map2Perks_synergy56'), mapT7:perk(10, 10, 2, 'map2Perks_synergy78'),
+        mapMastery:perk(15, 3, 1, 'map2Perks_masterySkillPower'),
+        goldKillGoldTile:tilesUnlocked ? 25 * n('map2Slots_gold') : 0
+      },
+      experienceSettings:{
+        experienceTile:tilesUnlocked ? 2 * n('map2Slots_rankExpPct') : 0,
+        damageSkillTileBoost:tilesUnlocked ? 2 * n('map2Slots_skillPowerPct') : 0
+      },
+      milestoneTilePercent:tilesUnlocked ? 2 * n('map2Slots_milestoneBonus') : 0,
+      synergyTilePercent:tilesUnlocked ? n('map2Slots_synergyBonus') : 0,
+      skillTilePercent:tilesUnlocked ? 2 * n('map2Slots_skillPowerPct') : 0
+    };
+  }
+
+  function readPreset(save, prefabs, name, presetNumber, slots, focus) {
+    const gold = focus === 'gold';
+    const preset = {name, mapIndex:1, presetNumber, team:[], attackerIndex:null, unsupportedReason:null};
+    if (gold) Object.assign(preset, {personalGold:[], heroChances:{}});
+    const fail = reason => ({...preset, unsupportedReason:reason});
+    if (slots.length > 10 || slots.some(slot => !slot || !Number.isInteger(slot.heroId) || !prefabs[slot.heroId]
+        || !heroes[slot.heroId] || integer(slot.placementNum) === null || slot.placementNum > 9 || integer(slot.level) === null)) {
+      return fail('This preset contains a hero or placement the calculator cannot read.');
+    }
+    if (gold && slots.some(slot => slot.combatStyle !== 28)) return fail('Select a preset where every hero uses Grand Master.');
+    if (!gold && slots.some(slot => !experienceStyles.has(slot.combatStyle))) {
+      return fail('This preset uses a combat style outside the Experience calculator.');
+    }
+    slots.sort((a, b) => a.placementNum - b.placementNum);
+    if (new Set(slots.map(slot => slot.placementNum)).size !== slots.length) return fail('This preset contains duplicate map placements.');
+    const attackers = [];
+    const selected = new Map();
+    const tilesUnlocked = (integer(save.statHighestWave) ?? 0) >= 25000;
+    const equipped = save.map2Slots_equipped;
+    for (const [index, slot] of slots.entries()) {
+      const tileCode = tilesUnlocked ? equipped?.[slot.placementNum] : 0;
+      if (integer(tileCode) === null || !tiles[tileCode]) return fail('This preset uses an unknown map tile.');
+      const id = heroes[slot.heroId], prefab = prefabs[slot.heroId];
+      const entry = {id, level:integer(slot.level), tile:tiles[tileCode], locked:false, combatStyle:experienceStyles.get(slot.combatStyle)};
+      if (gold) {
+        const number = integer(slot.activeAttributePreset) || attributePreset(prefab);
+        if (selected.has(id) && selected.get(id) !== number) return fail('Duplicate copies use different attribute loadouts for the same hero.');
+        selected.set(id, number);
+        const [superChance, ultraChance] = personalChance(prefab, number);
+        preset.personalGold.push({id, attributePreset:number, combatStyle:'grandMaster', superChance, ultraChance});
+      } else {
+        // Run level unlocks milestones. The hero's permanent account rank unlocks synergies and styles.
+        entry.rank = integer(prefab.rank);
+        if (!entry.rank) return fail('This preset contains a hero without a readable permanent rank.');
+      }
+      preset.team.push(entry);
+      if (slot.targetSkillSupport === false) attackers.push(index);
+    }
+    if (attackers.length === 1 && slots.every(slot => typeof slot.targetSkillSupport === 'boolean')) preset.attackerIndex = attackers[0];
+    if (gold) prefabs.forEach((prefab, i) => {
+      if (!prefab || !heroes[i]) return;
+      const number = selected.get(heroes[i]) ?? attributePreset(prefab);
+      preset.heroChances[heroes[i]] = personalChance(prefab, number);
+    });
+    return preset;
+  }
+
+  async function readExport(buffer) {
+    const save = await unpack(saveBytes(buffer));
+    if (!save || !Array.isArray(save.listHeroDataPrefabs) || !Array.isArray(save.map1PresetNames)) {
+      throw new Error('This game save does not contain readable Snow Fort presets.');
+    }
+    // Prefabs are stored in HeroId order. Their serialized heroId can be zero
+    // on every record. Do not read the historical preAscensionData snapshots.
+    const prefabs = save.listHeroDataPrefabs.slice(0, heroes.length).map(record);
+    const heroAscensions = {}, heroAscensionCounts = {}, heroRanks = {}, experienceMasteryCompletions = {};
+    prefabs.forEach((prefab, i) => {
+      if (!prefab) return;
+      const count = integer(prefab.ascensionLevel), rank = integer(prefab.rank);
+      if (count !== null) heroAscensionCounts[heroes[i]] = count;
+      if (rank > 0) heroRanks[heroes[i]] = rank;
+      if (['archer','ballista','veteran'].includes(heroes[i])) {
+        const completions = integer(prefab.skillMasteryTotalCompletions);
+        if (completions !== null) experienceMasteryCompletions[heroes[i]] = Math.min(10, completions);
+      }
+      const ranks = {};
+      for (const [key, field] of Object.entries(ascensionFields)) {
+        const value = integer(prefab[key]);
+        if (value !== null) ranks[field] = value;
+      }
+      if (Object.keys(ranks).length) heroAscensions[heroes[i]] = ranks;
+    });
+    const presets = [], experiencePresets = [];
+    save.map1PresetNames.forEach((value, i) => {
+      const slots = save['map1Preset' + (i+1) + 'HeroData'];
+      if (!Array.isArray(slots) || !slots.length) return;
+      const name = typeof value === 'string' && value.trim() ? value.trim().slice(0,80) : 'Preset ' + (i+1);
+      const records = slots.map(record);
+      presets.push(readPreset(save, prefabs, name, i+1, records, 'gold'));
+      experiencePresets.push(readPreset(save, prefabs, name, i+1, records, 'experience'));
+    });
+    if (!presets.length) throw new Error('This export has no saved Snow Fort team. Save your team in a Snow Fort preset first.');
+    const map = snowFortSettings(save);
+    map.experienceSettings.experienceMasteryCompletions = experienceMasteryCompletions;
+    return {presets, experiencePresets, heroAscensions, heroAscensionCounts, heroRanks, accountGold:accountGold(save), ...map};
+  }
+  window.IdleHeroSave = Object.freeze({readExport, readGoldExport:readExport});
+})();

@@ -50,6 +50,12 @@ The November 19 ascension screen and installed Windows build 26703178 distinguis
 
 ### Mimic farming and hourly Gold
 
+#### Saved Gold chance on Snow Fort
+
+In Steam build 26703178 the hero stat panel calls `ci.beu` with temporary combat buffs disabled. Its account Ultra Gold points on Snow Fort are Prestige + Ultimus + Tickets + half the Ultra Gold rune rank rounded to the nearest integer (half up) + 5 for leaderboard icon mastery 4. The selected hero supplies its own eligible Ultra Gold attribute through `cl.blm`. A qualifying Rogue's level-3,000 milestone supplies one base global Ultra point. Each owner's milestone is scaled and rounded independently in `ci.bct` before `cq.bmy` sums the team. The owner's milestone tile multiplies its contribution. Gold chance synergies likewise apply the owner's synergy tile before rounding in `ci.bcv`. The event flag comes from the game's live configuration. Gold spell and Active Play bonuses can affect actual kills independently of the displayed Ultra chance.
+
+Use the game save import for these inputs. Manual chance references retain their existing calibration. Imported Super chance on a Mimic includes the configured active Sovereign skill when present.
+
 The November 19 account screenshots show +67% Mimic Spawn Chance, +340% Mimic Gold Bonus, +912% displayed Wave Boss Gold and +55% Extra Boss Chance. The user's field observation is approximately one Mimic encounter per 20 enemies with occasional double spawns. This is the frequency used for hourly comparisons.
 
 The installed Windows game (Steam build 26703178) classifies the Golden Mimic as a Wave Boss. In `Assembly-CSharp.dll`, the final-kill reward path `by.zw` applies the attacker's Kill Gold, Wave Boss Gold (`ci.bfq`), Mimic reward (`ci.bhy`) and eligible kill skills. The Stats display `hh.updPanel` subtracts the built-in base factors when showing the percentages. Ordinary boss gold starts at ×10 and a Mimic pays ×3 on top of boss gold. +340% therefore gives ×13.2 over an otherwise identical ordinary boss. The displayed +912% can already include global Boss Gold synergies from deployed heroes. The calculator normalizes the unknown account-only percentage to zero until the player supplies an undeployed reading. Team Boss Gold effects are applied once.

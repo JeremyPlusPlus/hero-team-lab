@@ -48,7 +48,7 @@ class Element {
   }
 }
 
-function load(candidate) {
+function load(candidate, rankLevelers, rankClimb) {
   const template = fs.readFileSync(path.join(root, 'index.template.html'), 'utf8');
   const elements = new Map([...template.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));
   elements.get('all-level').value = '15000';
@@ -91,6 +91,7 @@ function load(candidate) {
   });
   const stored = new Map(candidate === undefined ? [] : [[storageKey, JSON.stringify(candidate)]]);
   const timers = [], downloads = [], evaluationCalls = [], optimizationCalls = [], immortalOptimizationCalls = [];
+  const xpRankingCalls = [], xpClimbCalls = [];
   let exportBlob, nextSuggestion;
   const document = {
     documentElement: {clientWidth:1200,clientHeight:900},
@@ -122,6 +123,16 @@ function load(candidate) {
     vm.runInContext(fs.readFileSync(path.join(root, file), 'utf8'), context);
   }
   const engine = window.HeroEngine;
+  engine.rankExperienceLevelers = (team, settings, allowed, options) => {
+    xpRankingCalls.push({team:clone(team), settings:clone(settings), allowed:clone(allowed), level:options.level});
+    return rankLevelers ? rankLevelers(team, settings, allowed, options)
+      : {level:options.level, baseTeam:clone(team), baseScore:0, baseLevelerIndex:settings.experienceLeveler, rows:[]};
+  };
+  engine.rankExperienceClimb = (team, settings, allowed) => {
+    xpClimbCalls.push({team:clone(team), settings:clone(settings), allowed:clone(allowed)});
+    return rankClimb ? rankClimb(team, settings, allowed)
+      : {from:1, to:4500, baseTeam:clone(team), baseLevelerIndex:settings.experienceLeveler, rows:[]};
+  };
   const realOptimizeTeam = engine.optimizeTeam;
   const realOptimizeImmortalTeam = engine.optimizeImmortalTeam;
   engine.optimizeImmortalTeam = (team,settings,config,allowed) => {
@@ -142,7 +153,7 @@ function load(candidate) {
   };
   vm.runInContext(fs.readFileSync(path.join(root, 'app.js'), 'utf8'), context);
   return {
-    elements, engine, realOptimizeTeam, evaluationCalls, optimizationCalls, immortalOptimizationCalls, downloads,
+    elements, engine, realOptimizeTeam, evaluationCalls, optimizationCalls, immortalOptimizationCalls, downloads, xpRankingCalls, xpClimbCalls,
     state() { return JSON.parse(stored.get(storageKey)); },
     suggest(team) { nextSuggestion = clone(team); },
     async step() { assert.ok(timers.length, 'expected a scheduled callback'); await timers.shift()(); },
@@ -169,6 +180,13 @@ function load(candidate) {
     async import(candidate) {
       const text = JSON.stringify(candidate);
       const target = new Element('input'); target.files = [{size: Buffer.byteLength(text), async text() { return text; }}];
+      await document.getElementById('import-file').dispatch('change', target);
+    },
+    async openGameSave(parsed) {
+      const read = async () => parsed;
+      window.IdleHeroSave = {readExport:read, readGoldExport:read};
+      const target = new Element('input');
+      target.files = [{name:'game.reg', size:1, async arrayBuffer() { return new ArrayBuffer(1); }}];
       await document.getElementById('import-file').dispatch('change', target);
     },
     async export() { await this.click('export'); return JSON.parse(await downloads.at(-1).blob.text()); }
@@ -1964,6 +1982,42 @@ test('reported pre-team Gold and Damage chance defaults migrate once and keep in
   await app.focus('experience'); assert.equal(app.elements.get('chance-reference').hidden, true);
 });
 
+test('a registry import populates Gold A and keeps the recalculated chances across reload and export', async () => {
+  const app = load();
+  const initial = app.state();
+  const ids = ['rogue','hunter','sovereign','rogue','elementalist','rogue','crusader','paladin','sorcerer','paladin'];
+  const team = ids.map(id => slot(id, 16000));
+  team[6].tile = 'experience';
+  const preset = {name:'GoldPush', team, attackerIndex:6, heroChances:{crusader:[10,10], scout:[0,0]}};
+  const data = {presets:[{name:'Other', team:[], unsupportedReason:'Unsupported style'}, preset],
+    accountGold:{superChance:45, ultraChance:48}, heroAscensions:{rogue:{milestoneLevel:5}},
+    heroAscensionCounts:{rogue:2}, heroRanks:{rogue:5000},
+    settings:{milestoneScale:1.875}, milestoneTilePercent:20, synergyTilePercent:10, skillTilePercent:20};
+  await app.openGameSave(data);
+  assert.equal(app.elements.get('gold-save-preset').value, '1');
+  assert.equal(app.elements.get('gold-save-import').hidden, false);
+  await app.click('gold-save-cancel');
+  assert.deepEqual(app.state(), initial);
+  await app.openGameSave(data);
+  await app.click('gold-save-apply');
+  const saved = await app.export();
+  assert.equal(saved.focus, 'gold');
+  assert.equal(saved.focusTeams.gold.attackers.a, 6);
+  assert.equal(saved.focusTeams.gold.names.a, 'GoldPush');
+  assert.deepEqual(saved.settings.heroAscensionCounts,{rogue:2});
+  assert.deepEqual(saved.settings.heroRanks,{rogue:5000});
+  assert.deepEqual(saved.focusTeams.gold.teams.b, initial.focusTeams.gold.teams.b);
+  assert.deepEqual(saved.settings.chanceReferences.gold.totals, [45,48]);
+  assert.deepEqual(saved.settings.goldGameProfile.heroChances.crusader, [10,10]);
+  const report = instance => instance.elements.get('chance-reference-report').innerHTML;
+  assert.match(report(app), /data-chance-total-1="a" title="85">85%/);
+  const reopened = load(saved);
+  assert.equal(reopened.state().focusTeams.gold.teams.a[6].tile, 'experience');
+  assert.match(report(reopened), /data-chance-total-1="a" title="85">85%/);
+  await reopened.check('synergy-event', false);
+  assert.match(report(reopened), /data-chance-total-1="a" title="79">79%/);
+});
+
 test('chance inputs keep zero totals, separate caps and reference-specific extra spillover', async () => {
   const initial = fixture(); initial.focus = 'gold'; initial.settings.baseOverflow = 200;
   initial.settings.goldSkills = initial.settings.damageSkills = initial.settings.damageSupportSkills = false;
@@ -2792,6 +2846,9 @@ test('one top-level focus drives the support results and comparison without modi
   }
 });
 
+// Let pending Promise-based rankings finish without running the simulated suggestion timers.
+const settleRankings = () => new Promise(resolve => setImmediate(resolve));
+
 function supportRankingRows(app) {
   const table = app.elements.get('support-table').innerHTML;
   return [...table.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/g)].flatMap(([, row]) => {
@@ -2832,6 +2889,7 @@ function assertSupportRankingValues(app) {
 test('the focus filters all support candidates down to one score and exposes Power Mage milestone contributions', async () => {
   const app = load();
   await app.focus('experience');
+  await app.change('support-xp-mode', null, 'milestones');
   const teams = app.state().focusTeams;
   for (const focus of focuses) {
     await app.focus(focus);
@@ -2890,6 +2948,213 @@ test('the lineup filter includes each deployed hero once, keeps full-pool ranks 
   }
 });
 
+test('Experience ranks who to level on the selected team and keeps ranking previews out of saved lineups', async () => {
+  const saved = fixture(), panel = saved.focusTeams.experience;
+  panel.teams = {a:[slot('archer'),slot('ballista'),slot('veteran')], b:[slot('viking'),slot('archer'),slot('veteran')]};
+  panel.levelingTargets = {a:0, b:1};
+  panel.ascensionOverrides = {b:{archer:{milestoneLevel:2}}};
+  const lineups = clone(panel.teams);
+  const ranked = (team, settings, allowed, {level}) => {
+    const rows = ['wizard','archer'].map((id,i) => {
+      const trial = team.map((s,j) => j === 0 ? {...s,id,level} : {...s});
+      return {id, name:i ? 'Archer' : 'Wizard', rank:i+1, score:level*(i ? 2 : 3), team:trial,
+        levelerIndex:0, attackerIndex:1, attackerId:trial[1].id, attackerTile:trial[1].tile,
+        levelerTile:trial[0].tile, styleId:'expFactory', shared:true, shareChance:1,
+        changedSlot:0, reason:null, synergies:[{ownerId:id,ownerIndex:0,tier:2,type:'Super Exp Amount',
+          value:40,global:true,requires:['veteran'],candidateOwned:true,candidateEnabled:true}]};
+    });
+    return {level,baseTeam:team,baseScore:1000,baseLevelerIndex:settings.experienceLeveler,rows};
+  };
+  const app = load(saved, ranked);
+  await app.focus('experience');
+  await app.change('support-xp-mode',null,'team');
+  await settleRankings();
+  assert.equal(app.elements.get('support-xp-mode').value, 'team');
+  assert.match(app.elements.get('support-heading').textContent, /who to level next/i);
+  assert.match(app.elements.get('support-table').innerHTML, /XP per boss/i);
+  assert.equal(app.elements.get('support-xp-settings').hidden, true);
+  assert.deepEqual(supportRankingRows(app).map(row => [row.id, row.rank, row.score]),
+    [['wizard',1,45000],['archer',2,30000]]);
+  const first = app.xpRankingCalls.at(-1);
+  assert.equal(first.level, 15000);
+  assert.deepEqual(first.team.map(s => s.id),lineups.a.map(s => s.id));
+  assert.deepEqual(first.allowed.slice().sort(),saved.allowed.slice().sort());
+  assert.equal(app.elements.get('support-xp-base').hidden, false);
+  assert.match(app.elements.get('support-xp-base-lineup').innerHTML, /archer/i);
+  const count = app.xpRankingCalls.length;
+  await app.click('support-rankings',{supportHero:'wizard'});
+  const details = app.elements.get('support-hero-details').innerHTML;
+  assert.match(details,/ballista/i);
+  assert.match(details,/super (?:exp|xp) amount/i);
+  await app.check('support-lineup-only',true);
+  assert.deepEqual(supportRankingRows(app).map(row => row.id),['archer']);
+  app.elements.get('support-search').value='missing';
+  await app.elements.get('support-search').dispatch('input');
+  assert.equal(supportRankingRows(app).length,0);
+  app.elements.get('support-search').value='';
+  await app.elements.get('support-search').dispatch('input');
+  await app.check('support-lineup-only',false);
+  await settleRankings();
+  assert.equal(app.xpRankingCalls.length, count, 'selecting, searching and filtering reuse the computed report');
+
+  await app.change('support-team',null,'b');
+  await settleRankings();
+  const second = app.xpRankingCalls.at(-1);
+  assert.deepEqual(second.team.map(s => s.id),lineups.b.map(s => s.id));
+  assert.equal(second.settings.heroAscensions.archer.milestoneLevel,2);
+  await app.change('support-xp-team-level',null,2750);
+  await settleRankings();
+  assert.equal(app.xpRankingCalls.at(-1).level,2750);
+  assert.deepEqual(supportRankingRows(app).map(row => row.score),[8250,5500]);
+  assert.deepEqual(app.state().focusTeams.experience.teams, lineups);
+  await app.change('support-xp-mode',null,'milestones');
+  assert.equal(app.elements.get('support-xp-settings').hidden,false);
+  const exported = await app.export(), restored = load(exported, ranked);
+  assert.equal(restored.elements.get('support-xp-mode').value,'milestones');
+  await restored.change('support-xp-mode',null,'team');
+  await settleRankings();
+  assert.equal(restored.elements.get('support-team').value,'b');
+  assert.equal(restored.xpRankingCalls.at(-1).level,2750);
+  assert.deepEqual(restored.state().focusTeams.experience.teams,lineups);
+});
+
+test('Experience registry imports use the selected preset, permanent rank and bought support level for the climb', async () => {
+  const app = load(fixture());
+  await app.focus('experience');
+  const initial = app.state();
+  const team = [
+    {...slot('archer',16025,false,'normal'),rank:5100,combatStyle:'grandMaster'},
+    {...slot('veteran',15012,false,'milestone'),rank:4501,combatStyle:'tycoon'},
+    {...slot('ballista',14575,false,'experience'),rank:1075,combatStyle:'expFactory'}
+  ];
+  const preset = {name:'XP Team',team,attackerIndex:0};
+  const data = {presets:[{name:'GoldPush',team:[],unsupportedReason:'Unsupported style'}],
+    experiencePresets:[{name:'Other Snow Fort team',team:[],unsupportedReason:'Unknown style'},preset],
+    heroAscensions:{archer:{milestoneLevel:2}},heroAscensionCounts:{archer:2,veteran:4,ballista:3},
+    heroRanks:{archer:5100,veteran:4501,ballista:1075},settings:{milestoneScale:1.875},
+    milestoneTilePercent:20,synergyTilePercent:10,skillTilePercent:20};
+  await app.openGameSave(data);
+  assert.equal(app.elements.get('gold-save-preset').value,'1');
+  assert.equal(app.elements.get('save-xp-leveler-field').hidden,false);
+  assert.equal(Number(app.elements.get('save-xp-leveler').value),2,'the only dedicated leveling style identifies Ballista');
+  await app.change('save-xp-leveler',null,0);
+  assert.equal(app.elements.get('gold-save-apply').disabled,true,'Ballista cannot keep its leveling style as a support');
+  await app.change('save-xp-leveler',null,2);
+  assert.equal(app.elements.get('gold-save-apply').disabled,false);
+  await app.click('gold-save-apply');
+  const saved=app.state(), panel=saved.focusTeams.experience;
+  assert.equal(saved.focus,'experience');
+  assert.equal(panel.names.a,'XP Team');
+  assert.equal(panel.levelingTargets.a,2);
+  assert.equal(panel.experienceOptions.a.supportLevel,14575);
+  assert.equal(panel.experienceOptions.a.attacker,'best');
+  assert.equal(panel.experienceOptions.a.style,'auto');
+  assert.deepEqual(panel.teams.a.map(s=>[s.id,s.level,s.tile]),
+    [['archer',16025,'normal'],['veteran',15012,'milestone'],['ballista',1075,'experience']]);
+  assert.equal(panel.teams.a[1].combatStyle,'tycoon');
+  assert.deepEqual(panel.teams.b,initial.focusTeams.experience.teams.b);
+  assert.deepEqual(saved.focusTeams.gold,initial.focusTeams.gold);
+  assert.deepEqual(saved.settings.heroAscensionCounts,data.heroAscensionCounts);
+  assert.deepEqual(saved.settings.heroRanks,data.heroRanks);
+
+  await app.change('xp-climb-cycle',null,'nextEligible');
+  await settleRankings();
+  assert.deepEqual(app.xpClimbCalls.at(-1).settings.heroAscensionCounts,{archer:3,veteran:4,ballista:3});
+  assert.deepEqual(app.state().settings.heroAscensionCounts,data.heroAscensionCounts);
+  const restored=load(await app.export());
+  await settleRankings();
+  assert.equal(restored.elements.get('xp-climb-cycle').value,'nextEligible');
+  assert.deepEqual(restored.xpClimbCalls.at(-1).settings.heroAscensionCounts,{archer:3,veteran:4,ballista:3});
+  assert.deepEqual(restored.state().focusTeams.experience.teams.a,panel.teams.a);
+  await restored.change('support-xp-mode',null,'team');
+  await settleRankings();
+  assert.equal(restored.elements.get('xp-climb-cycle-field').hidden,true);
+  assert.deepEqual(restored.xpRankingCalls.at(-1).settings.heroAscensionCounts,data.heroAscensionCounts);
+});
+
+test('whole-climb rankings show lower effort first and explain the selected hero at each earning stage', async () => {
+  const saved = fixture(), xp = saved.focusTeams.experience;
+  delete saved.supportRanking.xpMode;
+  xp.teams = {a:[slot('archer'),slot('veteran'),slot('ballista')], b:[slot('hunter'),slot('veteran'),slot('ballista')]};
+  xp.levelingTargets = {a:0,b:0};
+  xp.ascensionOverrides = {b:{veteran:{milestoneLevel:3}}};
+  const climb = (team, settings) => {
+    const rows = ['archer','wizard'].map((id, index) => {
+      const stages = [[1,999,1,'veteran'],[1000,4499,2,'ballista']].map(([from,to,attackerIndex,attackerId], i) => ({
+        from, to, score:20+i, effort:(i+1)*10*(index+1), xpCost:200*(i+1),
+        levelerIndex:0, attackerIndex, attackerId, shared:true, shareChance:1,
+        styleId:'expFactory', attackerTile:'experience', levelerTile:'normal',
+        changedSlot:id===team[0].id?null:0, team:team.map((s,j)=>j===0?{...s,id,level:from}:{...s}),
+        synergies:[{ownerId:id,ownerIndex:0,tier:2,type:i?'Ultra Exp Amount':'Super Exp Amount',value:20,
+          global:true,requires:['veteran'],candidateOwned:true,candidateEnabled:false}]
+      }));
+      return {id,name:index?'Wizard':'Archer',rank:index+1,relativeEffort:index+1,effort:30*(index+1),ascensionCount:index+2,stages,reason:null};
+    });
+    return {from:1,to:4500,baseTeam:team,baseLevelerIndex:settings.experienceLeveler,
+      basePlan:{attackerIndex:1},rows};
+  };
+  const app = load(saved, null, climb);
+  await app.focus('experience');
+  await settleRankings();
+  assert.equal(app.elements.get('support-xp-mode').value,'climb');
+  assert.equal(app.elements.get('support-xp-team-level-field').hidden,true);
+  assert.match(app.elements.get('support-table').innerHTML,/Climb effort/i);
+  assert.match(app.elements.get('support-table').innerHTML,/aria-sort="ascending"/);
+  assert.deepEqual(supportRankingRows(app).map(r=>[r.id,r.rank,r.score]),[['archer',1,1],['wizard',2,2]]);
+  assert.equal(app.xpRankingCalls.length,0);
+  assert.deepEqual(app.xpClimbCalls.at(-1).team.map(s=>s.id),xp.teams.a.map(s=>s.id));
+  const initialJobs = app.xpClimbCalls.length;
+  await app.click('support-rankings',{supportHero:'wizard'});
+  const details = app.elements.get('support-hero-details');
+  assert.match(details.innerHTML,/support-xp-stage/);
+  assert.match(details.innerHTML,/1,?000\s*→\s*4,?500/);
+  assert.match(details.innerHTML,/Ascension 3/);
+  assert.match(details.innerHTML,/Super (Exp|XP) Amount/i);
+  const stage = new Element('select'); stage.id = 'support-xp-stage'; stage.value = '1';
+  app.elements.set(stage.id,stage);
+  await details.dispatch('change',stage);
+  assert.match(details.innerHTML,/Ultra (Exp|XP) Amount/i);
+  assert.match(details.innerHTML,/ballista/i);
+  await app.check('support-lineup-only',true);
+  assert.deepEqual(supportRankingRows(app).map(r=>r.id),['archer']);
+  await app.check('support-lineup-only',false);
+  app.elements.get('support-search').value='Wiz';
+  await app.elements.get('support-search').dispatch('input');
+  assert.deepEqual(supportRankingRows(app).map(r=>[r.id,r.rank]),[['wizard',2]]);
+  await settleRankings();
+  assert.equal(app.xpClimbCalls.length,initialJobs,'stage, hero and display filters use the same report');
+  await app.change('support-team',null,'b');
+  await settleRankings();
+  assert.deepEqual(app.xpClimbCalls.at(-1).team.map(s=>s.id),xp.teams.b.map(s=>s.id));
+  assert.equal(app.xpClimbCalls.at(-1).settings.heroAscensions.veteran.milestoneLevel,3);
+  assert.equal(app.xpClimbCalls.length,initialJobs+1);
+  await app.change('ascension-scope',null,'account');
+  await app.change('ascension-hero',null,'wizard');
+  await app.change('ascension-count',null,0);
+  await settleRankings();
+  assert.equal(app.xpClimbCalls.at(-1).settings.heroAscensionCounts.wizard,0);
+  await app.change('ascension-count',null,'');
+  assert.equal(Object.hasOwn(app.state().settings.heroAscensionCounts,'wizard'),false);
+  await app.change('ascension-count',null,3);
+  await app.change('ascension-count',null,-2);
+  assert.equal(app.state().settings.heroAscensionCounts.wizard,3);
+  await app.change('ascension-scope',null,'b');
+  assert.equal(app.elements.get('ascension-count-field').hidden,true);
+  await app.change('ascension-count',null,5);
+  assert.equal(app.state().settings.heroAscensionCounts.wizard,3);
+  const exported=await app.export(), imported=load(undefined,null,climb);
+  await imported.import(exported);
+  await settleRankings();
+  assert.equal(imported.elements.get('support-xp-mode').value,'climb');
+  assert.equal(imported.elements.get('support-team').value,'b');
+  assert.equal(imported.xpClimbCalls.at(-1).settings.heroAscensionCounts.wizard,3);
+  assert.deepEqual(imported.state().focusTeams.experience.teams,xp.teams);
+  for (const [stored, expected] of [['team','team'],['milestones','milestones'],['outdated','climb']]) {
+    const previous=clone(exported); previous.supportRanking.xpMode=stored;
+    assert.equal(load(previous,null,climb).elements.get('support-xp-mode').value,expected);
+  }
+});
+
 test('Experience alone shows its saved ranking calibration and the selected hero’s XP factors', async () => {
   const app = load(), reference = {rankXp: 6.98e12, superChance: 359, ultraChance: 536};
   const legacy = app.state();
@@ -2897,6 +3162,7 @@ test('Experience alone shows its saved ranking calibration and the selected hero
   assert.deepEqual(load(legacy).state().supportRanking.xpReference, reference);
 
   await app.focus('experience');
+  await app.change('support-xp-mode', null, 'milestones');
   await app.click('support-rankings', {supportHero: 'apprentice'});
   assert.equal(app.elements.get('support-xp-settings').hidden, false);
   assert.equal(app.elements.get('support-damage-settings').hidden, true);
@@ -2919,6 +3185,7 @@ test('Experience alone shows its saved ranking calibration and the selected hero
 test('editing the XP reference updates ranking scores and round-trips without altering team settings', async () => {
   const app = load();
   await app.focus('experience');
+  await app.change('support-xp-mode', null, 'milestones');
   const initial = app.state();
   const necro = () => supportRankingRows(app).find(r => r.id === 'necromancer').score;
   const before = necro();

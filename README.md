@@ -14,6 +14,8 @@ If you already use the downloaded calculator, choose **Export setup** in that co
 2. Extract the ZIP and open `hero-team-lab.html` in a desktop browser. The file includes the calculator and all 42 supported heroes.
 3. Open `START HERE.txt` in the same folder for the sample account settings and level-by-level examples.
 
+On Windows, double-click `Export-IdleHeroTD.cmd` in the extracted folder to save a copy of your game progress there. Choose **Gold** or **Experience** in Team Lab, then **Import** the new `.reg` file.
+
 ## Build your first team
 
 1. **Choose a focus in the top bar.** Each focus starts with Team A and remembers its own lineups.
@@ -25,6 +27,10 @@ If you already use the downloaded calculator, choose **Export setup** in that co
 **Example — Hunter Gold build.** In Gold, select Hunter as Team A’s attacker. Choose **Suggest team B** to open the comparison, then **Copy A → B** to start your trial with identical lineups. Under **My ascensions → Team B build**, select Hunter and choose **Use Gold 14 · zero both bonuses**. Compare Gold per Mimic on the identical lineup first. Then run **Suggest team B** to see if the new build favors different supports. Global ascension ranks and any other fields you left blank still come from your baseline.
 
 On desktop, progression and account settings are on the left, **Global support rankings** are in the middle, and your team is on the right. **Bonus breakdown** spans the first two columns beneath progression and rankings. The rankings start with all candidates for your focus. Select Team A or B and enable the lineup filter to see only heroes deployed on that team. Selecting a ranked hero shows its contribution.
+
+In **Experience → Who to level next**, choose **Whole climb · 1–4,500**. The first hero needs the least modeled effort to reach rank 4,500 on the suggested XP team. A score of **1.25×** means about 25% more boss kills than the fastest hero at the same kill rate. Select a hero and open **Breakdown of the whole climb** to see where the effort goes and when new XP synergies appear. Pick a rank range to see the slot, killer and Veteran sharing. **XP per boss at one level** and **Global milestones** are also available.
+
+To rank your saved XP team, select **Experience** before choosing **Import** and opening your IdleHeroTD `.reg` export. Select your Snow Fort XP preset and choose **Load XP Team A**. This brings in permanent hero ranks, completed ascensions, bought levels and tiles. You can also enter counts and ranks under **My ascensions**. For a reset you plan to make, **Ascend rank-5,000+ heroes first** previews one extra ascension for each eligible candidate with the current upgrade allocation.
 
 On a phone, use **Choose your focus** at the top, then tap **Teams**, **Rankings**, **Progression**, or **Bonuses**. Teams opens first with Team A. Once you’ve added a challenger, select **Team A** or **Team B** above the lineup to edit it. To try a new Hunter ascension, enter the trial under **Progression → My ascensions → Team B build**, then tap **Teams** to see the comparison.
 
@@ -48,6 +54,12 @@ For either Tag team, enter the hero’s Skill Power with no team deployed if you
 Check the account and skill assumptions beside each result. Gold and XP indexes compare rewards on a common scale. A per-boss advantage can disappear if the team clears fewer bosses per hour. Team suggestions search for a strong legal lineup within your roster, levels and locks. Other lineups may score higher.
 
 ## Save or share a setup
+
+### Load Gold chances from the Windows game
+
+Choose **Import**, open your Idle Hero TD `.reg` export, select your Snow Fort preset and choose **Load Gold Team A**. Set **Synergy event active** to match the game. The export contains the account upgrades, hero attributes, ascensions and map tiles. The live event flag is supplied separately by the game. This import supports Grand Master lineups and runs locally in your browser.
+
+In **Gold → Chance reference**, the Ultra Gold rows show the account contribution, the selected attacker's attributes, milestones and active synergies. Swapping a hero, changing the attacker or moving a tile recalculates those rows. Heroes in the preset use its saved attribute selections. A hero you add uses the attribute loadout active for that hero in the export. The imported settings persist on this device and in **Export setup**.
 
 Team Lab saves your changes in the current browser when local storage is available. Use **Export setup** before moving the HTML file or switching browsers. To reproduce a comparison, send the exported JSON along with the calculator. The other player can choose **Import** to load your teams, account baseline and trial ranks.
 

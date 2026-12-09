@@ -11,3 +11,5 @@ source/synergy-review/build_*_capture.py
 /source/**/*.png
 /source/**/*.jpg
 /.source-rebuild-*/
+IdleHeroTD.reg
+IdleHeroTD-*.reg

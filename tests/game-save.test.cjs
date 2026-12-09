@@ -1,0 +1,140 @@
+'use strict';
+const assert = require('node:assert/strict');
+const {test} = require('node:test');
+const {gzipSync} = require('node:zlib');
+global.window = {};
+require('../game-save.js');
+const read = window.IdleHeroSave.readGoldExport;
+const header = '[HKEY_CURRENT_USER\\Software\\Swell Games LLC\\IdleHeroTD]';
+
+function registry(save, {encoding = 'utf16le', key = header, packed} = {}) {
+  const base64 = packed ?? gzipSync(JSON.stringify(save)).toString('base64');
+  const hex = Array.from(Buffer.from(base64 + '\0'), ch => ch.toString(16).padStart(2, '0'));
+  const lines = [];
+  for (let i = 0; i < hex.length; i += 20) lines.push(hex.slice(i, i+20).join(','));
+  const text = ['\ufeffWindows Registry Editor Version 5.00', '', key,
+    '"secret_h123"=hex:ff,ff',
+    '"NewUserData_h991587992"=hex:' + lines.join(',\\\r\n  '),
+    '[HKEY_CURRENT_USER\\Software\\Other]', '"NewUserData_h991587992"=hex:00'].join('\r\n');
+  return Buffer.from(text, encoding);
+}
+
+function fixture() {
+  const prefabs = Array(34).fill(null);
+  prefabs[25] = {heroId:0, activeAttributePreset:1, ascensionLevel:1, rank:249,
+    rankSuperGoldChance:10, rankUltraGoldChance:9, presetName_p1:'Gold'};
+  prefabs[31] = {heroId:0, activeAttributePreset:1, rank:1, ascensionLevel:0,
+    rankSuperGoldChance:2, rankUltraGoldChance:2, presetName_p2:'Gold', presetUnlocked_p2:true,
+    rankSuperGoldChance_p2:4, rankUltraGoldChance_p2:5};
+  prefabs[33] = {heroId:0, activeAttributePreset:1, ascensionLevel:1, rank:500,
+    rankUltraGoldChance:0, rankUltraGoldChance_p2:10, rankSuperGoldChance_p2:7,
+    presetName_p2:'Gold', presetUnlocked_p2:true, ascGoldMult:14, ascSynergyBonus:0, ascMilestoneBonus:5,
+    preAscensionData:JSON.stringify({ascGoldMult:99}), unrelated:'private-test-marker'};
+  const slot = (heroId, placementNum, activeAttributePreset, isSupport) => JSON.stringify({
+    heroId, placementNum, activeAttributePreset, targetSkillSupport:isSupport,
+    combatStyle:28, level:{fakeValue:1234, fakeValueActive:true}
+  });
+  return {listHeroDataPrefabs:prefabs.map(h => h && JSON.stringify(h)),
+    map1PresetNames:['', '', 'GoldPush'], map1Preset3HeroData:[slot(33,1,2,false),slot(25,0,1,true)],
+    map1Slots_equipped:[4,4], map2Slots_equipped:[6,9],
+    prestigeBonusGoldChance:15, tournBonusGoldChance:15, ticketSuperGoldChance:10, chalGoldSkillKills:true,
+    prestigeUltraGoldChance:10, ultimusUltraGoldChance:10, ticketUltraGoldChance:10,
+    runeUltraGoldChance:25, lbIconMastery4:true, prestigeVideoAdUltraGoldChance:5, spellKillGold:25,
+    supTechLevelMilestones:10, masteryMilestoneBonus:5, map2Slots_gold:99,
+    statHighestWave:50000, map2Slots_milestoneBonus:7, map2Slots_synergyBonus:5, map2Slots_skillPowerPct:6, map2Slots_rankExpPct:8,
+    map2Perks_equipped:[9,15], map2Perks_synergy56:2, map2Perks_synergy78:8, map2Perks_masterySkillPower:3,
+    masteryMapPerks:3,
+    playerName:'private-test-marker', unrelated:'private-test-marker'};
+}
+
+test('reads an exact .reg key, resolves Snow Fort slots and stored loadouts, and returns only calculator fields', async () => {
+  const result = await read(registry(fixture()));
+  assert.deepEqual(result.accountGold, {superChance:45, ultraChance:48, spellSuperChance:25, spellUltraChance:10, adUltraChance:5});
+  assert.equal(result.settings.milestoneScale, 1.875);
+  assert.equal(result.settings.goldKillGoldTile, 2475);
+  assert.deepEqual([result.settings.mapT56, result.settings.mapT7, result.settings.mapMastery], [24,0,7]);
+  assert.deepEqual([result.milestoneTilePercent,result.synergyTilePercent,result.skillTilePercent],[14,5,12]);
+  assert.deepEqual(result.experienceSettings, {experienceTile:16, damageSkillTileBoost:12, experienceMasteryCompletions:{}});
+  assert.deepEqual(result.heroAscensions.crusader,{killGoldLevel:14,synergyLevel:0,milestoneLevel:5});
+  const [preset] = result.presets;
+  assert.equal(preset.name, 'GoldPush');
+  assert.equal(preset.presetNumber, 3);
+  assert.equal(preset.unsupportedReason, null);
+  assert.equal(preset.attackerIndex, 1);
+  assert.deepEqual(preset.team.map(({id, level, tile}) => [id, level, tile]), [['hunter',1234,'skill'],['crusader',1234,'milestone']]);
+  assert.deepEqual(preset.heroChances.crusader, [7,10]);
+  assert.deepEqual(preset.heroChances.hunter, [10,0]);
+  assert.deepEqual(preset.heroChances.rogue, [2,2], 'a new attacker keeps its active attributes even when another loadout is named Gold');
+  assert.ok(!JSON.stringify(result).includes('private-test-marker'));
+});
+
+test('uses actual recorded loadouts, historical numeric levels, automation and an unambiguous attacker', async () => {
+  const save = fixture();
+  const hunter = JSON.parse(save.listHeroDataPrefabs[25]);
+  hunter.presetName_p1 = 'First'; hunter.rank = 99;
+  save.listHeroDataPrefabs[25] = hunter;
+  const crusader = JSON.parse(save.map1Preset3HeroData[0]);
+  crusader.level = 47;
+  delete crusader.targetSkillSupport;
+  save.map1Preset3HeroData[0] = crusader;
+  save.statHighestWave = 24999;
+  Object.assign(save, {isAutomationActive:true, functionActive5:2, functionEffectGoldLevel:10, workshopLevelIdleGoldSuper:4});
+  const result = await read(registry(save,{encoding:'utf8'}));
+  const [preset] = result.presets;
+  assert.equal(result.accountGold.superChance, 57);
+  assert.equal(result.settings.goldKillGoldTile, 0);
+  assert.deepEqual(result.experienceSettings, {experienceTile:0, damageSkillTileBoost:0, experienceMasteryCompletions:{}});
+  assert.ok(preset.team.every(slot => slot.tile === 'normal'));
+  assert.equal(preset.attackerIndex, null);
+  assert.equal(preset.team[1].level, 47);
+  assert.deepEqual(preset.heroChances.hunter, [0,0]);
+  assert.deepEqual(preset.heroChances.rogue, [2,2]);
+  assert.deepEqual(preset.heroChances.crusader, [7,10]);
+});
+
+test('does not import unsupported or partially recognized lineups as complete', async () => {
+  for (const changes of [{heroId:75},{combatStyle:1},{placementNum:0},{level:null}]) {
+    const save = fixture();
+    save.map1Preset3HeroData[0] = {...JSON.parse(save.map1Preset3HeroData[0]), ...changes};
+    const {presets:[preset]} = await read(registry(save));
+    assert.ok(preset.unsupportedReason);
+    assert.equal(preset.attackerIndex, null);
+  }
+});
+
+test('Experience presets distinguish permanent rank and ascension count from bought levels and upgrade ranks', async () => {
+  const save = fixture();
+  const hunter = JSON.parse(save.listHeroDataPrefabs[25]);
+  hunter.rank = {fakeValueActive:true, fakeValue:250};
+  hunter.ascensionLevel = {fakeValueActive:true, fakeValue:8};
+  save.listHeroDataPrefabs[25] = hunter;
+  save.listHeroDataPrefabs[27] = {skillMasteryTotalCompletions:140};
+  save.listHeroDataPrefabs[32] = {skillMasteryTotalCompletions:4};
+  save.listHeroDataPrefabs[33] = {...JSON.parse(save.listHeroDataPrefabs[33]), ascensionLevel:undefined};
+  save.map1PresetNames[0] = 'XP';
+  save.map1Preset1HeroData = save.map1Preset3HeroData.map(record => {
+    const slot = JSON.parse(record);
+    return {...slot, combatStyle:slot.heroId === 25 ? 28 : 24};
+  });
+  const result = await window.IdleHeroSave.readExport(registry(save));
+  assert.deepEqual(result.heroAscensionCounts, {hunter:8, rogue:0});
+  assert.deepEqual(result.heroRanks, {hunter:250, rogue:1, crusader:500});
+  assert.deepEqual(result.experienceSettings.experienceMasteryCompletions, {archer:10, ballista:4});
+  const xp = result.experiencePresets[0];
+  assert.equal(xp.unsupportedReason, null);
+  assert.equal(xp.attackerIndex, 1);
+  assert.deepEqual(xp.team.map(({id,level,rank,combatStyle}) => [id,level,rank,combatStyle]),
+    [['hunter',1234,250,'grandMaster'],['crusader',1234,500,'industrialist']]);
+  assert.match(result.presets[0].unsupportedReason, /Grand Master/);
+  delete hunter.rank;
+  const incomplete = await read(registry(save));
+  assert.match(incomplete.experiencePresets[0].unsupportedReason, /permanent rank/);
+  assert(!Object.hasOwn(incomplete.heroRanks, 'hunter'));
+});
+
+test('rejects unrelated, empty and damaged exports without including private values in errors', async () => {
+  await assert.rejects(read(registry(fixture(), {key:'[HKEY_CURRENT_USER\\Software\\Other]'})), /does not contain/);
+  await assert.rejects(read(registry(fixture(), {packed:'private-test-marker'})), /unrecognized encoding/);
+  await assert.rejects(read(registry(fixture(), {packed:Buffer.from('private-test-marker').toString('base64')})), /compressed game save/);
+  await assert.rejects(read(registry({listHeroDataPrefabs:[], map1PresetNames:[]})), /no saved Snow Fort team/);
+});

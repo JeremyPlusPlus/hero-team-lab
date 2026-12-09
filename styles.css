@@ -308,10 +308,14 @@
   cursor: pointer;
   font-size: 12px;
 }
-.rankings-column .ranking-reference .support-controls {
+.rankings-column .ranking-reference .support-controls, #support-xp-controls {
   grid-template-columns: repeat(auto-fit, minmax(min(135px, 100%), 1fr));
   margin: 10px 0;
 }
+#support-xp-controls .field { grid-column: auto; min-width: 0; }
+.rankings-column .support-effect-scroll .subline { display: block; font-weight: 400; color: var(--muted); }
+.rankings-column .xp-stage-field { margin: 12px 0 5px; }
+.xp-stage-field select { width: 100%; }
 .rankings-column .support-context-note { margin: 7px 0; }
 .rankings-column .support-context-note .check-label { white-space: normal; }
 .rankings-column .support-search { margin: 15px 0 4px; min-width: 0; max-width: none; }

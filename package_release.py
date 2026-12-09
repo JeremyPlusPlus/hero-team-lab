@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parent
 def main():
     subprocess.run(["node", "build.cjs"], cwd=ROOT, check=True)
     output = ROOT / "outputs" / "Hero-Team-Lab.zip"
-    sources = [ROOT / "hero-team-lab.html", output.parent / "START HERE.txt"]
+    sources = [ROOT / "hero-team-lab.html", output.parent / "START HERE.txt", ROOT / "Export-IdleHeroTD.cmd"]
     with NamedTemporaryFile(dir=output.parent, suffix=".zip", delete=False) as temp:
         archive_path = Path(temp.name)
     try:
@@ -21,8 +21,10 @@ def main():
                 entry = ZipInfo(source.name)
                 entry.create_system = 3
                 entry.external_attr = 0o100644 << 16
-                contents = source.read_text(encoding="utf-8").encode("utf-8")
-                archive.writestr(entry, contents, compress_type=ZIP_DEFLATED, compresslevel=9)
+                contents = source.read_text(encoding="utf-8")
+                if source.suffix == ".cmd":
+                    contents = contents.replace("\n", "\r\n")
+                archive.writestr(entry, contents.encode("utf-8"), compress_type=ZIP_DEFLATED, compresslevel=9)
         with ZipFile(archive_path) as archive:
             if archive.testzip() is not None:
                 raise ValueError("The player archive failed its integrity check.")

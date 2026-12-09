@@ -12,9 +12,21 @@
   <a class="skip-link" href="#comparison">Skip to team comparison</a>
   <header class="topbar">
     <div class="brand"><span class="brand-icon" aria-hidden="true">H<span>+</span></span><div><strong>HERO TEAM LAB</strong><span class="brand-sub">Idle Hero TD · team comparison</span></div></div>
-    <div class="header-actions"><span id="save-status" role="status" class="save-status">Saved on this device</span><button id="export" class="button ghost">Export setup</button><button id="import" class="button ghost">Import</button><input id="import-file" type="file" accept="application/json,.json" hidden></div>
+    <div class="header-actions"><span id="save-status" role="status" class="save-status">Saved on this device</span><button id="export" class="button ghost">Export setup</button><button id="import" class="button ghost" title="Import a Team Lab JSON setup or an IdleHeroTD .reg export">Import</button><input id="import-file" type="file" accept="application/json,.json,.reg" hidden></div>
   </header>
   <main id="lab-workspace" class="lab-workspace">
+    <section id="gold-save-import" class="gold-comparison" aria-labelledby="gold-save-heading" hidden>
+      <h2 id="gold-save-heading">Import a Snow Fort Gold team</h2>
+      <p id="game-save-description">Load a saved lineup, tiles and attacker into Gold Team A. Its account upgrades and hero ascensions will be used in your comparisons.</p>
+      <div class="xp-plan-settings">
+        <label>Snow Fort preset <select id="gold-save-preset"></select></label>
+        <label id="save-xp-leveler-field" hidden>Starting leveling hero <select id="save-xp-leveler"></select></label>
+        <label class="check-label"><input type="checkbox" id="gold-save-event"> Synergy event active</label>
+        <button class="button primary" id="gold-save-apply">Load Gold Team A</button>
+        <button class="button ghost" id="gold-save-cancel">Cancel</button>
+      </div>
+      <p class="hint" id="gold-save-note" role="status"></p>
+    </section>
     <div class="workspace-navigation">
     <section id="focus-bar" class="focus-bar" aria-labelledby="focus-heading">
       <h1 id="focus-heading">Choose your focus</h1>
@@ -65,6 +77,8 @@
         <p id="ascension-scope-note" class="hint setting-help"></p>
         <button id="ascension-zero-defaults" type="button" class="text-button" hidden>Start unentered ascensions at zero</button>
         <label class="field">Hero<select id="ascension-hero"></select></label>
+        <label id="ascension-count-field" class="field">Completed ascensions<input id="ascension-count" type="number" min="0" step="1" placeholder="0"></label>
+        <label id="hero-rank-field" class="field">Current permanent rank<input id="hero-rank" type="number" min="1" step="1" placeholder="Use team support level"></label>
         <fieldset class="ascension-tracks"><legend>Personal upgrades</legend>
         <label class="field">Milestone Bonus<select id="ascension-milestone"></select></label>
         <label class="field">Synergy Bonus<select id="ascension-synergy"></select></label>
@@ -174,6 +188,15 @@
           <label class="check-label"><input type="checkbox" id="support-lineup-only"> Show only my lineup</label>
           <label id="support-slot-field" class="field" hidden>Trial slot<select id="support-slot"></select></label>
         </div>
+        <div id="support-xp-controls" class="support-controls" hidden>
+          <label class="field">Rank heroes by<select id="support-xp-mode"><option value="climb">Whole climb · 1–4,500</option><option value="team">XP per boss at one level</option><option value="milestones">Global milestones</option></select></label>
+          <label id="xp-climb-cycle-field" class="field">Ascension for the climb<select id="xp-climb-cycle"><option value="current">Current ascension</option><option value="nextEligible">Ascend rank-5,000+ heroes first</option></select></label>
+          <label id="support-xp-team-level-field" class="field">Compare at hero level<input id="support-xp-team-level" type="number" min="1" max="1000000" step="1" value="15000"></label>
+        </div>
+        <details id="support-xp-base" class="ranking-reference" hidden>
+          <summary>Optimized starting team</summary>
+          <div id="support-xp-base-lineup" class="support-effect-scroll"></div>
+        </details>
         <details id="support-reference-controls" class="ranking-reference">
           <summary>Ranking settings</summary>
         <div class="support-controls"><label class="field">Ranking hero level<input id="support-level" type="number" min="0" max="1000000" step="1" value="15000"></label><label class="field">Grand Masters<input id="support-gm-count" type="number" min="0" max="10" step="1" value="10"></label><label class="field">Placement<select id="support-tile"><option value="normal">Normal</option><option value="milestone">Milestone</option><option value="skill">Skill power</option></select></label></div>
@@ -327,6 +350,7 @@
     <div id="hero-picker-status" class="hero-picker-status" role="status"></div>
   </div>
   <script src="data.js"></script>
+  <script src="game-save.js"></script>
   <script src="engine.js"></script>
   <script src="immortal-data.js"></script>
   <script src="immortal.js"></script>

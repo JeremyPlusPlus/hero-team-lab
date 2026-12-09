@@ -1,5 +1,5 @@
 HERO TEAM LAB - QUICK START
-Updated November 21, 2026
+Updated December 9, 2026
 
 1. Extract this ZIP to a folder.
 2. Open hero-team-lab.html in your desktop web browser.
@@ -23,6 +23,15 @@ All required code, styling and hero data are inside the HTML file.
 
 The middle column ranks all candidates for the selected focus. Choose
 Team A or B and turn on the lineup filter to see only that team's heroes.
+In Experience, open Who to level next and choose Whole climb · 1–4,500.
+The first hero needs the least effort across all 4,499 rank upgrades.
+Select a hero to see the effort in each rank range and its XP synergies.
+On Windows, double-click Export-IdleHeroTD.cmd in the extracted folder.
+It writes your .reg export next to the script and prints the filename.
+To use your account, choose Experience, then Import that .reg file.
+Select the XP preset and Load XP Team A. You can also enter permanent
+ranks and completed ascensions under My ascensions. Use XP per boss at
+one level or Global milestones for the other comparisons.
 
 In either lineup, click a hero name and type part of the name to find a
 replacement. For example, type bal and press Enter to choose Ballista.
