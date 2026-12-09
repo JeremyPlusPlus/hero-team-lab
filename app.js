@@ -44,6 +44,8 @@
   const supportDefaults = {
     xpMode: 'climb',
     xpClimbCycle: 'current',
+    xpClimbLevelMode: 'suggest',
+    xpClimbSupportLevel: 15000,
     xpAssumeReduction: true,
     level: 15000, grandMasterCount: 10, tile: 'normal', team: 'a', lineupOnly: false, slot: 0, selectedHero: null,
     xpReference: ENGINE.xpRankingReference(), damageReference: ENGINE.damageRankingReference()
@@ -275,6 +277,7 @@
   let detailTeam = 'a', detailTab = 'bonuses', detailScope = 'global', results = {}, busy = false;
   let supportResult = null, supportCacheKey = '';
   let xpRankingJob = null;
+  const recentClimbs = new Map();
   let xpStageSelection = {hero:null, index:0};
   let roadmap = null, roadmapWorker = null;
   let lastExperienceReference = defaults.experienceReference;
@@ -454,6 +457,8 @@
     const ranking = candidate.supportRanking || {};
     clean.supportRanking.xpMode = ['milestones','team'].includes(ranking.xpMode) ? ranking.xpMode : 'climb';
     clean.supportRanking.xpClimbCycle = ranking.xpClimbCycle === 'nextEligible' ? 'nextEligible' : 'current';
+    clean.supportRanking.xpClimbLevelMode = ranking.xpClimbLevelMode === 'permanent' ? 'permanent' : 'suggest';
+    clean.supportRanking.xpClimbSupportLevel = Math.round(clamp(ranking.xpClimbSupportLevel ?? supportDefaults.xpClimbSupportLevel, 1, 1000000, supportDefaults.xpClimbSupportLevel));
     clean.supportRanking.xpAssumeReduction = ranking.xpAssumeReduction !== false;
     clean.supportRanking.level = Math.round(clamp(ranking.level ?? supportDefaults.level, 0, 1000000, supportDefaults.level));
     clean.supportRanking.grandMasterCount = Math.round(clamp(ranking.grandMasterCount ?? supportDefaults.grandMasterCount, 0, 10, supportDefaults.grandMasterCount));
@@ -573,20 +578,23 @@
   }
   function renderSupportTable(rows, label, formatValue, rosterLabel = 'Full roster', sortDirection = 'descending') {
     const options = state.supportRanking;
-    const key = rankingTeam();
-    const deployed = new Set(comparison().teams[key].map(slot => slot.id));
-    const pool = options.lineupOnly ? rows.filter(row => deployed.has(row.id)) : rows;
+    const filterByLineup = options.lineupOnly && !(state.focus === 'experience' && options.xpMode === 'climb');
+    let pool = rows, scope = rosterLabel;
+    if (filterByLineup) {
+      const key = rankingTeam(), deployed = new Set(comparison().teams[key].map(slot => slot.id));
+      pool = rows.filter(row => deployed.has(row.id));
+      scope = `Team ${key.toUpperCase()} lineup`;
+    }
     const query = $('support-search').value.trim().toLowerCase();
     const visible = pool.filter(row => row.name.toLowerCase().includes(query));
     const selected = visible.find(row => row.id === options.selectedHero) || visible[0];
-    const scope = options.lineupOnly ? `Team ${key.toUpperCase()} lineup` : rosterLabel;
     const immortal = isImmortal();
     $('support-roster-count').textContent = `${number(visible.length)} of ${number(pool.length)} heroes · ${scope} · ${label}`;
     const body = visible.map(row => `<tr class="${row === selected ? 'support-selected-row' : ''}">
       <td class="numeric support-rank">${row.rank ?? '—'}</td><th scope="row"><button class="support-hero-button" data-support-hero="${esc(row.id)}" data-hero-class="${immortalEngine.typeOf(row.id)}" aria-pressed="${row === selected}" title="${esc(immortalModes[immortalEngine.typeOf(row.id)])}">${heroPortrait(row.id)}<span>${esc(row.name)}</span></button></th>
       ${immortal ? `<td class="numeric">${row.result?.attackingHeroes ? ultraPercent(row.result.lowestPassiveUltraProbability) : '—'}</td>` : ''}
       <td class="numeric support-sorted-value" title="${esc(row.reason || precise(row.value))}">${row.reason ? '—' : formatValue(row.value)}</td></tr>`).join('');
-    const empty = query ? 'No heroes match this search.' : 'No heroes to rank in this lineup.';
+    const empty = query ? 'No heroes match this search.' : filterByLineup ? 'No heroes to rank in this lineup.' : 'No heroes to rank.';
     const heading = immortal ? `<th class="numeric" aria-sort="descending">Lowest passive Ultra</th><th class="numeric">${esc(label)}</th>` : `<th class="numeric" aria-sort="${sortDirection}">${esc(label)}</th>`;
     $('support-table').innerHTML = `<table><caption class="sr-only">${esc(label)} rankings</caption><thead><tr><th class="numeric">Rank</th><th>Hero</th>${heading}</tr></thead><tbody>${body || `<tr><td colspan="${immortal ? 4 : 3}" class="table-empty">${empty}</td></tr>`}</tbody></table>`;
     if (!selected) $('support-hero-details').innerHTML = '';
@@ -663,8 +671,13 @@
     try { return new Worker(url); } catch { return null; } finally { URL.revokeObjectURL(url); }
   }
   function startXpRanking(cacheKey, input) {
-    xpRankingJob?.worker?.terminate();
+    xpRankingJob?.stop?.();
+    if (input.method === 'rankExperienceClimb') {
+      startClimbRanking(cacheKey, input);
+      return;
+    }
     const job = {cacheKey, running:true, worker:null};
+    job.stop = () => job.worker?.terminate();
     xpRankingJob = job;
     function finish(message) {
       if (xpRankingJob !== job || !job.running) return;
@@ -690,9 +703,116 @@
     job.worker.onerror = fallback;
     try { job.worker.postMessage(input); } catch { fallback(); }
   }
-  function renderXpPlacement(hero, row, report, settings) {
-    const slot = row.levelerIndex, former = report.baseTeam[slot];
-    const placement = former.id === hero.id ? `Level in slot ${slot + 1}` : `Replace ${esc(byId.get(former.id).name)} in slot ${slot + 1}`;
+  function startClimbRanking(cacheKey, input) {
+    const workers = new Set(), activeRanks = new Map();
+    const completed = recentClimbs.get(cacheKey) || new Map();
+    recentClimbs.delete(cacheKey);
+    recentClimbs.set(cacheKey,completed);
+    if (recentClimbs.size > 2) recentClimbs.delete(recentClimbs.keys().next().value);
+    const job = {cacheKey, running:true, total:0, stop() {
+      for (const worker of workers) worker.terminate();
+      workers.clear();
+    }};
+    xpRankingJob = job;
+    const current = () => xpRankingJob === job && job.running;
+    let session, queue, order;
+    function fail(error) {
+      if (!current()) return;
+      job.stop();
+      Object.assign(job, {error:String(error), running:false, report:null});
+      renderSupportRankings();
+    }
+    function progress() {
+      const active = [...activeRanks].map(([id,rank]) => byId.get(id).name + ' · rank ' + number(rank));
+      job.progress = `${completed.size} of ${job.total} hero climbs complete` + (active.length ? ' · ' + active.join(' / ') : '');
+      $('support-xp-progress').textContent = job.progress;
+    }
+    function receive(row) {
+      if (!current()) return;
+      activeRanks.delete(row.id);
+      completed.set(row.id, row);
+      job.report = session.report([...completed.values()]);
+      if (completed.size === job.total) { job.running = false; job.stop(); }
+      progress();
+      renderSupportRankings();
+    }
+    try {
+      session = ENGINE.createExperienceClimb(input.team, input.settings, input.allowed, input.options);
+      const ids = new Set(session.candidateIds);
+      const selected = state.supportRanking.selectedHero;
+      order = ids.has(selected) ? [selected,...session.candidateIds.filter(id => id !== selected)] : session.candidateIds;
+      queue = order.filter(id => !completed.has(id));
+      job.total = order.length;
+      if (completed.size) job.report = session.report([...completed.values()]);
+      if (!queue.length) {
+        job.running = false; job.report ??= session.report([]);
+        return;
+      }
+    } catch (error) { fail(error.message); return; }
+    // Yield between stage searches when the browser cannot run inline workers.
+    function fallback() {
+      job.stop();
+      activeRanks.clear();
+      queue = order.filter(id => !completed.has(id));
+      let stages, heroId;
+      function advance() {
+        if (!current()) return;
+        try {
+          if (!stages) {
+            heroId = queue.shift();
+            stages = session.stagesFor(heroId);
+            activeRanks.set(heroId, 1);
+          }
+          const step = stages.next();
+          if (step.done) { stages = null; receive(step.value); }
+          else { activeRanks.set(heroId,step.value.to+1); progress(); }
+          if (current()) window.setTimeout(advance,0);
+        } catch (error) { fail(error.message); }
+      }
+      window.setTimeout(advance,0);
+    }
+    const maxWorkers = Math.min(queue.length, 4, Math.max(1,(globalThis.navigator?.hardwareConcurrency || 2)-1));
+    const processHero = function ({data}) {
+      try {
+        if (data.input) {
+          const {team,settings,allowed,options} = data.input;
+          self.climbSession = self.HeroEngine.createExperienceClimb(team,settings,allowed,options);
+        }
+        const stages = self.climbSession.stagesFor(data.heroId);
+        let step;
+        while (!(step = stages.next()).done) self.postMessage({from:step.value.to+1});
+        self.postMessage({row:step.value});
+      } catch (error) { self.postMessage({error:error.message}); }
+    };
+    for (let i=0; i<maxWorkers; i++) {
+      const worker = engineWorker(processHero);
+      if (!worker) break;
+      workers.add(worker);
+      let heroId;
+      function next(first) {
+        if (!workers.has(worker) || !current()) return;
+        heroId = queue.shift();
+        if (!heroId) { worker.terminate(); workers.delete(worker); return; }
+        activeRanks.set(heroId,1);
+        try { worker.postMessage(first ? {input,heroId} : {heroId}); }
+        catch { fallback(); }
+      }
+      worker.onmessage = ({data}) => {
+        if (!current() || !workers.has(worker)) return;
+        if (data.error) { fail(data.error); return; }
+        if (data.row) { receive(data.row); next(false); }
+        else if (data.from) { activeRanks.set(heroId,data.from); progress(); }
+      };
+      worker.onerror = () => { if (current() && workers.has(worker)) fallback(); };
+      next(true);
+      if (!workers.size) return;
+    }
+    if (!workers.size) fallback();
+    progress();
+  }
+  function renderXpPlacement(hero, row, report, settings, climb = false) {
+    const slot = row.levelerIndex, former = report.baseTeam?.[slot];
+    const placement = climb || !former || former.id === hero.id ? `Level in slot ${slot + 1}` : `Replace ${esc(byId.get(former.id).name)} in slot ${slot + 1}`;
     const killer = esc(byId.get(row.attackerId).name);
     const attack = (row.shared ? `${killer} makes the kill. Veteran shares XP with ${esc(hero.name)} (${number(100 * row.shareChance)}% chance).` : `${killer} earns XP directly from the kill.`)
       + (row.recipientCopies > 1 ? ` The score includes XP credited to all ${row.recipientCopies} deployed copies.` : '');
@@ -728,6 +848,17 @@
     return (value >= 10000 ? value.toExponential(2) : value.toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:3})) + '×';
   }
   function stageRange(stage) { return number(stage.from) + ' → ' + number(stage.to + 1); }
+  function renderClimbLineup(stage, settings, permanent) {
+    const levelerId = stage.team[stage.levelerIndex].id;
+    const rows = stage.team.map((slot,i) => {
+      const leveler = slot.id === levelerId;
+      const style = stage.supportStyles[slot.id];
+      const combat = leveler ? styleName(stage.styleId) : style === 'grandMaster' && !settings.grandMaster ? 'No style' : supportStyleNames[style] || 'No style';
+      const roles = [leveler ? 'Leveling hero' : '', i === stage.attackerIndex ? 'Boss attacker' : ''].filter(Boolean);
+      return `<tr><td>${i+1}</td><th scope="row">${esc(byId.get(slot.id).name)}${roles.length ? '<span class="subline">' + roles.join(' · ') + '</span>' : ''}</th><td>${esc(tileNames[slot.tile])}</td><td>${esc(combat)}</td><td class="numeric">${number(slot.level)}</td></tr>`;
+    }).join('');
+    return `<h4>Suggested team at rank ${number(stage.from)}</h4><div class="support-effect-scroll"><table><thead><tr><th>Slot</th><th>Hero</th><th>Tile</th><th>Style</th><th class="numeric">${permanent?'Run level':'Level'}</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  }
   function renderXpRankingDetails(row, report, climb, settings) {
     const title = `<div class="support-detail-heading"><h3>${esc(row.name)}</h3></div>`;
     if (row.reason) return title + '<p>' + esc(row.reason) + '</p>';
@@ -762,12 +893,13 @@
     return `${title}<p class="support-detail-label">${climbEffort(row.relativeEffort)} the effort of the fastest hero · Ascension ${number(row.ascensionCount)}${rankLabel}</p>
       <details class="ranking-reference"><summary>Breakdown of the whole climb</summary><div class="support-effect-scroll"><table><thead><tr><th>From → to rank</th><th class="numeric">XP per boss index</th><th class="numeric">Share of effort</th><th>New active XP links</th></tr></thead><tbody>${ranges}</tbody></table></div></details>
       <label class="field xp-stage-field">Inspect a rank range<select id="support-xp-stage">${options}</select></label>
-      <p class="support-detail-label">Rank ${stageRange(stage)} · ${stageShare(stage)} of climb effort</p>${renderXpPlacement(row, stage, report, settings)}`;
+      <p class="support-detail-label">Rank ${stageRange(stage)} · ${stageShare(stage)} of climb effort · ${scoreFormat(stage.score)} XP per boss index</p>${renderClimbLineup(stage, settings, state.supportRanking.xpClimbLevelMode === 'permanent')}${renderXpPlacement(row, stage, report, settings, true)}`;
   }
   function renderXpTeamRankings(team, key, climb) {
     const level = Math.max(1, state.supportRanking.level), side = key.toUpperCase();
     $('support-xp-team-level').value = level;
-    const settings = teamSettings(key);
+    const settings = climb ? {...state.settings, requiredHeroes:experienceRequiredHeroes, experienceLeveler:null,
+      experienceStyle:'auto', experienceAttacker:'best', experienceOptimizeSupportStyles:true} : teamSettings(key);
     settings.assumeAllSynergyReductions = state.supportRanking.xpAssumeReduction;
     const nextEligible = climb && state.supportRanking.xpClimbCycle === 'nextEligible';
     if (nextEligible) {
@@ -775,55 +907,78 @@
       for (const [id,rank] of Object.entries(settings.heroRanks)) if (rank >= 5000) counts[id] = (counts[id] || 0) + 1;
       settings.heroAscensionCounts = counts;
     }
-    const input = {team, settings, allowed:state.allowed, method:climb ? 'rankExperienceClimb' : 'rankExperienceLevelers', level:climb ? undefined : level};
+    const input = {team:climb ? [] : team, settings, allowed:state.allowed, method:climb ? 'rankExperienceClimb' : 'rankExperienceLevelers', level:climb ? undefined : level};
+    if (climb) input.options = {scope:'account', levelMode:state.supportRanking.xpClimbLevelMode, addedHeroLevel:state.supportRanking.xpClimbSupportLevel};
     const cacheKey = JSON.stringify(input);
     if (xpRankingJob?.cacheKey !== cacheKey) startXpRanking(cacheKey, input);
     const {report, error, running} = xpRankingJob;
     $('support-warnings').textContent = error || '';
     $('support-warnings').hidden = !error;
-    $('support-xp-base').hidden = !report?.baseTeam.length;
+    $('support-xp-base').hidden = climb || !report?.baseTeam?.length;
+    $('support-xp-progress').hidden = !climb || !running;
+    if (climb && running) $('support-xp-progress').textContent = xpRankingJob.progress || 'Starting team searches…';
     if (!report) {
-      $('support-context').textContent = running ? `Finding a starting XP team from Team ${side} and comparing ${climb ? 'the full climb to rank 4,500' : 'leveling heroes'}…` : '';
+      $('support-context').textContent = running ? (climb ? 'Searching your account roster for each hero and rank range…' : `Finding a starting XP team from Team ${side} and comparing leveling heroes…`) : '';
       for (const id of ['support-table','support-hero-details','support-roster-count','support-xp-base-lineup']) $(id).textContent = '';
       return;
     }
     $('support-context').textContent = climb
-      ? `Team ${side} · Rank 1 → 4,500. The fastest climb is 1.00×. Effort adds the XP needed in each range divided by that hero’s XP per boss, assuming equal boss kill rates. ${nextEligible ? 'A candidate with a recorded rank of at least 5,000 starts one ascension higher.' : 'Each candidate uses its current ascension.'} Set counts in My ascensions or import your XP preset. Unentered counts use 0.`
+      ? `Account roster · Rank 1 → 4,500. Each hero gets a fresh team search at every relevant unlock using your account upgrades. ${state.supportRanking.xpClimbLevelMode === 'permanent' ? 'All slots use the support run level for milestones. Synergies use permanent ranks.' : 'The leveling hero’s level advances at each unlock.'} ${running ? 'Ranks are provisional among completed heroes.' : 'The fastest climb is 1.00×.'} Effort sums the XP needed in each range divided by XP per boss, assuming equal kill rates. ${nextEligible ? 'A candidate with a recorded rank of at least 5,000 starts one ascension higher.' : 'Each candidate uses its current ascension.'} Unentered ascension counts use 0.`
       : `Using Team ${side} as the starting point, compare each hero at level ${number(level)}. A higher XP per boss index means faster leveling at equal XP requirements and kill rates.`;
-    if (nextEligible) {
+    if (nextEligible && !running) {
       const ready = report.rows.filter(hero => hero.rank != null && settings.heroRanks[hero.id] >= 5000);
       if (ready.length) {
         const names = ready.filter(hero => hero.rank === ready[0].rank).map(hero => hero.name);
         $('support-context').textContent += ` Fastest among heroes ready to ascend now · ${names.join(', ')}.`;
       }
     }
-    const lineup = report.baseTeam.map((member, index) => {
-      const roles = [];
-      if (index === report.baseLevelerIndex) roles.push('Leveling hero');
-      if (index === report.basePlan?.attackerIndex) roles.push('Boss attacker');
-      const role = roles.length ? `<span class="subline">${roles.join(' · ')}</span>` : '';
-      return `<tr><td>${index + 1}</td><th scope="row">${esc(byId.get(member.id).name)}${role}</th><td class="numeric">${number(member.level)}</td><td>${esc(tileNames[member.tile])}</td></tr>`;
-    }).join('');
-    const levelsNote = climb
-      ? 'Each slot keeps its bought run level for milestones. All copies of the candidate share the permanent rank shown in each range.'
-      : 'All copies of the candidate level together. The previous leveling hero uses its support level unless a lock or fixed attacker protects it.';
-    $('support-xp-base-lineup').innerHTML = `<table><thead><tr><th>Slot</th><th>Hero</th><th class="numeric">${climb ? 'Run level' : 'Level'}</th><th>Tile</th></tr></thead><tbody>${lineup}</tbody></table><p class="hint">Each trial levels a deployed hero or replaces one hero. Tiles stay in their slots. ${levelsNote}</p>`;
+    if (!climb) {
+      const lineup = report.baseTeam.map((member, index) => {
+        const roles = [];
+        if (index === report.baseLevelerIndex) roles.push('Leveling hero');
+        if (index === report.basePlan?.attackerIndex) roles.push('Boss attacker');
+        const role = roles.length ? `<span class="subline">${roles.join(' · ')}</span>` : '';
+        return `<tr><td>${index + 1}</td><th scope="row">${esc(byId.get(member.id).name)}${role}</th><td class="numeric">${number(member.level)}</td><td>${esc(tileNames[member.tile])}</td></tr>`;
+      }).join('');
+      $('support-xp-base-lineup').innerHTML = `<table><thead><tr><th>Slot</th><th>Hero</th><th class="numeric">Level</th><th>Tile</th></tr></thead><tbody>${lineup}</tbody></table><p class="hint">Each trial levels a deployed hero or replaces one hero. Tiles stay in their slots. All copies of the candidate level together.</p>`;
+    }
     const rows = report.rows.map(hero => ({...hero, value:climb ? hero.relativeEffort : hero.score}));
-    const row = renderSupportTable(rows, climb ? 'Climb effort' : 'XP per boss', climb ? climbEffort : scoreFormat, 'Candidate roster', climb ? 'ascending' : 'descending');
-    if (row) $('support-hero-details').innerHTML = renderXpRankingDetails(row, report, climb, settings);
+    const row = renderSupportTable(rows, climb ? 'Climb effort' : 'XP per boss', climb ? climbEffort : scoreFormat, climb ? 'Account roster' : 'Candidate roster', climb ? 'ascending' : 'descending');
+    if (row) {
+      const details = $('support-hero-details');
+      const openSections = new Set();
+      if (climb && details.dataset.hero === row.id) {
+        for (const section of details.querySelectorAll('details[open]')) openSections.add(section.firstElementChild.textContent);
+      }
+      const focusedStage = document.activeElement?.id === 'support-xp-stage';
+      details.innerHTML = renderXpRankingDetails(row, report, climb, settings);
+      details.dataset.hero = climb ? row.id : '';
+      if (openSections.size) {
+        for (const section of details.querySelectorAll('details')) section.open = openSections.has(section.firstElementChild.textContent);
+      }
+      if (focusedStage) $('support-xp-stage')?.focus({preventScroll:true});
+    }
   }
   function renderSupportRankings() {
     const options = state.supportRanking, key = rankingTeam();
     const team = comparison().teams[key], immortal = isImmortal();
     const experience = state.focus === 'experience', teamXp = experience && options.xpMode !== 'milestones';
-    if (!teamXp && xpRankingJob?.running) { xpRankingJob.worker?.terminate(); xpRankingJob = null; }
+    const climb = experience && options.xpMode === 'climb';
+    $('support-lineup-controls').hidden = climb;
+    $('support-team-field').hidden = climb || !comparingTeams();
+    if (!teamXp && xpRankingJob?.running) { xpRankingJob.stop(); xpRankingJob = null; }
     $('support-heading').textContent = teamXp ? 'Who to level next' : 'Global support rankings';
     $('support-xp-controls').hidden = !experience;
     $('support-xp-mode').value = options.xpMode;
     $('support-xp-assume-reduction-field').hidden = !teamXp;
     $('support-xp-assume-reduction').checked = options.xpAssumeReduction;
-    $('xp-climb-cycle-field').hidden = !experience || options.xpMode !== 'climb';
+    $('xp-climb-cycle-field').hidden = !climb;
     $('xp-climb-cycle').value = options.xpClimbCycle;
+    $('xp-climb-level-mode-field').hidden = !climb;
+    $('xp-climb-level-mode').value = options.xpClimbLevelMode;
+    $('xp-climb-support-level-field').hidden = !climb;
+    if (document.activeElement !== $('xp-climb-support-level')) $('xp-climb-support-level').value = options.xpClimbSupportLevel;
+    $('support-xp-progress').hidden = true;
     $('support-xp-team-level-field').hidden = !experience || options.xpMode !== 'team';
     $('support-xp-base').hidden = true;
     const tag = tagFor(state.focus);
@@ -835,7 +990,7 @@
     $('support-reference-controls').hidden = immortal || teamXp;
     $('support-damage-settings').hidden = !isDamageFocus();
     $('support-xp-settings').hidden = !experience || teamXp;
-    if (teamXp) { renderXpTeamRankings(team, key, options.xpMode === 'climb'); return; }
+    if (teamXp) { renderXpTeamRankings(team, key, climb); return; }
     if (immortal) {
       $('support-slot').innerHTML = team.map((member, i) => `<option value="${i}">Slot ${i + 1} · ${esc(byId.get(member.id).name)}</option>`).join('');
       $('support-slot').disabled = !team.length;
@@ -986,7 +1141,7 @@
   function renderControls() {
     const tag = tagFor(state.focus);
     const compare = comparingTeams();
-    for (const id of ['copy-team', 'swap-teams', 'mobile-team-switch', 'detail-team-switch', 'support-team-field', 'ascension-scope-b', 'ascension-trial-hint', 'xp-reference-b', 'gold-enemies-b-field', 'gold-rate-b-field', 'comparison-description']) $(id).hidden = !compare;
+    for (const id of ['copy-team', 'swap-teams', 'mobile-team-switch', 'detail-team-switch', 'ascension-scope-b', 'ascension-trial-hint', 'xp-reference-b', 'gold-enemies-b-field', 'gold-rate-b-field', 'comparison-description']) $(id).hidden = !compare;
     $('ascension-scope-b').disabled = !compare;
     $('lab-workspace').classList.toggle('single-team', !compare);
     if (!compare) $('mobile-editor-a').checked = true;
@@ -3108,6 +3263,16 @@
   });
   $('xp-climb-cycle').addEventListener('change', event => {
     state.supportRanking.xpClimbCycle = event.target.value === 'nextEligible' ? 'nextEligible' : 'current';
+    renderSupportRankings(); save();
+  });
+  $('xp-climb-level-mode').addEventListener('change', event => {
+    state.supportRanking.xpClimbLevelMode = event.target.value === 'permanent' ? 'permanent' : 'suggest';
+    renderSupportRankings(); save();
+  });
+  $('xp-climb-support-level').addEventListener('change', event => {
+    const level = Math.round(clamp(event.target.value || state.supportRanking.xpClimbSupportLevel, 1, 1000000, state.supportRanking.xpClimbSupportLevel));
+    state.supportRanking.xpClimbSupportLevel = level;
+    event.target.value = level;
     renderSupportRankings(); save();
   });
   for (const [field,key,min] of [['ascension-count','heroAscensionCounts',0],['hero-rank','heroRanks',1]]) $(field).addEventListener('change', event => {

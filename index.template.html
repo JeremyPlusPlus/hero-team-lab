@@ -193,9 +193,12 @@
         <div id="support-xp-controls" class="support-controls" hidden>
           <label class="field">Rank heroes by<select id="support-xp-mode"><option value="climb">Whole climb · 1–4,500</option><option value="team">XP per boss at one level</option><option value="milestones">Global milestones</option></select></label>
           <label id="xp-climb-cycle-field" class="field">Ascension for the climb<select id="xp-climb-cycle"><option value="current">Current ascension</option><option value="nextEligible">Ascend rank-5,000+ heroes first</option></select></label>
+          <label id="xp-climb-level-mode-field" class="field">Levels used for the climb<select id="xp-climb-level-mode"><option value="suggest">Match Suggest team</option><option value="permanent">Keep bought run levels</option></select></label>
+          <label id="xp-climb-support-level-field" class="field">Support run level<input id="xp-climb-support-level" type="number" min="1" max="1000000" step="1" value="15000"></label>
           <label id="support-xp-team-level-field" class="field">Compare at hero level<input id="support-xp-team-level" type="number" min="1" max="1000000" step="1" value="15000"></label>
           <label id="support-xp-assume-reduction-field" class="check-label"><input type="checkbox" id="support-xp-assume-reduction" checked> Assume −1 synergy partner for every hero</label>
         </div>
+        <p id="support-xp-progress" class="support-context-note" role="status" hidden></p>
         <details id="support-xp-base" class="ranking-reference" hidden>
           <summary>Optimized starting team</summary>
           <div id="support-xp-base-lineup" class="support-effect-scroll"></div>

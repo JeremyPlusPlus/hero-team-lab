@@ -74,6 +74,117 @@ test('cost-weighted stages can reverse early and late winners, without charging 
   assert.throws(()=>E.rankExperienceClimb(board,bare,['early'],{levelCosts:[0]}),/4,499/);
 });
 
+test('each candidate searches its own support pair and tile layout again when a rank unlocks',()=>{
+  const E=load({
+    target:{synergies:[{tier:4,requires:['lateA','lateB'],type:'Boss Exp',value:3000}]},
+    earlyA:{milestones:[{level:1,type:'Super Exp Amount',value:100,global:true}]},
+    earlyB:{synergies:[{tier:1,requires:['earlyA'],type:'Boss Exp',value:175,global:true}]},
+    lateA:{},lateB:{},
+    excluded:{milestones:[{level:1,type:'Boss Exp',value:99999,global:true}]}
+  });
+  const team=[slot('target',1,true),slot('archer',5000,true),slot('ballista',5000,true),
+    slot('veteran',5000,true),slot('earlyA',1900),slot('earlyB',800)];
+  const supports=['earlyA','earlyB','lateA','lateB'];
+  const settings={...bare,snowFort:true,experienceTile:5,experienceSynergyTilePercent:40,
+    experienceMilestoneTilePercent:30,requiredHeroes:['archer','ballista','veteran']};
+  const snapshot=JSON.stringify(team);
+  const report=E.rankExperienceClimb(team,settings,supports);
+  const boughtTeam=team.map((member,i)=>i===0?{...member,level:settings.experienceSupportLevel}:member);
+  const supportPair=members=>Array.from(members.slice(4),m=>m.id).sort();
+  for(const [id,index] of [['target',0],['archer',1]]) {
+    const row=get(report,id);
+    for(const rank of [1,100,500]) {
+      const stage=at(row,rank);
+      const replay={...settings,experienceLeveler:index,experienceLevelerRank:stage.from};
+      const direct=E.optimizeTeam(boughtTeam,replay,'experience',supports);
+      near(stage.score,direct.score);
+      near(stage.score,E.evaluate(stage.team,replay).experiencePlan.score);
+      assert.deepEqual(supportPair(stage.team),supportPair(direct.team));
+      assert.equal(stage.team[index].tile,direct.team[index].tile);
+      assert.equal(stage.levelerIndex,index);
+      assert.equal(stage.attackerIndex,index);
+      assert.deepEqual(Array.from(stage.team.slice(0,4),m=>m.id),['target','archer','ballista','veteran']);
+      assert.deepEqual(Array.from(stage.team,m=>m.level),boughtTeam.map(m=>m.level));
+    }
+  }
+  const before=at(get(report,'target'),99),after=at(get(report,'target'),100);
+  assert.deepEqual(supportPair(before.team),['earlyA','earlyB']);
+  assert.equal(before.levelerTile,'experience');
+  assert.deepEqual(supportPair(after.team),['lateA','lateB']);
+  assert.equal(after.levelerTile,'synergy');
+  assert.ok(after.score>4*before.score);
+  assert.deepEqual(supportPair(at(get(report,'archer'),100).team),['earlyA','earlyB']);
+  assert.equal(report.rows.some(row=>row.id==='excluded'),false);
+  assert.equal(JSON.stringify(team),snapshot);
+});
+
+test('account-wide climbs give the same teams, scores and rank costs with empty or conflicting editors',()=>{
+  const E=load({
+    target:{milestones:[{level:200,type:'Super Exp Amount',value:150,global:true}]},
+    excluded:{milestones:[{level:1,type:'Super Exp Amount',value:99999,global:true}]}
+  });
+  const account={...bare,maxTier:2,heroAscensionCounts:{target:2,archer:1},
+    heroRanks:{archer:122,ballista:130,veteran:155},experienceSkillPowerMode:'lineup'};
+  const a=[{...slot('excluded',1,true),combatStyle:'magnate'},slot('target',88,true),
+    slot('target',7200),{...slot('veteran',11200),tile:'experience'}];
+  const b=[{...slot('ballista',12,true),tile:'synergy'},slot('ballista',29,true),
+    {...slot('archer',5000,true),combatStyle:'tycoon'}];
+  const configs=[
+    [a,{experienceLeveler:1,experienceAttacker:0,experienceHero:0,experienceStyle:'industrialist',
+      experienceSupportLevel:73,experienceOptimizeSupportStyles:false}],
+    [b,{experienceLeveler:0,experienceAttacker:2,experienceHero:2,experienceStyle:'none',
+      experienceSupportLevel:99000,experienceOptimizeSupportStyles:true}]
+  ];
+  const original=JSON.stringify(configs);
+  for(const levelMode of ['suggest','permanent']) {
+    const options={scope:'account',levelMode,addedHeroLevel:200};
+    const baseline=E.rankExperienceClimb([],{...account,experienceLeveler:null},['target'],options);
+    assert.equal(baseline.scope,'account');
+    assert.equal(baseline.baseLevelerIndex,null);
+    assert.deepEqual(Array.from(baseline.baseTeam),[]);
+    assert.deepEqual(Array.from(baseline.rows,r=>r.id).sort(),['archer','ballista','target','veteran']);
+    for(const [editor,overrides] of configs) {
+      const result=E.rankExperienceClimb(editor,{...account,...overrides},['target'],options);
+      assert.deepEqual(result.rows,baseline.rows);
+    }
+    for(const row of baseline.rows) {
+      assert.ok(row.rank);
+      near(row.stages.reduce((total,stage)=>total+stage.xpCost,0),
+        E.experienceRankThreshold(4500,account.heroAscensionCounts[row.id]??0));
+      for(const stage of row.stages) {
+        assert.equal(stage.team.length,10);
+        assert.equal(stage.team[stage.levelerIndex].id,row.id);
+        assert.ok(stage.team.every(m=>!m.locked && m.id!=='excluded'));
+        for(const id of ['archer','ballista','veteran','target']) {
+          const copies=stage.team.filter(m=>m.id===id);
+          if(id!=='target' || row.id===id) assert.ok(copies.length>=1);
+          assert.ok(copies.length<=3);
+          assert.ok(copies.every(m=>m.level===(levelMode==='suggest'&&id===row.id?stage.from:200)));
+        }
+      }
+    }
+  }
+  assert.equal(JSON.stringify(configs),original);
+});
+
+test('account-wide climbs default to 15,000 bought support levels and respect capacity on small rosters',()=>{
+  const E=load({target:{milestones:[{level:200,type:'Boss Exp',value:50,global:true}]}});
+  const settings={...bare,experienceSupportLevel:17};
+  const first=(allowed,extraSettings={},extraOptions={})=>E.createExperienceClimb([],{...settings,...extraSettings},
+    allowed,{scope:'account',levelMode:'permanent',...extraOptions})
+    .stagesFor('archer').next().value;
+  const full=first(['target']),limited=first([]);
+  assert.equal(full.team.length,10);
+  assert.ok(full.team.every(m=>m.level===15000));
+  assert.equal(limited.team.length,9);
+  for(const id of ['archer','ballista','veteran']) assert.equal(limited.team.filter(m=>m.id===id).length,3);
+  const before=first(['target'],{},{addedHeroLevel:199});
+  const unlocked=first(['target'],{},{addedHeroLevel:200});
+  const upgraded=first(['target'],{heroAscensions:{target:{milestoneLevel:5}}},{addedHeroLevel:200});
+  assert.ok(unlocked.score>before.score);
+  assert.ok(upgraded.score>unlocked.score);
+});
+
 test('permanent rank gates both sides of Veteran links while bought levels, locks and fixed attacker stay put',()=>{
   const E=load({warlord:{},rogue:{},veteran:{synergies:[{tier:4,requires:['warlord'],type:'Super Exp Amount',value:100,global:true}]}});
   const settings={...bare,experienceAttacker:3,experienceSkills:true,experienceVeteranShareChance:100,
@@ -105,6 +216,56 @@ test('permanent rank gates both sides of Veteran links while bought levels, lock
   const noShare=E.rankExperienceClimb(board,{...settings,experienceSkills:false},['warlord']);
   assert.equal(get(noShare,'warlord').blockedLevel,1);
   assert.match(get(noShare,'warlord').reason,/no usable boss XP/);
+});
+
+test('Druid in Match Suggest team follows editor levels while both modes charge the same permanent rank costs',()=>{
+  const window={};
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'..','data.js'),'utf8'),{window});
+  vm.runInNewContext(engine,{window});
+  const E=window.HeroEngine;
+  const team=['druid','archer','ballista','veteran'].map((id,i)=>slot(id,i===0?1:5000,true));
+  const settings={...bare,experienceSupportLevel:6000,experienceBaseRankXp:100,
+    requiredHeroes:['archer','ballista','veteran'],heroAscensionCounts:{druid:2},
+    heroRanks:{druid:1750,archer:5000,ballista:5000,veteran:5000}};
+  const allowed=['druid'];
+  const suggest=get(E.rankExperienceClimb(team,settings,allowed,{levelMode:'suggest'}),'druid');
+  const permanent=get(E.rankExperienceClimb(team,settings,allowed,{levelMode:'permanent'}),'druid');
+  for(const rank of [1,100,1000,2500,4000]) {
+    for(const [row,editor] of [[suggest,true],[permanent,false]]) {
+      const stage=at(row,rank),seed=team.map((m,i)=>i===0?{...m,level:editor?stage.from:6000}:m);
+      const replay=editor?settings:{...settings,experienceLevelerRank:stage.from};
+      const direct=E.optimizeTeam(seed,replay,'experience',allowed);
+      near(stage.score,direct.score);
+      assert.deepEqual(stage.supportStyles,direct.experiencePlan.supportStyles);
+      assert.equal(stage.team[0].level,seed[0].level);
+      assert.deepEqual(Array.from(stage.team,m=>[m.id,m.tile]),Array.from(direct.team,m=>[m.id,m.tile]));
+    }
+  }
+  // Druid's global Rank EXP unlocks at bought level 1,000 and Ultra EXP Amount at 5,000.
+  assert.ok(at(permanent,1).score>at(suggest,1).score);
+  assert.ok(at(suggest,1000).score>at(suggest,999).score);
+  for(const row of [suggest,permanent]) {
+    near(row.stages.reduce((n,stage)=>n+stage.xpCost,0),E.experienceRankThreshold(4500,2));
+    near(row.effort,row.stages.reduce((n,stage)=>n+stage.xpCost/stage.score,0));
+  }
+});
+
+test('an undeployed editor candidate can fill a free slot while a permanent climb preserves purchased slots',()=>{
+  const E=load({newcomer:{}});
+  const team=board.map(m=>({...m,locked:true}));
+  const settings={...bare,experienceAttacker:3,experienceSkills:true,experienceVeteranShareChance:100};
+  const editor=get(E.rankExperienceClimb(team,settings,['newcomer'],{levelMode:'suggest'}),'newcomer');
+  const first=at(editor,1);
+  assert.equal(first.levelerIndex,4);
+  assert.equal(first.team[4].id,'newcomer');
+  assert.equal(first.team[4].level,1);
+  assert.equal(first.team[0].level,settings.experienceSupportLevel);
+  assert.equal(first.attackerIndex,3);
+  assert.deepEqual(Array.from(first.team.slice(0,4),m=>[m.id,m.locked]),team.map(m=>[m.id,true]));
+  assert.ok(first.shared);
+  const permanent=get(E.rankExperienceClimb(team,settings,['newcomer'],{levelMode:'permanent'}),'newcomer');
+  assert.equal(permanent.rank,null);
+  assert.match(permanent.reason,/No slot/);
 });
 
 test('XP skill providers keep the active skill and recover mastery by permanent rank, once per hero identity',()=>{

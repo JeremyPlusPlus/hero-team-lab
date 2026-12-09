@@ -39,6 +39,7 @@ class Element {
     return key && Object.hasOwn(this.dataset, key) ? this : null;
   }
   focus() {}
+  querySelectorAll() { return []; }
   select() {}
   getBoundingClientRect() { return {left:0,top:0,bottom:36,width:140}; }
   scrollIntoView() {}
@@ -48,7 +49,7 @@ class Element {
   }
 }
 
-function load(candidate, rankLevelers, rankClimb) {
+function load(candidate, rankLevelers, rankClimb, {WorkerClass, stepThroughClimb = false} = {}) {
   const template = fs.readFileSync(path.join(root, 'index.template.html'), 'utf8');
   const elements = new Map([...template.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));
   elements.get('all-level').value = '15000';
@@ -95,6 +96,10 @@ function load(candidate, rankLevelers, rankClimb) {
   let exportBlob, nextSuggestion;
   const document = {
     documentElement: {clientWidth:1200,clientHeight:900},
+    querySelector(selector) {
+      if (WorkerClass && selector==='script[data-source="engine.js"]') return {textContent:'/* controlled test worker */'};
+      return null;
+    },
     getElementById(id) {
       if (id === 'optimize' || id === 'optimize-a') return elements.get(id) || null;
       assert.ok(elements.has(id), `Unknown template element #${id}`);
@@ -115,7 +120,7 @@ function load(candidate, rankLevelers, rankClimb) {
   const list = elements.get('hero-picker-list');
   list.querySelector = selector => selector.startsWith('#') && list.innerHTML.includes('id="' + selector.slice(1) + '"') ? new Element() : null;
   const window = {setTimeout(fn) { timers.push(fn); }, addEventListener() {}};
-  const context = vm.createContext({window, document, Blob,
+  const context = vm.createContext({window, document, Blob, Worker:WorkerClass,
     URL: {createObjectURL(blob) { exportBlob = blob; return 'blob:test'; }, revokeObjectURL() {}},
     localStorage: {getItem(key) { return stored.get(key) ?? null; }, setItem(key, value) { stored.set(key, value); }}
   });
@@ -128,10 +133,20 @@ function load(candidate, rankLevelers, rankClimb) {
     return rankLevelers ? rankLevelers(team, settings, allowed, options)
       : {level:options.level, baseTeam:clone(team), baseScore:0, baseLevelerIndex:settings.experienceLeveler, rows:[]};
   };
-  engine.rankExperienceClimb = (team, settings, allowed) => {
-    xpClimbCalls.push({team:clone(team), settings:clone(settings), allowed:clone(allowed)});
-    return rankClimb ? rankClimb(team, settings, allowed)
+  engine.createExperienceClimb = (team, settings, allowed, options = {}) => {
+    xpClimbCalls.push({team:clone(team), settings:clone(settings), allowed:clone(allowed),options:clone(options)});
+    const report=rankClimb ? rankClimb(team, settings, allowed, options)
       : {from:1, to:4500, baseTeam:clone(team), baseLevelerIndex:settings.experienceLeveler, rows:[]};
+    const staged = WorkerClass || stepThroughClimb;
+    return {
+      candidateIds: staged ? report.rows.map(row=>row.id) : [],
+      report: rows => staged ? {...report, rows} : report,
+      *stagesFor(id) {
+        const row=report.rows.find(row=>row.id===id);
+        yield* row.stages;
+        return row;
+      }
+    };
   };
   const realOptimizeTeam = engine.optimizeTeam;
   const realOptimizeImmortalTeam = engine.optimizeImmortalTeam;
@@ -3248,34 +3263,46 @@ test('Suggest team A evaluates live Skill Power for Druid and another selected X
 test('whole-climb rankings show lower effort first and explain the selected hero at each earning stage', async () => {
   const saved = fixture(), xp = saved.focusTeams.experience;
   delete saved.supportRanking.xpMode;
-  xp.teams = {a:[slot('archer'),slot('veteran'),slot('ballista')], b:[slot('hunter'),slot('veteran'),slot('ballista')]};
+  delete saved.supportRanking.xpClimbLevelMode;
+  delete saved.supportRanking.xpClimbSupportLevel;
+  saved.supportRanking.lineupOnly=true;
+  xp.teams = {a:[slot('archer'),slot('veteran'),slot('ballista'),slot('ranger')],
+    b:[slot('hunter'),slot('veteran'),slot('ballista'),slot('ranger')]};
   xp.levelingTargets = {a:0,b:0};
   xp.ascensionOverrides = {b:{veteran:{milestoneLevel:3}}};
-  const climb = (team, settings) => {
+  const climb = (_team, _settings, _allowed, options) => {
+    const supports=['archer','veteran','ballista','ranger'].map(id=>slot(id,options.addedHeroLevel));
     const rows = ['archer','wizard'].map((id, index) => {
       const stages = [[1,999,1,'veteran'],[1000,4499,2,'ballista']].map(([from,to,attackerIndex,attackerId], i) => ({
         from, to, score:20+i, effort:(i+1)*10*(index+1), xpCost:200*(i+1),
         levelerIndex:0, attackerIndex, attackerId, shared:true, shareChance:1,
         styleId:'expFactory', attackerTile:'experience', levelerTile:'normal',
-        changedSlot:id===team[0].id?null:0, team:team.map((s,j)=>j===0?{...s,id,level:from}:{...s}),
+        supportStyles:{veteran:'grandMaster',ballista:'grandMaster',[i?'chieftain':'viking']:'tycoon'},
+        changedSlot:null, team:supports.map((s,j)=>j===0?{...s,id,level:from}:
+          j===3?{...s,id:i?'chieftain':'viking',tile:i?'milestone':'synergy'}:{...s}),
         synergies:[{ownerId:id,ownerIndex:0,tier:2,type:i?'Ultra Exp Amount':'Super Exp Amount',value:20,
           global:true,requires:['veteran'],candidateOwned:true,candidateEnabled:false}]
       }));
       return {id,name:index?'Wizard':'Archer',rank:index+1,relativeEffort:index+1,effort:30*(index+1),ascensionCount:index+2,stages,reason:null};
     });
-    return {from:1,to:4500,baseTeam:team,baseLevelerIndex:settings.experienceLeveler,
-      basePlan:{attackerIndex:1},rows};
+    return {from:1,to:4500,rows};
   };
   const app = load(saved, null, climb);
   await app.focus('experience');
   await settleRankings();
   assert.equal(app.elements.get('support-xp-mode').value,'climb');
+  assert.equal(app.elements.get('xp-climb-level-mode').value,'suggest');
+  assert.equal(Number(app.elements.get('xp-climb-support-level').value),15000);
+  assert.equal(app.elements.get('support-xp-base').hidden,true);
+  assert.deepEqual(app.xpClimbCalls.at(-1).options,{scope:'account',levelMode:'suggest',addedHeroLevel:15000});
+  assert.equal(app.elements.get('support-lineup-controls').hidden,true);
+  assert.equal(app.elements.get('support-team-field').hidden,true);
   assert.equal(app.elements.get('support-xp-team-level-field').hidden,true);
   assert.match(app.elements.get('support-table').innerHTML,/Climb effort/i);
   assert.match(app.elements.get('support-table').innerHTML,/aria-sort="ascending"/);
   assert.deepEqual(supportRankingRows(app).map(r=>[r.id,r.rank,r.score]),[['archer',1,1],['wizard',2,2]]);
   assert.equal(app.xpRankingCalls.length,0);
-  assert.deepEqual(app.xpClimbCalls.at(-1).team.map(s=>s.id),xp.teams.a.map(s=>s.id));
+  assert.deepEqual(app.xpClimbCalls.at(-1).team,[]);
   const initialJobs = app.xpClimbCalls.length;
   await app.click('support-rankings',{supportHero:'wizard'});
   const details = app.elements.get('support-hero-details');
@@ -3283,13 +3310,16 @@ test('whole-climb rankings show lower effort first and explain the selected hero
   assert.match(details.innerHTML,/1,?000\s*→\s*4,?500/);
   assert.match(details.innerHTML,/Ascension 3/);
   assert.match(details.innerHTML,/Super (Exp|XP) Amount/i);
+  assert.match(details.innerHTML,/Viking/);
+  assert.match(details.innerHTML,/Tycoon/);
   const stage = new Element('select'); stage.id = 'support-xp-stage'; stage.value = '1';
   app.elements.set(stage.id,stage);
   await details.dispatch('change',stage);
   assert.match(details.innerHTML,/Ultra (Exp|XP) Amount/i);
   assert.match(details.innerHTML,/ballista/i);
+  assert.match(details.innerHTML,/Chieftain/);
   await app.check('support-lineup-only',true);
-  assert.deepEqual(supportRankingRows(app).map(r=>r.id),['archer']);
+  assert.deepEqual(supportRankingRows(app).map(r=>r.id),['archer','wizard']);
   await app.check('support-lineup-only',false);
   app.elements.get('support-search').value='Wiz';
   await app.elements.get('support-search').dispatch('input');
@@ -3298,9 +3328,18 @@ test('whole-climb rankings show lower effort first and explain the selected hero
   assert.equal(app.xpClimbCalls.length,initialJobs,'stage, hero and display filters use the same report');
   await app.change('support-team',null,'b');
   await settleRankings();
-  assert.deepEqual(app.xpClimbCalls.at(-1).team.map(s=>s.id),xp.teams.b.map(s=>s.id));
-  assert.equal(app.xpClimbCalls.at(-1).settings.heroAscensions.veteran.milestoneLevel,3);
+  assert.deepEqual(app.xpClimbCalls.at(-1).team,[]);
+  assert.deepEqual(app.xpClimbCalls.at(-1).settings.heroAscensions,saved.settings.heroAscensions);
+  assert.equal(app.xpClimbCalls.length,initialJobs);
+  await app.change('xp-climb-level-mode',null,'permanent');
+  await settleRankings();
   assert.equal(app.xpClimbCalls.length,initialJobs+1);
+  assert.equal(app.state().supportRanking.xpClimbLevelMode,'permanent');
+  assert.equal(app.xpClimbCalls.at(-1).options.levelMode,'permanent');
+  await app.change('xp-climb-support-level',null,11111);
+  await settleRankings();
+  assert.equal(app.xpClimbCalls.length,initialJobs+2);
+  assert.equal(app.xpClimbCalls.at(-1).options.addedHeroLevel,11111);
   await app.change('ascension-scope',null,'account');
   await app.change('ascension-hero',null,'wizard');
   await app.change('ascension-count',null,0);
@@ -3319,13 +3358,134 @@ test('whole-climb rankings show lower effort first and explain the selected hero
   await imported.import(exported);
   await settleRankings();
   assert.equal(imported.elements.get('support-xp-mode').value,'climb');
-  assert.equal(imported.elements.get('support-team').value,'b');
+  assert.equal(imported.elements.get('xp-climb-level-mode').value,'permanent');
+  assert.equal(Number(imported.elements.get('xp-climb-support-level').value),11111);
+  assert.equal(imported.state().supportRanking.xpClimbSupportLevel,11111);
   assert.equal(imported.xpClimbCalls.at(-1).settings.heroAscensionCounts.wizard,3);
   assert.deepEqual(imported.state().focusTeams.experience.teams,xp.teams);
   for (const [stored, expected] of [['team','team'],['milestones','milestones'],['outdated','climb']]) {
     const previous=clone(exported); previous.supportRanking.xpMode=stored;
     assert.equal(load(previous,null,climb).elements.get('support-xp-mode').value,expected);
   }
+  const invalid=clone(exported);invalid.supportRanking.xpClimbLevelMode='unknown';
+  assert.equal(load(invalid,null,climb).state().supportRanking.xpClimbLevelMode,'suggest');
+});
+
+test('account climbs ignore team edits, locks, XP roles and trial ascensions while one-level rankings use the selected team',async()=>{
+  const saved=fixture(),xp=saved.focusTeams.experience;
+  saved.focus='experience';
+  Object.assign(saved.supportRanking,{xpMode:'climb',team:'b',lineupOnly:true,xpClimbSupportLevel:8200});
+  saved.allowed=['druid','archer','ballista','veteran','viking'];
+  saved.settings.heroAscensions={veteran:{milestoneLevel:1}};
+  xp.ascensionOverrides={a:{veteran:{milestoneLevel:4}},b:{veteran:{milestoneLevel:3}}};
+  xp.teams.a=[slot('druid',1,true),slot('archer',2000)];
+  xp.teams.b=[slot('viking',5000),slot('veteran',10000,true)];
+  xp.levelingTargets={a:0,b:1};
+  xp.attackers={a:null,b:null};
+  xp.experienceOptions.a={style:'auto',attacker:1,supportLevel:3500,optimizeSupportStyles:false};
+  xp.experienceOptions.b={style:'industrialist',attacker:'self',supportLevel:10000,optimizeSupportStyles:false};
+  const app=load(saved);await settleRankings();
+  const jobs=app.xpClimbCalls.length,first=app.xpClimbCalls.at(-1);
+  assert.deepEqual(first.team,[]);
+  assert.deepEqual(first.allowed,saved.allowed);
+  assert.deepEqual(first.settings.heroAscensions,saved.settings.heroAscensions);
+  assert.equal(first.settings.experienceLeveler,null);
+  assert.equal(first.settings.experienceAttacker,'best');
+  assert.equal(first.settings.experienceStyle,'auto');
+  assert.equal(first.settings.experienceOptimizeSupportStyles,true);
+  assert.equal(first.options.addedHeroLevel,8200);
+
+  await app.click('teams',{lock:'b:1'});
+  await app.change('teams',{level:'a:1'},7800);
+  await app.change('teams',{levelingTarget:'b'},0);
+  await app.change('teams',{xpAttacker:'b'},1);
+  await app.change('teams',{xpStyle:'b'},'commander');
+  await app.change('ascension-scope',null,'b');
+  await app.change('ascension-hero',null,'veteran');
+  await app.change('ascension-milestone',null,5);
+  await settleRankings();
+  assert.equal(app.state().focusTeams.experience.teams.b[1].locked,false);
+  assert.equal(app.state().focusTeams.experience.ascensionOverrides.b.veteran.milestoneLevel,5);
+  assert.equal(app.xpClimbCalls.length,jobs);
+
+  await app.change('support-xp-mode',null,'team');
+  await app.change('support-team',null,'b');await settleRankings();
+  const one=app.xpRankingCalls.at(-1),updated=app.state().focusTeams.experience;
+  assert.deepEqual(one.team,updated.teams.b);
+  assert.equal(one.settings.heroAscensions.veteran.milestoneLevel,5);
+  assert.equal(one.settings.experienceLeveler,0);
+  assert.equal(one.settings.experienceAttacker,1);
+  assert.equal(app.elements.get('support-lineup-controls').hidden,false);
+  assert.equal(app.elements.get('support-team-field').hidden,false);
+
+  const empty=clone(saved);
+  Object.assign(empty.focusTeams.experience,{teams:{a:[],b:[]},levelingTargets:{a:null,b:null},showTeamB:false,teamAReady:false});
+  const blank=load(empty);await settleRankings();
+  assert.deepEqual(blank.xpClimbCalls.at(-1),first,'both editors may be empty without affecting the account search');
+});
+
+test('changing climb settings invalidates workers and ignores late progress and result messages',async()=>{
+  const saved=fixture(),workers=[];
+  saved.focus='experience';
+  saved.supportRanking.xpMode='climb';
+  saved.supportRanking.selectedHero='druid';
+  const roster=['archer','ballista','veteran','druid','viking','wizard'];
+  saved.focusTeams.experience.teams.a=roster.map(id=>slot(id));
+  saved.focusTeams.experience.levelingTargets.a=3;
+  class ControlledWorker {
+    constructor(){this.requests=[];this.terminated=false;workers.push(this);}
+    postMessage(message){this.requests.push(message);}
+    terminate(){this.terminated=true;}
+  }
+  const reports=(team,settings)=>({from:1,to:4500,baseTeam:team,baseLevelerIndex:settings.experienceLeveler,
+    rows:roster.map((id,i)=>({id,name:id[0].toUpperCase()+id.slice(1),rank:i+1,relativeEffort:i+1,effort:i+1,
+      reason:'This test candidate has no eligible slot.',stages:[]}))});
+  const app=load(saved,null,reports,{WorkerClass:ControlledWorker});
+  await settleRankings();
+  const old=workers.slice();
+  assert.ok(old.length>0 && old.length<=4);
+  const first=old[0],stale=first.onmessage;
+  const progress=app.elements.get('support-xp-progress');
+  assert.equal(progress.hidden,false);
+  stale({data:{from:4000}});
+  assert.match(progress.textContent,/4,?000/);
+  const firstId=first.requests[0].heroId;
+  assert.equal(firstId,'druid');
+  const completed=reports(saved.focusTeams.experience.teams.a,{experienceLeveler:3}).rows.find(row=>row.id===firstId);
+  stale({data:{row:completed}});
+  assert.match(progress.textContent,/1 of 6/);
+  assert.match(app.elements.get('support-context').textContent,/provisional/i);
+  assert.equal(first.requests.length,2,'the live worker receives another candidate');
+  await app.change('xp-climb-level-mode',null,'permanent');await settleRankings();
+  assert.ok(old.every(w=>w.terminated));
+  const current=progress.textContent;
+  stale({data:{from:3999}});
+  stale({data:{row:{id:'warlock',name:'Wrong setup',rank:1,reason:'Obsolete',stages:[]}}});
+  assert.equal(progress.textContent,current);
+  assert.doesNotMatch(app.elements.get('support-table').innerHTML,/Wrong setup/);
+  const fresh=workers.slice(old.length);
+  assert.ok(fresh.length>0);
+  await app.change('support-xp-mode',null,'milestones');await settleRankings();
+  assert.ok(fresh.every(w=>w.terminated));
+  assert.equal(progress.hidden,true);
+  assert.equal(app.elements.get('support-heading').textContent,'Global support rankings');
+  assert.deepEqual(app.state().focusTeams.experience.teams.a,saved.focusTeams.experience.teams.a);
+});
+
+test('the workerless climb yields between search ranges and cancels queued work when the focus changes',async()=>{
+  const saved=fixture();saved.focus='experience';saved.supportRanking.xpMode='climb';
+  saved.supportRanking.selectedHero='druid';
+  const makeReport=team=>({from:1,to:4500,baseTeam:team,baseLevelerIndex:0,
+    rows:['archer','druid'].map(id=>({id,name:id,reason:'No eligible slot',stages:[{from:1,to:99},{from:100,to:4499}]}))});
+  const app=load(saved,null,makeReport,{stepThroughClimb:true}),progress=app.elements.get('support-xp-progress');
+  assert.equal(progress.hidden,false);
+  await app.step();
+  assert.match(progress.textContent,/Druid.+100/);
+  await app.focus('gold');
+  assert.equal(progress.hidden,true);
+  await app.flush();
+  assert.equal(app.elements.get('support-heading').textContent,'Global support rankings');
+  assert.deepEqual(app.state().focusTeams.experience.teams,saved.focusTeams.experience.teams);
 });
 
 test('Experience alone shows its saved ranking calibration and the selected hero’s XP factors', async () => {

@@ -2410,6 +2410,24 @@
       'Boss XP received by the leveler, including Veteran’s Exp Share when active.':
       'Remaining skill tiles favor XP abilities, then Skill Power and damage; one copy per hero. Skill DPS is not simulated.');
   }
+  function experienceRankingDetails(team,s,index,id,changedSlot) {
+    const result=evaluate(team,s);
+    const plan=result.experiencePlan, attacker=result.heroes[plan.attackerIndex];
+    const withoutCandidate={...countsFor(team),[id]:0};
+    const otherRanks=s.experienceLevelerRank!=null ? xpEligibleCounts(team.filter(slot=>slot.id!==id),id,s) : null;
+    const skillOwners=new Set(result.experienceSkills.skills.map(skill=>skill.ownerIndex));
+    const synergies=result.effects.filter(e=>e.kind==='synergy' && (e.xpSkillPower!==undefined
+      ? skillOwners.size>0 && (e.global||skillOwners.has(e.ownerIndex))
+      : xpChannel(e.type)>=0 && (e.global || e.ownerIndex===plan.attackerIndex))).map(e=>({
+        ownerId:e.ownerId,ownerIndex:e.ownerIndex,tier:e.tier,type:e.type,value:e.xpSkillPower??e.value,global:e.global,
+        requires:e.requires.slice(),candidateOwned:e.ownerId===id,
+        candidateEnabled:e.ownerId!==id && !synergyActive(e.ownerId,e,otherRanks?.[e.tier-1] ?? withoutCandidate,s)
+      }));
+    return {score:plan.score,team,levelerIndex:index,levelerTile:team[index].tile,changedSlot,
+      attackerIndex:plan.attackerIndex,attackerId:attacker.id,attackerTile:attacker.tile,
+      styleId:plan.styleId,supportStyles:plan.supportStyles,shared:plan.shared,shareChance:plan.shareChance,
+      recipientCopies:plan.recipientCopies,recipientFactor:plan.recipientFactor,killScore:plan.killScore,synergies};
+  }
   // Compare recipients on the same suggested board. Try each lawful slot, then
   // run the detailed evaluator only for the winning placement of each hero.
   function experienceRankingBoard(rawTeam, settings, allowedIds, startingLevel) {
@@ -2457,22 +2475,7 @@
         }
         if (winner) {
           const trialSettings={...s,experienceLeveler:winner.index,...(climbing?{experienceLevelerRank:level}:{})};
-          const result = evaluate(winner.team,trialSettings);
-          const plan = result.experiencePlan, attacker = result.heroes[plan.attackerIndex];
-          const withoutCandidate = {...countsFor(winner.team),[id]:0};
-          const otherRanks=climbing ? xpEligibleCounts(winner.team.filter(slot=>slot.id!==id),id,trialSettings) : null;
-          const skillOwners=new Set(result.experienceSkills.skills.map(skill=>skill.ownerIndex));
-          const synergies = result.effects.filter(e=>e.kind==='synergy' && (e.xpSkillPower!==undefined
-            ? skillOwners.size>0 && (e.global||skillOwners.has(e.ownerIndex))
-            : xpChannel(e.type)>=0 && (e.global || e.ownerIndex===plan.attackerIndex))).map(e=>({
-              ownerId:e.ownerId,ownerIndex:e.ownerIndex,tier:e.tier,type:e.type,value:e.xpSkillPower??e.value,global:e.global,
-              requires:e.requires.slice(),candidateOwned:e.ownerId===id,
-              candidateEnabled:e.ownerId!==id && !synergyActive(e.ownerId,e,otherRanks?.[e.tier-1] ?? withoutCandidate,s)
-            }));
-          Object.assign(row,{score:plan.score,team:winner.team,levelerIndex:winner.index,levelerTile:winner.team[winner.index].tile,
-            changedSlot:winner.changed?winner.index:null,attackerIndex:plan.attackerIndex,attackerId:attacker.id,
-            attackerTile:attacker.tile,styleId:plan.styleId,shared:plan.shared,shareChance:plan.shareChance,
-            recipientCopies:plan.recipientCopies,recipientFactor:plan.recipientFactor,killScore:plan.killScore,synergies});
+          Object.assign(row,experienceRankingDetails(winner.team,trialSettings,winner.index,id,winner.changed?winner.index:null));
         } else {
           row.reason = 'No slot can take this hero while keeping the locks, the boss attacker, the required supports and the three-copy limit.';
         }
@@ -2503,16 +2506,27 @@
       row.rank = rank;
     });
   }
-  function experienceUnlockRanges(hero, s, lastLevel) {
-    const levels=new Set([1,1000,...experienceStyles.map(style=>style.level),...experienceTierLevels.slice(0,s.maxTier)]);
+  function experienceUnlockRanges(hero, s, lastLevel, possibleOwners=null) {
+    const powers=s.experienceSkillPowerMode==='lineup' && s.experienceSkills;
+    const affectsXp=effect=>xpChannel(canonicalType(effect.type,s))>=0 || powers && effect.type==='Skill Power';
+    // In a climb study the full eligible roster is known. A tier can change
+    // the XP objective only through an emitter on the candidate, or an emitter
+    // that can use the candidate as a partner. Check all eligible owners,
+    // including absent heroes which a later search might bring onto the board.
+    const tiers=possibleOwners ? possibleOwners.flatMap(owner=>owner.synergies.filter(effect=>
+      effect.tier<=s.maxTier && affectsXp(effect) && (owner.id===hero.id ||
+      effect.requires.includes(hero.id) && synergyPartnersNeeded(owner.id,effect,s)>0)).map(effect=>experienceTierLevels[effect.tier-1]))
+      : experienceTierLevels.slice(0,s.maxTier);
+    const styles=possibleOwners && s.experienceStyle!=='auto'
+      ? experienceStyles.filter(style=>style.id===s.experienceStyle) : experienceStyles;
+    const levels=new Set([1,1000,...styles.map(style=>style.level),...tiers]);
+    if (powers && s.heroAscensionCounts[hero.id]>0 && s.experienceSkillPowerProfile?.heroAttributes[hero.id]?.secondary>0) levels.add(500);
     if (s.experienceLevelerRank!=null && s.experienceSkills && ['archer','ballista','veteran'].includes(hero.id)) {
       const completions=s.experienceMasteryCompletions?.[hero.id] ?? 10;
       for(const rank of experienceMasteryRanks.slice(0,completions)) levels.add(rank);
     }
-    const xpStats=new Set([...focusStats.experience,'Boss Exp']);
-    if(s.experienceSkillPowerMode==='lineup' && s.experienceSkills) xpStats.add('Skill Power');
     for(const milestone of s.experienceLevelerRank==null ? hero.milestones : []) {
-      if(xpStats.has(canonicalType(milestone.type,s))) levels.add(milestone.level);
+      if(affectsXp(milestone)) levels.add(milestone.level);
     }
     const starts=[...levels].filter(level=>level>=1 && level<=lastLevel).sort((a,b)=>a-b);
     return starts.map((from,i)=>({from,to:i+1<starts.length?starts[i+1]-1:lastLevel}));
@@ -2546,8 +2560,21 @@
     if (xp-lower===0.5) return lower + lower%2;
     return Math.round(xp);
   }
-  function rankExperienceClimb(rawTeam, settings = {}, allowedIds = DATA.heroes.map(h=>h.id), options = {}) {
-    const s=settingsFor({...settings,experienceLevelerRank:1});
+  function createExperienceClimb(rawTeam, settings = {}, allowedIds = DATA.heroes.map(h=>h.id), options = {}) {
+    const levelMode=options.levelMode ?? 'permanent';
+    if (!['suggest','permanent'].includes(levelMode)) throw new Error('Choose Suggest team levels or permanent ranks for the climb.');
+    const scope=options.scope ?? 'team', account=scope==='account';
+    if (!account && scope!=='team') throw new Error('Choose an account or team XP climb.');
+    const addedHeroLevel=options.addedHeroLevel ?? 15000;
+    if (!Number.isInteger(addedHeroLevel)||addedHeroLevel<1||addedHeroLevel>1e6) throw new Error('Choose an added hero level between 1 and 1,000,000.');
+    const required=[...new Set([...(settings.requiredHeroes||[]),...['archer','ballista','veteran'].filter(id=>heroMap.has(id))])];
+    if (account) {
+      required.sort();
+      for (const id of required) if (!heroMap.has(id)) throw new Error(`Unknown required hero: ${String(id)}.`);
+    }
+    const accountRoles=account ? {experienceLeveler:0,experienceHero:'best',experienceAttacker:'best',
+      experienceStyle:'auto',experienceOptimizeSupportStyles:true,experienceSupportLevel:addedHeroLevel} : {};
+    const s=settingsFor({...settings,...accountRoles,requiredHeroes:required,experienceLevelerRank:levelMode==='permanent'?1:null});
     const from=1, to=4500, {levelCosts,costForLevel}=options;
     if (levelCosts != null && (!Array.isArray(levelCosts) || levelCosts.length !== to-from ||
         !levelCosts.every(cost=>Number.isFinite(cost) && cost>0))) {
@@ -2556,19 +2583,84 @@
     if (costForLevel != null && (typeof costForLevel !== 'function' || levelCosts != null)) {
       throw new Error('Choose either a rank cost function or a table of costs.');
     }
-    const {candidates,compareCandidate,...base}=experienceRankingBoard(rawTeam,s,allowedIds,from);
+    const baseTeam=account?[]:cleanTeam(rawTeam), baseLevelerIndex=selectedIndex(baseTeam,s.experienceLeveler);
+    if (!account && baseLevelerIndex===null) throw new Error('Choose a hero to level on the Experience team first.');
+    const originalId=baseTeam[baseLevelerIndex]?.id, fixedKiller=selectedIndex(baseTeam,s.experienceAttacker);
+    // The editor temporarily displays the recipient's comparison level on every
+    // copy. Restore its configured support level before choosing another hero.
+    for (const slot of baseTeam) if (slot.id===originalId) slot.level=s.experienceSupportLevel;
+    const eligible=new Set([...allowedIds,...required,...baseTeam.map(slot=>slot.id)]);
+    const candidates=DATA.heroes.filter(hero=>eligible.has(hero.id)), candidateIds=candidates.map(hero=>hero.id);
+    const ranges=new Map(candidates.map(hero=>[hero.id,experienceUnlockRanges(hero,s,to-1,candidates)]));
     const costMode=costForLevel || levelCosts ? 'custom' : 'game';
-    const rows=candidates.map(hero=>{
-      const ascensionKnown=Object.hasOwn(s.heroAscensionCounts,hero.id);
-      const ascensionCount=s.heroAscensionCounts[hero.id] ?? 0;
-      const row={id:hero.id,name:hero.name,ascensionCount,ascensionKnown,effort:null,relativeEffort:null,
+    function targetTeam(id) {
+      if (account) {
+        // The starting placement is reproducible for every account roster.
+        // Fill one of each hero before adding copies if the roster is small.
+        const seed=[...new Set([id,...required,...candidateIds])], team=[];
+        const size=Math.min(10,candidateIds.length*3);
+        for (let i=0;i<size;i++) team.push({id:seed[i%seed.length],level:addedHeroLevel,locked:false,tile:'normal'});
+        return {team,index:0,changedSlot:null};
+      }
+      const team=copyTeam(baseTeam);
+      let index=id===originalId?baseLevelerIndex:team.findIndex(slot=>slot.id===id);
+      if (id!==originalId && index>=0 && !team[index].locked && index!==fixedKiller) {
+        // Selecting the first existing copy usually matches the editor. A
+        // locked copy can also receive XP when pinning an additional slot
+        // would leave no space for one of the required supports.
+        const pinned=team.filter((slot,i)=>slot.locked || i===fixedKiller || i===index);
+        const missing=required.filter(requiredId=>!pinned.some(slot=>slot.id===requiredId));
+        if (missing.length>team.length-pinned.length) {
+          const fixedCopy=team.findIndex((slot,i)=>slot.id===id && (slot.locked || i===fixedKiller));
+          if (fixedCopy>=0) index=fixedCopy;
+        }
+      }
+      if (index>=0) return {team,index,changedSlot:null};
+      // Suggest team adds an undeployed recipient when there is room. A
+      // permanent-rank comparison keeps the imported board's purchased slots.
+      if (levelMode==='suggest' && team.length<10) {
+        index=team.length;
+        team.push({id,level:addedHeroLevel,locked:false,tile:'normal'});
+      } else {
+        index=team.findLastIndex((slot,i)=>!slot.locked && i!==fixedKiller);
+        if (index<0) return null;
+        team[index]={...team[index],id,level:levelMode==='suggest'?addedHeroLevel:team[index].level};
+        delete team[index].combatStyle;
+      }
+      return {team,index,changedSlot:index};
+    }
+    function* stagesFor(id) {
+      if (!ranges.has(id)) throw new Error('Choose an eligible hero for the XP climb.');
+      const ascensionKnown=Object.hasOwn(s.heroAscensionCounts,id), ascensionCount=s.heroAscensionCounts[id] ?? 0;
+      const row={id,name:heroMap.get(id).name,ascensionCount,ascensionKnown,effort:null,relativeEffort:null,
         rank:null,reason:null,stages:[]};
+      const target=targetTeam(id);
+      if (!target) {
+        row.blockedLevel=from;
+        row.reason='No slot can take this hero while keeping the locks and the boss attacker.';
+        return row;
+      }
+      const supportLevel=target.team[target.index].level;
       let effort=0;
-      for (const {from:first,to:last} of experienceUnlockRanges(hero,s,to-1)) {
-        const {id,name,rank,reason,...result}=compareCandidate(hero,first);
-        if (reason || !Number.isFinite(result.score) || result.score<=0) {
+      for (const {from:first,to:last} of ranges.get(id)) {
+        const trial=copyTeam(target.team);
+        const trialSettings={...s,experienceLeveler:target.index,experienceSupportLevel:supportLevel,
+          experienceLevelerRank:levelMode==='permanent'?first:null};
+        if (levelMode==='suggest') trial[target.index].level=first;
+        let suggestion;
+        try {
+          suggestion=optimizeTeam(trial,trialSettings,'experience',account?candidateIds:allowedIds);
+        } catch (error) {
+          // Pinning this recipient can leave too few editable slots for the
+          // required supports, even if the same roster fits for other heroes.
+          if (!/Required heroes|allowed roster cannot fill|Include at least one candidate hero/.test(error.message)) throw error;
           row.blockedLevel=first;
-          row.reason=reason || `The leveler receives no usable boss XP at rank ${first}.`;
+          row.reason=error.message;
+          return row;
+        }
+        if (!Number.isFinite(suggestion.score) || suggestion.score<=0) {
+          row.blockedLevel=first;
+          row.reason=`The leveler receives no usable boss XP at rank ${first}.`;
           return row;
         }
         let xpCost=0;
@@ -2576,26 +2668,44 @@
           xpCost=experienceRankThreshold(last+1,ascensionCount)-experienceRankThreshold(first,ascensionCount);
         } else {
           for (let level=first;level<=last;level++) {
-            const cost=levelCosts ? levelCosts[level-from] : costForLevel(level,hero.id);
+            const cost=levelCosts ? levelCosts[level-from] : costForLevel(level,id);
             if (!Number.isFinite(cost) || cost<=0) throw new Error(`Invalid XP cost for rank ${level}.`);
             xpCost+=cost;
           }
         }
-        const stageEffort=xpCost/result.score;
+        const stageEffort=xpCost/suggestion.score;
         effort+=stageEffort;
         if (!Number.isFinite(effort) || !(stageEffort>0)) {
           row.blockedLevel=first;
           row.reason='The XP cost is outside the supported numerical range.';
           return row;
         }
-        row.stages.push({from:first,to:last,xpCost,effort:stageEffort,...result});
+        const result=experienceRankingDetails(suggestion.team,trialSettings,target.index,id,target.changedSlot);
+        const stage={from:first,to:last,xpCost,effort:stageEffort,...result};
+        row.stages.push(stage);
+        yield stage;
       }
       row.effort=effort;
       return row;
+    }
+    function report(completedRows) {
+      const rows=completedRows.map(row=>({...row,rank:null,relativeEffort:null}));
+      rankExperienceRows(rows,'effort',true);
+      for (const row of rows) if (row.effort!==null) row.relativeEffort=row.effort/rows[0].effort;
+      return {from,to,costMode,levelMode,scope,baseTeam:copyTeam(baseTeam),baseLevelerIndex,rows};
+    }
+    const totalStages=[...ranges.values()].reduce((sum,stages)=>sum+stages.length,0);
+    return {candidateIds,totalStages,stagesFor,report};
+  }
+  function rankExperienceClimb(rawTeam,settings={},allowedIds=DATA.heroes.map(h=>h.id),options={}) {
+    const climb=createExperienceClimb(rawTeam,settings,allowedIds,options);
+    const rows=climb.candidateIds.map(id=>{
+      const stages=climb.stagesFor(id);
+      let next=stages.next();
+      while (!next.done) next=stages.next();
+      return next.value;
     });
-    rankExperienceRows(rows,'effort',true);
-    for (const row of rows) if (row.effort !== null) row.relativeEffort=row.effort/rows[0].effort;
-    return {from,to,costMode,...base,rows};
+    return climb.report(rows);
   }
   function suggestExperienceRange(rawTeam,settings={},allowedIds=DATA.heroes.map(h=>h.id),level=1) {
     const team=cleanTeam(rawTeam), stages=experienceRanges(team,settings);
@@ -2647,5 +2757,5 @@
     }
     return groups;
   }
-  root.HeroEngine = {evaluate,rankMilestoneSupport,rankExperienceLevelers,rankExperienceClimb,experienceRankThreshold,normalizeHeroAscensionCounts:normalizeHeroIntegerMap,xpRankingReference,damageRankingReference,optimizeTeam,optimizePlacements,optimizeExperienceSupportStyles,experienceRanges,suggestExperienceRange,groupExperienceRanges,experienceStyles,experienceTierLevels,experienceSkillsFor,compareExperienceAttackers,compareExperienceAttackerTiles,compareExperienceLevelerTiles:compareExperienceAttackerTiles,normalizeExperienceReference,captureExperienceReference,defaultExperienceReference,upgradeExperienceReference,normalizeGoldGameProfile,normalizeExperienceSkillPowerProfile,normalizeChanceReference,defaultChanceReferences,captureChanceReference,chanceDetailsFor,compareGoldAttackerTiles,compareDamageAttackerTiles,damageSkillDefinitions,damageSupportDefinitions,statMode,canonicalType,synergyActive,synergyPartnersNeeded,cleanTeam,settingsFor,normalizeHeroAscensions,ascensionLevelCaps,ascensionFactors,makeScorer,defaults,merge,styleFor,mapFor,scalesFor,tierScale,damageSkillFor,damageSupportFor,tagFocuses,effectiveSkillPower};
+  root.HeroEngine = {evaluate,rankMilestoneSupport,rankExperienceLevelers,createExperienceClimb,rankExperienceClimb,experienceRankThreshold,normalizeHeroAscensionCounts:normalizeHeroIntegerMap,xpRankingReference,damageRankingReference,optimizeTeam,optimizePlacements,optimizeExperienceSupportStyles,experienceRanges,suggestExperienceRange,groupExperienceRanges,experienceStyles,experienceTierLevels,experienceSkillsFor,compareExperienceAttackers,compareExperienceAttackerTiles,compareExperienceLevelerTiles:compareExperienceAttackerTiles,normalizeExperienceReference,captureExperienceReference,defaultExperienceReference,upgradeExperienceReference,normalizeGoldGameProfile,normalizeExperienceSkillPowerProfile,normalizeChanceReference,defaultChanceReferences,captureChanceReference,chanceDetailsFor,compareGoldAttackerTiles,compareDamageAttackerTiles,damageSkillDefinitions,damageSupportDefinitions,statMode,canonicalType,synergyActive,synergyPartnersNeeded,cleanTeam,settingsFor,normalizeHeroAscensions,ascensionLevelCaps,ascensionFactors,makeScorer,defaults,merge,styleFor,mapFor,scalesFor,tierScale,damageSkillFor,damageSupportFor,tagFocuses,effectiveSkillPower};
 })(typeof window !== 'undefined' ? window : globalThis);
