@@ -189,6 +189,13 @@ function load(candidate, rankLevelers, rankClimb) {
       target.files = [{name:'game.reg', size:1, async arrayBuffer() { return new ArrayBuffer(1); }}];
       await document.getElementById('import-file').dispatch('change', target);
     },
+    async openRegistryBytes(bytes) {
+      Object.assign(context,{TextDecoder,DecompressionStream,atob});
+      vm.runInContext(fs.readFileSync(path.join(root,'game-save.js'),'utf8'),context);
+      const target = new Element('input');
+      target.files = [{name:'test.reg',size:bytes.length,async arrayBuffer(){return Uint8Array.from(bytes).buffer;}}];
+      await document.getElementById('import-file').dispatch('change',target);
+    },
     async export() { await this.click('export'); return JSON.parse(await downloads.at(-1).blob.text()); }
   };
 }
@@ -197,7 +204,7 @@ function fixture() {
   const saved = load().state();
   saved.settings = {...saved.settings, goldMimicFarming:false, milestoneScale: 1, synergyScale: 1, accountSynergyBoosts: false,
     grandMaster: false, snowFort: false, maxTier: 1, synergyEvent: false, experienceReference: null, chanceReferences: {gold:null,damage:null,damageBuffSwap:null},
-    experienceSkills:true,experienceArcherBonus:0,experienceArcherMasteryPerWave:0,experienceArcherCoverage:0,
+    experienceSkills:true,experienceSkillPowerMode:'captured',experienceArcherBonus:0,experienceArcherMasteryPerWave:0,experienceArcherCoverage:0,
     experienceBallistaBonus:0,experienceBallistaMasteryPerStack:0,experienceBallistaStacks:0,
     experienceVeteranSuperChance:106.2,experienceVeteranShareChance:258,experienceVeteranSuperAmountPerStack:16.3};
   for (const focus of focuses) saved.focusTeams[focus] = {
@@ -1667,17 +1674,20 @@ test('support-style imports reject conflicting copies normalize unlocks and clea
   assert.equal(result.immortal.teams.skill.teams.b[0].combatStyle,undefined);
 });
 
-test('XP profiles default to the captured bonuses and migrate missing inputs without changing old lineups', () => {
+test('new and older setups default to lineup Skill Power and keep editable captures available', () => {
   const app = load();
   for (const [key,value] of Object.entries(xpProfileDefaults)) assert.equal(app.state().settings[key], value, key);
   assert.match(app.elements.get('xp-skill-fields').innerHTML, /experienceWave/);
   assert.match(app.elements.get('xp-skill-fields').innerHTML, /value="75000"/);
   assert.equal(app.elements.get('xp-skills').checked, true);
+  assert.equal(app.state().settings.experienceSkillPowerMode, 'lineup');
   const old = fixture(); old.version = 15;
+  delete old.settings.experienceSkillPowerMode;
   for (const key of Object.keys(xpProfileDefaults)) delete old.settings[key];
   const upgraded = load(old).state();
   assert.equal(upgraded.version, 21);
   for (const [key,value] of Object.entries(xpProfileDefaults)) assert.equal(upgraded.settings[key], value, key);
+  assert.equal(upgraded.settings.experienceSkillPowerMode, 'lineup');
   assert.deepEqual(upgraded.focusTeams, old.focusTeams);
   assert.deepEqual(upgraded.immortal.teams, old.immortal.teams);
 });
@@ -3160,6 +3170,79 @@ test('Experience milestone and synergy tile inputs migrate, update both teams, a
   assert.equal(Number(imported.elements.get('xp-milestone-tile-percent').value),0);
   assert.equal(Number(imported.elements.get('xp-synergy-tile-percent').value),6);
   assert.deepEqual(imported.state().focusTeams.experience.teams,exported.focusTeams.experience.teams);
+});
+
+test('a registry preset loads Skill Power attributes into XP evaluations, rankings and saved settings', async () => {
+  const app=load(fixture());
+  await app.focus('experience');
+  assert.equal(app.elements.get('xp-skill-power-mode').value,'captured');
+  const prefabs=Array(28).fill(null);
+  prefabs[13]={rank:1,ascensionLevel:1};
+  prefabs[27]={rank:5000,ascensionLevel:1,activeAttributePreset:1,rankSkillPower:2,rankSkillPower2:1,
+    rankSkillPower_p2:7,rankSkillPower2_p2:4};
+  const slotData=(heroId,placementNum,activeAttributePreset,combatStyle)=>({
+    heroId,placementNum,activeAttributePreset,combatStyle,level:15000,targetSkillSupport:heroId===27
+  });
+  const archer=slotData(27,0,2,28),druid=slotData(13,1,1,0);
+  const save={listHeroDataPrefabs:prefabs,map1PresetNames:['XP','XP conflicting'],
+    map1Preset1HeroData:[archer,druid],map1Preset2HeroData:[archer,druid,slotData(27,2,1,28)],
+    prestigeSkillPower:12,runeMasterSkillPowerPct:10,spellHeroSkillPower:25};
+  const packed=require('node:zlib').gzipSync(JSON.stringify(save)).toString('base64');
+  const hex=Array.from(Buffer.from(packed+'\0'),b=>b.toString(16).padStart(2,'0')).join(',');
+  const registry=Buffer.from('\ufeffWindows Registry Editor Version 5.00\r\n[HKEY_CURRENT_USER\\Software\\Swell Games LLC\\IdleHeroTD]\r\n"NewUserData"=hex:'+hex,'utf16le');
+  await app.openRegistryBytes(registry);
+  await app.click('gold-save-apply'); await settleRankings();
+  const profile={accountFlat:12,runePercent:10,spellLevel:25,heroAttributes:{archer:{primary:7,secondary:4}}};
+  assert.deepEqual(app.state().settings.experienceSkillPowerProfile,profile);
+  assert.equal(app.elements.get('xp-skill-power-mode').value,'lineup');
+  assert.equal(app.elements.get('xp-skill-power-spell').checked,false);
+  await app.check('xp-skill-power-spell',true); await settleRankings();
+  const applied=app.xpClimbCalls.at(-1).settings;
+  assert.deepEqual(applied.experienceSkillPowerProfile,profile);
+  assert.equal(applied.experienceSkillPowerSpell,true);
+  assert.equal(applied.experienceSkillPowerMode,'lineup');
+  const reloaded=load(await app.export());
+  assert.equal(reloaded.elements.get('xp-skill-power-spell').checked,true);
+  assert.deepEqual(reloaded.state().settings.experienceSkillPowerProfile,profile);
+  await reloaded.change('xp-skill-power-mode',null,'captured');
+  await reloaded.change('xp-skill-fields',{xpSkillField:'experienceArcherBonus'},7500);
+  const manual=load(await reloaded.export());
+  assert.equal(manual.elements.get('xp-skill-power-mode').value,'captured');
+  assert.equal(manual.state().settings.experienceArcherBonus,7500);
+  await manual.openRegistryBytes(registry);
+  await manual.change('gold-save-preset',null,1);
+  await manual.click('gold-save-apply');
+  assert.equal(manual.state().settings.experienceSkillPowerMode,'captured','conflicting Archer attributes need the captured mode');
+  assert.equal(manual.state().settings.experienceSkillPowerProfile,null);
+  assert.equal(manual.state().settings.experienceArcherBonus,7500);
+});
+
+test('Suggest team A evaluates live Skill Power for Druid and another selected XP recipient',async()=>{
+  const saved=fixture();
+  saved.focus='experience';
+  delete saved.settings.experienceSkillPowerMode;
+  Object.assign(saved.settings,{experienceArcherCoverage:100,experienceVeteranStacks:0,
+    experienceSkillPowerProfile:{accountFlat:12,runePercent:0,spellLevel:0,heroAttributes:{}}});
+  saved.allowed=['archer','ballista','veteran','viking','templar','druid'];
+  saved.focusTeams.experience.teams.a=['archer','ballista','veteran','viking','druid'].map(id=>slot(id,id==='druid'?1:15000));
+  saved.focusTeams.experience.levelingTargets.a=4;
+  saved.focusTeams.experience.experienceOptions.a.supportLevel=15000;
+  const app=load(saved);
+  app.engine.optimizeTeam=app.realOptimizeTeam;
+  for(const id of ['druid','templar']){
+    await app.change('teams',{levelingTarget:'a'},'hero:'+id);
+    await app.click('optimize-a'); await app.flush();
+    const panel=app.state().focusTeams.experience;
+    const team=panel.teams.a;
+    assert.equal(team[panel.levelingTargets.a].id,id);
+    const call=app.evaluationCalls.slice(-2)[0];
+    assert.deepEqual(call.team,team);
+    assert.equal(call.settings.experienceSkillPowerMode,'lineup');
+    assert.deepEqual(Array.from(call.result.experienceSkills.skills,x=>x.id).sort(),['archer','ballista','veteran']);
+    assert.ok(call.result.experienceSkills.skills.every(x=>Number.isFinite(x.skillPower)));
+    const score=app.engine.makeScorer(call.settings,'experience',team)(team);
+    assert.ok(Math.abs(score/call.result.metrics.experience-1)<1e-10);
+  }
 });
 
 test('whole-climb rankings show lower effort first and explain the selected hero at each earning stage', async () => {

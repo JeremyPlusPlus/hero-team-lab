@@ -22,6 +22,7 @@
     'skill', 'normal', 'synergy', 'milestone', 'normal'];
   const experienceStyles = new Map([[0,'none'], [19,'commander'], [21,'tycoon'], [22,'expFactory'],
     [24,'industrialist'], [27,'magnate'], [28,'grandMaster']]);
+  const experienceSkillHeroes = new Set(['archer','ballista','veteran']);
   const maxBytes = 16 * 1024 * 1024;
 
   function saveBytes(input) {
@@ -143,6 +144,33 @@
     ];
   }
 
+  function experienceSkillPowerProfile(save, prefabs, slots) {
+    const n = key => integer(save[key]) ?? 0;
+    // cl.bld sums permanent account upgrades before applying the owner's
+    // placement, attribute loadout and style. The active spell is not saved.
+    const accountFlat = n('prestigeSkillPower') + 2 * n('prestigeSkillPower2') + n('tournSkillPower')
+      + 3 * n('ticketSkillPower') + n('gemsSkillPower') + 5 * n('masterySkillPower')
+      + (save.chalMageKills === true ? 3 : 0) + (save.chalSkillKills === true ? 1 : 0)
+      + (save.lbIconGems5 === true ? 3 : 0) + (save.bgChal_totalRanks_100k === true ? 8 : 0)
+      + (save.fontColorChallengeCompleted?.[9] === true ? 10 : 0);
+    const heroAttributes = {};
+    for (const id of experienceSkillHeroes) {
+      const index = heroes.indexOf(id), prefab = prefabs[index];
+      if (!prefab) continue;
+      const loadouts = slots.filter(slot => slot.heroId === index)
+        .map(slot => integer(slot.activeAttributePreset) || attributePreset(prefab));
+      if (!loadouts.length) loadouts.push(attributePreset(prefab));
+      for (const loadout of new Set(loadouts)) {
+        const primary = attribute(prefab, 'rankSkillPower', loadout);
+        const secondary = attribute(prefab, 'rankSkillPower2', loadout);
+        const previous = heroAttributes[id];
+        if (previous && (previous.primary !== primary || previous.secondary !== secondary)) return null;
+        heroAttributes[id] = {primary,secondary};
+      }
+    }
+    return {accountFlat, runePercent:n('runeMasterSkillPowerPct'), spellLevel:n('spellHeroSkillPower'), heroAttributes};
+  }
+
   function snowFortSettings(save) {
     const n = key => integer(save[key]) ?? 0;
     const perkScale = (1 + 0.02 * n('ultimusMapPerks')) * (1 + 0.02 * n('runeMapPerks'))
@@ -222,6 +250,12 @@
       const number = selected.get(heroes[i]) ?? attributePreset(prefab);
       preset.heroChances[heroes[i]] = personalChance(prefab, number);
     });
+    if (!gold) {
+      preset.experienceSkillPowerProfile = experienceSkillPowerProfile(save, prefabs, slots);
+      if (!preset.experienceSkillPowerProfile) {
+        preset.experienceSkillPowerIssue = 'Copies of an XP skill provider use different Skill Power attributes. This preset uses captured skill values.';
+      }
+    }
     return preset;
   }
 
@@ -239,7 +273,7 @@
       const count = integer(prefab.ascensionLevel), rank = integer(prefab.rank);
       if (count !== null) heroAscensionCounts[heroes[i]] = count;
       if (rank > 0) heroRanks[heroes[i]] = rank;
-      if (['archer','ballista','veteran'].includes(heroes[i])) {
+      if (experienceSkillHeroes.has(heroes[i])) {
         const completions = integer(prefab.skillMasteryTotalCompletions);
         if (completions !== null) experienceMasteryCompletions[heroes[i]] = Math.min(10, completions);
       }

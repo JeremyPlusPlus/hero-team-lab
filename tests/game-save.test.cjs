@@ -134,6 +134,28 @@ test('Experience presets distinguish permanent rank and ascension count from bou
   assert(!Object.hasOwn(incomplete.heroRanks, 'hunter'));
 });
 
+test('each XP preset resolves skill attributes for its providers and keeps purchased ranks for future ranks', async () => {
+  const save = fixture();
+  Object.assign(save,{prestigeSkillPower:2,prestigeSkillPower2:3,tournSkillPower:4,ticketSkillPower:5,
+    gemsSkillPower:6,masterySkillPower:7,chalMageKills:true,chalSkillKills:true,lbIconGems5:true,
+    bgChal_totalRanks_100k:true,fontColorChallengeCompleted:Array.from({length:10},(_,i)=>i===9),
+    runeMasterSkillPowerPct:9,spellHeroSkillPower:22});
+  save.listHeroDataPrefabs[27] = {rank:25,ascensionLevel:1,activeAttributePreset:2,rankSkillPower:2,rankSkillPower2:6,
+    rankSkillPower_p1:3,rankSkillPower2_p1:9,rankSkillPower_p2:0,rankSkillPower2_p2:0,rankSkillPower_p3:3,rankSkillPower2_p3:9};
+  save.listHeroDataPrefabs[32] = {rank:5000,activeAttributePreset:1,rankSkillPower:1,rankSkillPower2:7};
+  const slot = (placementNum,activeAttributePreset) => ({heroId:27,placementNum,level:15000,combatStyle:28,activeAttributePreset});
+  save.map1PresetNames = ['Identical stats','Mixed stats','GoldPush'];
+  save.map1Preset1HeroData = [slot(0,1),slot(1,3)];
+  save.map1Preset2HeroData = [slot(0,1),slot(1,2)];
+  const {experiencePresets:[same,mixed,other]} = await read(registry(save));
+  assert.deepEqual(same.experienceSkillPowerProfile,{accountFlat:93,runePercent:9,spellLevel:22,
+    heroAttributes:{archer:{primary:3,secondary:9},ballista:{primary:1,secondary:7}}});
+  assert.deepEqual(other.experienceSkillPowerProfile.heroAttributes.archer,{primary:2,secondary:6});
+  assert.equal(mixed.unsupportedReason,null);
+  assert.equal(mixed.experienceSkillPowerProfile,null);
+  assert.match(mixed.experienceSkillPowerIssue,/different Skill Power attributes/);
+});
+
 test('rejects unrelated, empty and damaged exports without including private values in errors', async () => {
   await assert.rejects(read(registry(fixture(), {key:'[HKEY_CURRENT_USER\\Software\\Other]'})), /does not contain/);
   await assert.rejects(read(registry(fixture(), {packed:'private-test-marker'})), /unrecognized encoding/);

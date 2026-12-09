@@ -26,6 +26,47 @@ function near(actual,expected) {
   assert.ok(Math.abs(actual-expected) <= Math.max(1,Math.abs(expected))*1e-10, `${actual} vs ${expected}`);
 }
 
+test('a support Skill Power synergy raises team-aware XP rankings when its leveling partner qualifies',()=>{
+  const E=load({druid:{},templar:{},viking:{synergies:[effect('Skill Power',50,4,['druid'])]}});
+  const team=[slot('templar',1),slot('archer',15000,true),slot('ballista',15000,true),slot('veteran',15000,true),slot('viking',15000,true)];
+  const s={...bare,experienceSkillPowerMode:'lineup',experienceAttacker:'self',experienceWave:0,
+    experienceSkillPowerProfile:{accountFlat:10,runePercent:0,spellLevel:0,heroAttributes:{}}};
+  const rank=level=>E.rankExperienceLevelers(team,s,['druid','templar'],{level});
+  const before=rank(50),after=rank(100);
+  near(rowFor(before,'druid').score,rowFor(before,'templar').score);
+  const druid=rowFor(after,'druid'),templar=rowFor(after,'templar');
+  assert.ok(druid.rank<templar.rank);
+  assert.ok(druid.synergies.some(effect=>effect.ownerId==='viking'&&effect.type==='Skill Power'&&effect.candidateEnabled));
+  for(const row of [druid,templar]){
+    const detailed=E.evaluate(row.team,{...s,experienceLeveler:row.levelerIndex});
+    near(row.score,detailed.experiencePlan.score);
+    assert.equal(detailed.experienceSkills.skills.find(skill=>skill.id==='archer').skillPower,row.id==='druid'?60:10);
+  }
+  const climb=rowFor(E.rankExperienceClimb(team,s,['druid','templar']),'druid');
+  const firstLinked=climb.stages.find(stage=>stage.synergies.some(effect=>effect.ownerId==='viking'&&effect.candidateEnabled));
+  assert.equal(firstLinked.from,100);
+  near(firstLinked.score,E.evaluate(firstLinked.team,{...s,experienceLeveler:firstLinked.levelerIndex,
+    experienceLevelerRank:firstLinked.from}).experiencePlan.score);
+});
+
+test('targeted XP suggestions value Skill Power support for different recipients with lineup profiles',()=>{
+  const E=load({druid:{},templar:{},viking:{milestones:[milestone('Skill Power',50,true)]},
+    mentor:{milestones:[milestone('Super Exp Amount',15,true)]}});
+  const s={...bare,experienceWave:0,experienceAttacker:'self',
+    experienceSkillPowerProfile:{accountFlat:10,runePercent:0,spellLevel:0,heroAttributes:{}}};
+  for(const recipient of ['druid','templar']){
+    const team=[slot(recipient,1,true),slot('archer',15000,true),slot('ballista',15000,true),slot('veteran',15000,true),slot('mentor',15000)];
+    for(const [mode,winner] of [['lineup','viking'],['captured','mentor']]){
+      const settings={...s,experienceSkillPowerMode:mode};
+      const optimized=E.optimizeTeam(team,settings,'experience',['viking','mentor']);
+      assert.equal(optimized.team[0].id,recipient);
+      assert.equal(optimized.team[4].id,winner);
+      near(optimized.score,E.evaluate(optimized.team,settings).experiencePlan.score);
+      near(optimized.score,E.makeScorer(settings,'experience',team)(optimized.team));
+    }
+  }
+});
+
 test('a candidate enables Veteran’s directional XP synergy only when it qualifies for the tier',()=>{
   const E=load({veteran:{milestones:[milestone('Boss Exp',900)],
     synergies:[effect('Super Exp Amount',100,4,['warlord','skymage'])]},skymage:{},target:{}});

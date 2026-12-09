@@ -206,3 +206,75 @@ test('XP skill numeric settings reject invalid inputs and retain explicit zero o
     assert.equal(E.settingsFor({[key]:-10})[key],0,key+' lower bound');
   }
 });
+
+test('lineup skills choose the highest effective power for each named aura and scale its active only once',()=>{
+  const E=load([{id:'trainee'},{id:'archer',milestones:[{type:'Skill Power',level:100,value:30,global:false}]},
+    {id:'ballista'},{id:'veteran'},{id:'mentor',milestones:[{type:'Skill Power',level:1,value:5,global:true}]}]);
+  const team=[slot('trainee'),slot('archer','skill'),slot('archer','normal',100),slot('mentor'),slot('ballista'),slot('veteran')];
+  const profile={accountFlat:10,runePercent:10,spellLevel:25,heroAttributes:{archer:{primary:5,secondary:3}}};
+  const settings={...plain,experienceSkillPowerMode:'lineup',experienceSkillPowerProfile:profile,snowFort:true,
+    experienceWave:0,experienceBallistaStacks:0,experienceVeteranStacks:0,experienceArcherBonus:0};
+  for(const spell of [false,true]){
+    const s={...settings,experienceSkillPowerSpell:spell};
+    const flat=spell?15:0, spellFactor=spell?1.1:1;
+    const archerPower=Math.round((10+5+30+5+2*3+flat)*1.1*spellFactor);
+    const otherPower=Math.round((10+5+flat)*1.1*spellFactor);
+    const expected=archer(0,archerPower)*ballista(0,otherPower)*veteran(0,Math.round(5+.2*otherPower));
+    const result=check(E,team,s,expected);
+    const skills=result.experienceSkills.skills;
+    assert.deepEqual(Array.from(skills,skill=>[skill.id,skill.ownerIndex,skill.skillPower]),
+      [['archer',2,archerPower],['ballista',4,otherPower],['veteran',5,otherPower]]);
+    near(E.experienceSkillsFor(team,s).rewardFactor,archer(0,archerPower)*ballista(0,otherPower));
+  }
+  const single=team.filter((_,i)=>i!==1);
+  near(E.evaluate(single,settings).metrics.experience,E.evaluate(team,settings).metrics.experience,'one mark per hero ID');
+  const captured={...settings,experienceSkillPowerMode:'captured',experienceSkillPowerSpell:true};
+  check(E,team,captured,ballista(0)*veteran(0));
+});
+
+test('ascended casters recover secondary Skill Power attributes at permanent rank 500',()=>{
+  const E=load(),team=[slot('trainee'),slot('archer','normal',15000)];
+  const settings={...plain,experienceSkillPowerMode:'lineup',experienceLevelerRank:1,experienceWave:0,
+    heroAscensionCounts:{archer:1},experienceSkillPowerProfile:{accountFlat:4,runePercent:0,spellLevel:0,
+      heroAttributes:{archer:{primary:2,secondary:7}}}};
+  for(const [rank,power] of [[499,6],[500,20]]){
+    const s={...settings,heroRanks:{archer:rank}};
+    const result=check(E,team,s,archer(0,power));
+    assert.equal(result.experienceSkills.skills[0].skillPower,power);
+  }
+});
+
+test('lineup power combines Grand Masters with the local skill tile and keeps the first equivalent Veteran cast',()=>{
+  const E=load(),team=[slot('archer','skill',5000),slot('veteran','normal',5000),slot('veteran','skill',5000)];
+  const settings={...plain,experienceLeveler:null,experienceWave:0,grandMaster:true,snowFort:true,
+    damageSkillTileBoost:20,experienceVeteranStacks:0,
+    experienceSkillPowerProfile:{accountFlat:10,runePercent:0,spellLevel:0,heroAttributes:{archer:{primary:30,secondary:0}}}};
+  const result=E.evaluate(team,settings),skills=result.experienceSkills.skills;
+  const archerPower=Math.round(40*1.05**3*1.20);
+  assert.equal(skills.find(s=>s.id==='archer').skillPower,archerPower);
+  near(result.metrics.experience,E.makeScorer(settings,'experience',team)(team),'unassigned leveler scorer');
+  const duplicate=[slot('trainee'),slot('veteran'),slot('veteran','skill')];
+  const weak={...plain,snowFort:true,damageSkillTileBoost:10,experienceSkillPowerMode:'lineup',
+    experienceSkillPowerProfile:{accountFlat:10,runePercent:0,spellLevel:0,heroAttributes:{}}};
+  const cast=E.evaluate(duplicate,weak).experienceSkills.veteran;
+  assert.equal(cast.index,1,'power 10 and 11 both give a 7-point Super XP cast');
+  assert.equal(cast.chance,.1,'use the winning Veteran’s share chance');
+});
+
+test('copies of the leveler each receive eligible shared XP into the same permanent rank',()=>{
+  const E=load(),team=[slot('trainee'),slot('trainee'),slot('veteran'),slot('other')];
+  const settings={...plain,experienceSkillPowerMode:'lineup',experienceVeteranStacks:0,
+    experienceSkillPowerProfile:{accountFlat:10,runePercent:0,spellLevel:0,heroAttributes:{}}};
+  // Veteran at 10 power has a 10% share chance and +7 points of Super XP chance.
+  const kill=1+7*.05;
+  for(const [attacker,multiple] of [[0,1.1],[1,1.1],[3,.2]]){
+    const result=E.evaluate(team,{...settings,experienceAttacker:attacker});
+    near(result.experiencePlan.killScore,kill,'one full boss reward');
+    near(result.experiencePlan.score,kill*multiple,'pooled recipient XP');
+    near(E.makeScorer({...settings,experienceAttacker:attacker},'experience',team)(team),kill*multiple);
+    near(E.compareExperienceAttackers(result).rows[attacker].score,kill*multiple);
+  }
+  const single=[team[0],team[2],team[3]];
+  check(E,single,{...settings,experienceAttacker:'self'},kill);
+  check(E,single,{...settings,experienceAttacker:2},kill*.1);
+});

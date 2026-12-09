@@ -108,8 +108,10 @@
         <details class="ascension-roster"><summary id="ascension-roster-count">Recorded heroes</summary><div id="ascension-roster"></div></details>
       </div></details>
       <details id="experience-skill-settings" class="sidebar-section skill-settings"><summary>Archer, Ballista and Veteran XP skills</summary><label class="check-label"><input id="xp-skills" type="checkbox" checked>Include active XP skills and EXP Share</label>
-        <p>Enter the skill bonuses shown in game without a tile. Team Lab uses those values across lineups. Each ability counts once, using a copy on Skill Power when available or the first copy otherwise. The XP estimate assumes Ballista’s aura and Veteran’s share are active, and multiplies Archer’s mark, Ballista’s aura and Ballista’s stacked mastery as separate reward factors.</p>
-        <p>A Skill Power tile strengthens Archer’s mark, Ballista’s XP aura, or Veteran’s Super EXP and share chances when that hero occupies the tile. Each hero’s mastery scales with account Mastery Power and its mastery level. When another hero kills a marked enemy from the XP tile, Veteran shares the boosted reward with Archer on a successful share.</p>
+        <label class="field">Active Skill Power<select id="xp-skill-power-mode"><option value="lineup">Recalculate for each lineup</option><option value="captured">Use captured tooltips</option></select></label>
+        <p id="xp-skill-power-source" class="hint"></p>
+        <label id="xp-skill-power-spell-field" class="check-label" hidden><input id="xp-skill-power-spell" type="checkbox"> Skill Power spell is active</label>
+        <p>Skill Power strengthens Archer’s mark, Ballista’s aura and Veteran’s Super XP and share chances. Each named ability applies once. Wave and stack mastery use the values below.</p>
         <div id="xp-skill-fields"></div><p id="xp-skill-summary" class="hint"></p>
         <p class="hint">Archer’s observed cooldown is about 0.25s with your boss targeting. Use marked-enemy coverage to enter the share of your XP earned from marked enemies. Ballista’s 27s aura and Veteran’s 103s share each have a 1s cooldown. Ballista’s captured +442% at 68 stacks gives 6.5% per stack. Veteran’s +1,626% at 100 stacks gives 16.26% per stack, captured with ten Grand Masters. The default 100 stacks represents a warmed-up run.</p>
       </details>
