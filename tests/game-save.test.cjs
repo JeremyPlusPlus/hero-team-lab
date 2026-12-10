@@ -3,7 +3,9 @@ const assert = require('node:assert/strict');
 const {test} = require('node:test');
 const {gzipSync} = require('node:zlib');
 global.window = {};
+require('../plist-save.js');
 require('../game-save.js');
+const macFixture = require('./fixtures/mac-playerprefs.json');
 const read = window.IdleHeroSave.readGoldExport;
 const header = '[HKEY_CURRENT_USER\\Software\\Swell Games LLC\\IdleHeroTD]';
 
@@ -67,6 +69,34 @@ test('reads an exact .reg key, resolves Snow Fort slots and stored loadouts, and
   assert.deepEqual(preset.heroChances.hunter, [10,0]);
   assert.deepEqual(preset.heroChances.rogue, [2,2], 'a new attacker keeps its active attributes even when another loadout is named Gold');
   assert.ok(!JSON.stringify(result).includes('private-test-marker'));
+});
+
+test('binary Mac string and data preferences import the same account and presets as a registry export', async () => {
+  const expected = await read(registry(macFixture.account));
+  assert.deepEqual(expected.heroCopies, {militia:2});
+  assert.equal(expected.accountExperience.superChance, 13);
+  assert.equal(expected.experiencePresets[0].team[0].level, 1600);
+  // Python plistlib generated these binary plists from the synthetic account.
+  // Their top-level save values are a string, raw gzip data, and text data with a terminal NUL.
+  for (const kind of ['binaryString', 'binaryGzipData', 'binaryTextData']) {
+    const bytes = Buffer.from(macFixture[kind], 'base64');
+    const imported = await window.IdleHeroSave.readExport(bytes, 'plist');
+    assert.deepEqual(imported, expected, kind);
+  }
+});
+
+test('Mac imports reject absent top-level saves and damaged binary plist tables', async () => {
+  const nested = Buffer.from(macFixture.binaryNestedOnly, 'base64');
+  const original = Buffer.from(macFixture.binaryString, 'base64');
+  const wrongTop = Buffer.from(original);
+  wrongTop.writeBigUInt64BE(0xffffffffffffffffn, wrongTop.length - 16);
+  const wrongTable = Buffer.from(original);
+  wrongTable.writeBigUInt64BE(BigInt(wrongTable.length), wrongTable.length - 8);
+  const badWidth = Buffer.from(original);
+  badWidth[badWidth.length - 25] = 0;
+  for (const bytes of [nested, original.subarray(0, 18), wrongTop, wrongTable, badWidth]) {
+    await assert.rejects(window.IdleHeroSave.readExport(bytes, 'plist'), Error);
+  }
 });
 
 test('uses actual recorded loadouts, historical numeric levels, automation and an unambiguous attacker', async () => {

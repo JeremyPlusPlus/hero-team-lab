@@ -205,11 +205,13 @@ function load(candidate, rankLevelers, rankClimb, {WorkerClass, stepThroughClimb
       target.files = [{name:'game.reg', size:1, async arrayBuffer() { return new ArrayBuffer(1); }}];
       await document.getElementById('import-file').dispatch('change', target);
     },
-    async openRegistryBytes(bytes) {
+    async openGameSaveFile(bytes, name = 'test.reg') {
       Object.assign(context,{TextDecoder,DecompressionStream,atob});
-      vm.runInContext(fs.readFileSync(path.join(root,'game-save.js'),'utf8'),context);
+      for (const file of ['plist-save.js','game-save.js']) {
+        vm.runInContext(fs.readFileSync(path.join(root,file),'utf8'),context);
+      }
       const target = new Element('input');
-      target.files = [{name:'test.reg',size:bytes.length,async arrayBuffer(){return Uint8Array.from(bytes).buffer;}}];
+      target.files = [{name,size:bytes.length,async arrayBuffer(){return Uint8Array.from(bytes).buffer;}}];
       await document.getElementById('import-file').dispatch('change',target);
     },
     async export() { await this.click('export'); return JSON.parse(await downloads.at(-1).blob.text()); }
@@ -2036,6 +2038,26 @@ test('reported pre-team Gold and Damage chance defaults migrate once and keep in
   await app.focus('experience'); assert.equal(app.elements.get('chance-reference').hidden, true);
 });
 
+test('a Mac preferences file opens the same account preview and applies the same upgrades as a Windows export', async () => {
+  const samples = require('./fixtures/mac-playerprefs.json');
+  const mac = load(), windows = load();
+  const before = mac.state();
+  await mac.openGameSaveFile(Buffer.from(samples.binaryString, 'base64'), 'com.Swell-Games.IdleHeroTD.PLIST');
+  assert.equal(mac.elements.get('gold-save-import').hidden, false);
+  assert.deepEqual(mac.state(), before);
+  await mac.click('game-save-account-apply');
+  assert.equal(mac.elements.get('game-save-result').hidden, false);
+  assert.ok(Object.keys(mac.state().settings.heroRanks).length > 0);
+  await windows.openGameSaveFile(registryExport(samples.account));
+  await windows.click('game-save-account-apply');
+  assert.deepEqual(mac.state(), windows.state());
+  const imported = mac.state();
+  await mac.openGameSaveFile(Buffer.from('bplist00broken'), 'damaged.plist');
+  assert.equal(mac.elements.get('gold-save-import').hidden, true);
+  assert.equal(mac.elements.get('alert').hidden, false);
+  assert.deepEqual(mac.state(), imported);
+});
+
 test('importing account stats works without a Snow Fort preset and feeds existing teams, suggestions and XP rankings', async () => {
   const initial = fixture();
   initial.focus = 'damage';
@@ -2054,11 +2076,11 @@ test('importing account stats works without a Snow Fort preset and feeds existin
     runeUltraExpChance:5, lbIconMastery6:true, researchBonusExpAmt:10, ultimusUltraExpAmount:4, researchKillExp:37,
     runeMasterSkillPowerPct:12, spellHeroSkillPower:6, prestigeBonusGoldChance:15, prestigeUltraGoldChance:4};
   const file = registryExport(save);
-  await app.openRegistryBytes(file);
+  await app.openGameSaveFile(file);
   assert.equal(app.elements.get('gold-save-import').hidden, false);
   await app.click('gold-save-cancel');
   assert.deepEqual(app.state(), before);
-  await app.openRegistryBytes(file);
+  await app.openGameSaveFile(file);
   await app.click('game-save-account-apply');
   const imported = app.state();
   assert.equal(imported.focus, 'damage');
@@ -2117,7 +2139,7 @@ test('importing account stats works without a Snow Fort preset and feeds existin
     map1PresetNames:['Unsupported style'],
     map1Preset1HeroData:[{heroId:0, placementNum:0, level:8, combatStyle:999}]};
   const beforeReplacement = reopened.state().focusTeams;
-  await reopened.openRegistryBytes(registryExport(nextAccount));
+  await reopened.openGameSaveFile(registryExport(nextAccount));
   assert.equal(reopened.elements.get('gold-save-apply').disabled, true);
   await reopened.click('game-save-account-apply'); await settleRankings();
   assert.deepEqual(reopened.state().focusTeams, beforeReplacement);
@@ -3352,7 +3374,7 @@ test('a registry preset loads Skill Power attributes into XP evaluations, rankin
     map1Preset1HeroData:[archer,druid],map1Preset2HeroData:[archer,druid,slotData(27,2,1,28)],
     prestigeSkillPower:12,runeMasterSkillPowerPct:10,spellHeroSkillPower:25};
   const registry=registryExport(save);
-  await app.openRegistryBytes(registry);
+  await app.openGameSaveFile(registry);
   await app.click('gold-save-apply'); await settleRankings();
   const profile={accountFlat:12,runePercent:10,spellLevel:25,heroAttributes:{archer:{primary:7,secondary:4}}};
   assert.deepEqual(app.state().settings.experienceSkillPowerProfile,profile);
@@ -3371,7 +3393,7 @@ test('a registry preset loads Skill Power attributes into XP evaluations, rankin
   const manual=load(await reloaded.export());
   assert.equal(manual.elements.get('xp-skill-power-mode').value,'captured');
   assert.equal(manual.state().settings.experienceArcherBonus,7500);
-  await manual.openRegistryBytes(registry);
+  await manual.openGameSaveFile(registry);
   await manual.change('gold-save-preset',null,1);
   await manual.click('gold-save-apply');
   assert.equal(manual.state().settings.experienceSkillPowerMode,'captured','conflicting Archer attributes need the captured mode');

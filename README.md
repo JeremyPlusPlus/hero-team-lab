@@ -14,7 +14,14 @@ If you already use the downloaded calculator, choose **Export setup** in that co
 2. Extract the ZIP and open `hero-team-lab.html` in a desktop browser. The file includes the calculator and all 42 supported heroes.
 3. Open `START HERE.txt` in the same folder for the sample account settings and level-by-level examples.
 
-On Windows, double-click `Export-IdleHeroTD.cmd` in the extracted folder to export your game progress. In any Team Lab focus, choose **Import**, open the new `.reg` file, set the live synergy event and choose **Apply account stats**. Scores and rankings refresh. Choose **Suggest team** to search with your account and apply a new lineup.
+### Import your game progress
+
+From any focus, choose **Import**.
+
+- **On Mac**, in the file picker, press **Command–Shift–G**, enter `~/Library/Preferences/`, and choose the Swell Games `.plist` file for IdleHeroTD. Team Lab reads both binary and XML plists directly. [Unity’s Mac preferences location](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/PlayerPrefs.html)
+- **On Windows**, double-click `Export-IdleHeroTD.cmd` in the extracted folder to create a `.reg` export.
+
+After selecting your file, set the live synergy event and choose **Apply account stats**. Scores and rankings refresh. Choose **Suggest team** to search with your account and apply a new lineup.
 
 ## Build your first team
 
@@ -30,7 +37,7 @@ On desktop, progression and account settings are on the left, **Global support r
 
 In **Experience → Who to level next**, choose **Climb effort · 1,500–4,500** to compare the boss kills each hero needs to reach rank 4,500 from rank 1,500. Bonuses unlocked by 1,500 apply from the first boss. Team Lab builds each candidate’s team from your suggestion roster and account ascensions, filling all ten slots when the roster allows. Team A and Team B can be empty. Set the ranking’s **Support run level** (default **15,000**). **Match Suggest team** gives the candidate its current comparison level. **Keep bought run levels** gives it the configured run level for milestones while its permanent rank rises. Select a hero and a rank range to see its recommended team, tiles and killer. A score of **1.25×** means about 25% more boss kills than the fastest hero at the same kill rate.
 
-To bring a lineup into the editor as well, open the `.reg` file from **Experience**, select a Snow Fort XP preset and choose **Load XP Team A**. This also brings in the preset’s bought levels, attribute loadouts and tiles. You can enter counts and ranks under **My ascensions**. For a reset you plan to make, **Ascend rank-5,000+ heroes first** previews one extra ascension for each eligible candidate with the current upgrade allocation.
+To bring a lineup into the editor as well, open your game save from **Experience**, select a Snow Fort XP preset and choose **Load XP Team A**. This also brings in the preset’s bought levels, attribute loadouts and tiles. You can enter counts and ranks under **My ascensions**. For a reset you plan to make, **Ascend rank-5,000+ heroes first** previews one extra ascension for each eligible candidate with the current upgrade allocation.
 
 **XP per boss** averages the Normal, Super-only and Ultra rewards. A boss rolls Super first. A Super result then rolls Ultra. At 50% for each roll, 50% of kills pay Normal XP, 25% pay Super only and 25% pay Ultra. Above 100%, extra Super chance increases both Super and Ultra rewards. Extra Ultra chance increases only the Ultra reward. If you capture your in-game totals with a team deployed, Team Lab uses the change from that team when comparing candidates.
 
@@ -57,7 +64,7 @@ Check the account and skill assumptions beside each result. Gold and XP indexes 
 
 ## Save or share a setup
 
-### Apply stats from the Windows game
+### Apply stats from your game save
 
 **Apply account stats** reads the file locally in your browser and works with or without a Snow Fort preset. It updates the account behind every focus and keeps your A/B lineups. Searches respect owned copies when the save records them. A required hero who is still locked is identified when you run the search. Reimporting replaces the previous account’s imported stats. Team-specific ascension trials and the optional suggestion roster remain yours to edit.
 

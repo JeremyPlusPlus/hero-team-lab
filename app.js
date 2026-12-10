@@ -1979,7 +1979,7 @@
     $('xp-skill-power-spell').disabled = !settings.experienceSkills;
     $('xp-skill-power-source').textContent = lineup
       ? profile ? `Game save · +${number(profile.accountFlat)} account Skill Power and +${number(profile.runePercent)}% rune bonus. Each candidate also uses its hero attributes, active upgrades, styles and tiles.`
-        : 'Team Lab uses the deployed heroes’ milestones, synergies, styles and tiles. Import your .reg file and apply account stats to include upgrades, runes and hero attributes.'
+        : 'Team Lab uses the deployed heroes’ milestones, synergies, styles and tiles. Import your game save (.reg or .plist) and apply account stats to include upgrades, runes and hero attributes.'
       : 'This legacy comparison uses the same no-tile skill tooltips for both teams and reports XP for one recipient.';
     const fields = experienceSkillFields.filter(([key]) => !lineup || !capturedXpSkillFields.has(key));
     $('xp-skill-fields').innerHTML = ['Archer','Ballista','Veteran'].map(hero => `<h4>${hero}</h4><div class="xp-plan-settings">${fields.filter(field => field[1] === hero).map(([key,,label,,min,max]) => `<label>${label}<input data-xp-skill-field="${key}" type="number" min="${min}" max="${max}" step="${['experienceWave','experienceBallistaStacks','experienceVeteranStacks'].includes(key) ? '1' : 'any'}" value="${settings[key]}" ${settings.experienceSkills ? '' : 'disabled'}></label>`).join('')}</div>`).join('');
@@ -3491,10 +3491,11 @@
     closeGameSaveImport();
     $('game-save-result').hidden = true;
     try {
-      if (/\.reg$/i.test(file.name || '')) {
-        if (file.size > 16 * 1024 * 1024) throw new Error('Choose a game registry export under 16 MB.');
+      const saveFormat = /\.(reg|plist)$/i.exec(file.name || '')?.[1].toLowerCase();
+      if (saveFormat) {
+        if (file.size > 16 * 1024 * 1024) throw new Error('Choose a game save under 16 MB.');
         const read = window.IdleHeroSave.readExport || window.IdleHeroSave.readGoldExport;
-        const parsed = await read(await file.arrayBuffer());
+        const parsed = await read(await file.arrayBuffer(), saveFormat);
         if (revision === importRevision) { alert(''); showGameSaveImport(parsed); }
       } else {
         if (file.size > 1000000) throw new Error('This setup is too large. Choose a JSON setup under 1 MB.');

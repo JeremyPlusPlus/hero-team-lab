@@ -1,5 +1,5 @@
 HERO TEAM LAB - QUICK START
-Updated December 9, 2026
+Updated December 10, 2026
 
 1. Extract this ZIP to a folder.
 2. Open hero-team-lab.html in your desktop web browser.
@@ -27,7 +27,9 @@ The first hero needs the fewest estimated boss kills for the next 3,000 ranks.
 Select a hero and rank range to see its suggested team and XP synergies.
 On Windows, double-click Export-IdleHeroTD.cmd in the extracted folder.
 It writes your .reg export next to the script and prints the filename.
-In any focus, choose Import, open the .reg file, set the live synergy
+On Mac, use the IdleHeroTD .plist file from ~/Library/Preferences/.
+Press Command-Shift-G in the file picker to open that folder.
+In any focus, choose Import, open the .reg or .plist, set the live synergy
 event and choose Apply account stats. Your lineups stay in place. Run
 Suggest team to search with your owned heroes, ascensions and upgrades.
 Who to level next uses your account XP baseline and purchased synergy

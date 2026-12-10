@@ -13,3 +13,4 @@ source/synergy-review/build_*_capture.py
 /.source-rebuild-*/
 IdleHeroTD.reg
 IdleHeroTD-*.reg
+/*.plist

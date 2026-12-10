@@ -25,12 +25,25 @@
   const experienceSkillHeroes = new Set(['archer','ballista','veteran']);
   const maxBytes = 16 * 1024 * 1024;
 
-  function saveBytes(input) {
-    const bytes = new Uint8Array(input);
-    if (bytes.length > maxBytes) throw new Error('Choose an Idle Hero TD registry export under 16 MB.');
+  function decodeText(bytes) {
     const encoding = bytes[0] === 0xff && bytes[1] === 0xfe || bytes[1] === 0 ? 'utf-16le'
-      : bytes[0] === 0xfe && bytes[1] === 0xff ? 'utf-16be' : 'utf-8';
-    const lines = new TextDecoder(encoding).decode(bytes).split(/\r?\n/);
+      : bytes[0] === 0xfe && bytes[1] === 0xff || bytes[0] === 0 ? 'utf-16be' : 'utf-8';
+    return new TextDecoder(encoding).decode(bytes);
+  }
+
+  function base64Bytes(text) {
+    try {
+      const packed = atob(text.trimEnd().replace(/\0+$/, ''));
+      const bytes = new Uint8Array(packed.length);
+      for (let i = 0; i < bytes.length; i++) bytes[i] = packed.charCodeAt(i);
+      return bytes;
+    } catch {
+      throw new Error('The game save value has an unrecognized encoding.');
+    }
+  }
+
+  function registrySaveValue(bytes) {
+    const lines = decodeText(bytes).split(/\r?\n/);
     let inGameKey = false;
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i].trim();
@@ -54,18 +67,37 @@
         if (!/^[\da-f]{2}$/i.test(hex[j])) throw new Error('The game save value is incomplete.');
         ascii[j] = parseInt(hex[j], 16);
       }
-      try {
-        const packed = atob(new TextDecoder().decode(ascii).replace(/\0+$/, ''));
-        return Uint8Array.from(packed, ch => ch.charCodeAt(0));
-      } catch {
-        throw new Error('The game save value has an unrecognized encoding.');
-      }
+      return new TextDecoder().decode(ascii);
     }
     throw new Error('This export does not contain the Idle Hero TD game save.');
   }
 
+  function xmlSaveValue(bytes) {
+    // Apple's external plist DTD is unnecessary for reading a local preference.
+    const xml = decodeText(bytes).replace(/<!DOCTYPE\s+plist\b[^<>\[\]]*>/, '');
+    if (/<!DOCTYPE\b|<!ENTITY\b/i.test(xml)) throw new Error('This plist contains unsupported XML declarations.');
+    const doc = new DOMParser().parseFromString(xml, 'application/xml');
+    const root = doc.documentElement, dict = root?.firstElementChild;
+    if (root?.tagName !== 'plist' || root.childElementCount !== 1 || dict?.tagName !== 'dict' || doc.getElementsByTagName('parsererror').length) {
+      throw new Error('Choose a valid Idle Hero TD XML or binary plist file.');
+    }
+    let result;
+    for (let key = dict.firstElementChild; key; ) {
+      const value = key.nextElementSibling;
+      if (key.tagName !== 'key' || key.childElementCount || !value) throw new Error('This plist has an invalid preference dictionary.');
+      if (/^NewUserData(?:_h\d+)?$/i.test(key.textContent)) {
+        if (result !== undefined) throw new Error('This plist contains multiple game save entries.');
+        if (value.childElementCount || !['string','data'].includes(value.tagName)) throw new Error('The plist game save must be a string or data value.');
+        result = value.tagName === 'data' ? base64Bytes(value.textContent) : value.textContent;
+      }
+      key = value.nextElementSibling;
+    }
+    if (result === undefined) throw new Error('This plist does not contain the Idle Hero TD game save. Choose the game’s preferences file.');
+    return result;
+  }
+
   async function unpack(compressed) {
-    if (typeof DecompressionStream !== 'function') throw new Error('Open the calculator in a browser that supports gzip, such as current Edge or Chrome.');
+    if (typeof DecompressionStream !== 'function') throw new Error('Open the calculator in a current browser with gzip support, such as Safari, Edge or Chrome.');
     const reader = new Blob([compressed]).stream().pipeThrough(new DecompressionStream('gzip')).getReader();
     const decoder = new TextDecoder();
     let length = 0;
@@ -331,8 +363,20 @@
     return preset;
   }
 
-  async function readExport(buffer) {
-    const save = await unpack(saveBytes(buffer));
+  async function readExport(buffer, format = 'reg') {
+    if (buffer.byteLength > maxBytes) throw new Error('Choose an Idle Hero TD save file under 16 MB.');
+    const bytes = new Uint8Array(buffer);
+    let value;
+    if (format === 'plist') {
+      const binary = new TextDecoder().decode(bytes.subarray(0, 6)) === 'bplist';
+      value = binary ? window.IdleHeroPlist.binarySaveValue(bytes) : xmlSaveValue(bytes);
+    } else {
+      value = registrySaveValue(bytes);
+    }
+    // NSData can contain gzip directly or the same base64 text stored in PlayerPrefs strings.
+    const compressed = typeof value === 'string' ? base64Bytes(value)
+      : value[0] === 0x1f && value[1] === 0x8b ? value : base64Bytes(new TextDecoder().decode(value));
+    const save = await unpack(compressed);
     if (!save || !Array.isArray(save.listHeroDataPrefabs)) {
       throw new Error('This game save does not contain readable hero data.');
     }

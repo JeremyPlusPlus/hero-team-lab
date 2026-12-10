@@ -12,7 +12,7 @@
   <a class="skip-link" href="#comparison">Skip to team comparison</a>
   <header class="topbar">
     <div class="brand"><span class="brand-icon" aria-hidden="true">H<span>+</span></span><div><strong>HERO TEAM LAB</strong><span class="brand-sub">Idle Hero TD · team comparison</span></div></div>
-    <div class="header-actions"><span id="save-status" role="status" class="save-status">Saved on this device</span><button id="export" class="button ghost">Export setup</button><button id="import" class="button ghost" title="Import a Team Lab JSON setup or an IdleHeroTD .reg export">Import</button><input id="import-file" type="file" accept="application/json,.json,.reg" hidden></div>
+    <div class="header-actions"><span id="save-status" role="status" class="save-status">Saved on this device</span><button id="export" class="button ghost">Export setup</button><button id="import" class="button ghost" title="Import a Team Lab JSON setup, Windows .reg export or Mac .plist save">Import</button><input id="import-file" type="file" accept="application/json,.json,.reg,.plist" hidden></div>
   </header>
   <main id="lab-workspace" class="lab-workspace">
     <section id="gold-save-import" class="gold-comparison" aria-labelledby="gold-save-heading" hidden>
@@ -363,6 +363,7 @@
     <div id="hero-picker-status" class="hero-picker-status" role="status"></div>
   </div>
   <script src="data.js"></script>
+  <script src="plist-save.js"></script>
   <script src="game-save.js"></script>
   <script src="engine.js"></script>
   <script src="immortal-data.js"></script>
