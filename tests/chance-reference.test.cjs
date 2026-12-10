@@ -47,6 +47,24 @@ function brutePlacements(E,team,settings,focus) {
   return best;
 }
 
+test('Damage and Buff swap use the selected hero’s innate crit and saved ranks exactly once',()=>{
+  const E=load([{id:'assassin'},{id:'archer'}]),team=[slot('assassin'),slot('archer')];
+  const pre=reference([95,98,99]),damageCritRanks={assassin:{normal:4,super:3,ultra:5}};
+  for (const [focus,damageSupportMode] of [['damage','all'],['damageBuffSwap','debuffs']]) {
+    const s={...plain,damageSupportMode,damageCritRanks,chanceReferences:{[focus]:pre}};
+    check(E,team,s,'damage',1.45);
+    check(E,team,{...s,damageHero:1},'damage',1);
+    const captured=E.captureChanceReference(team,s,focus,[104,101,104]);
+    assert.deepEqual(Array.from(captured.contributions),[9,3,5]);
+    assert.equal(captured.captureSettings.damageCritRanks.assassin.ultra,5);
+    const replay={...s,chanceReferences:{[focus]:captured}};
+    check(E,team,replay,'damage',1.45);
+    check(E,team,{...replay,damageHero:1},'damage',1);
+    const tiles=E.optimizePlacements(team,{...s,snowFort:true},'damage');
+    near(tiles.score,E.evaluate(tiles.team,{...s,snowFort:true}).metrics.damage,'fixed-team tile scorer');
+  }
+});
+
 test('Gold and Damage count only the excess above each separate tier cap',()=>{
   const E=load([{id:'a',milestones:[milestone('Super Gold Chance',30),milestone('Ultra Gold Chance',10),
     milestone('Crit Chance',30),milestone('Super Crit Chance',20),milestone('Ultra Crit Chance',15)]}]);

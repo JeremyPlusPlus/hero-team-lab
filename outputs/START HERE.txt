@@ -27,10 +27,13 @@ The first hero needs the fewest estimated boss kills for the next 3,000 ranks.
 Select a hero and rank range to see its suggested team and XP synergies.
 On Windows, double-click Export-IdleHeroTD.cmd in the extracted folder.
 It writes your .reg export next to the script and prints the filename.
-To use your account, choose Experience, then Import that .reg file.
-Select the XP preset and Load XP Team A. You can also enter permanent
-ranks and completed ascensions under My ascensions. Use XP per boss at
-one level or Global milestones for the other comparisons.
+In any focus, choose Import, open the .reg file, set the live synergy
+event and choose Apply account stats. Your lineups stay in place. Run
+Suggest team to search with your owned heroes, ascensions and upgrades.
+Who to level next uses your account XP baseline and purchased synergy
+reductions. Check temporary effects, skill tooltips and combat settings
+against your game. To also load a Snow Fort preset, import from Gold
+or Experience and choose Load Gold Team A or Load XP Team A.
 
 In either lineup, click a hero name and type part of the name to find a
 replacement. For example, type bal and press Enter to choose Ballista.

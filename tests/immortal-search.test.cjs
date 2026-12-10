@@ -38,6 +38,21 @@ function load() {
   return window.HeroEngine;
 }
 
+test('Immortal team search respects available cards for damage dealers, supports, locks and mandatory buffs', () => {
+  const E=load(), settings={snowFort:false,heroCopies:{wizard:1,witch:0,other:2}};
+  const trial=[slot('wizard'),slot('wizard'),slot('witch')];
+  const config=damageConfig('mage'), roster=['wizard','witch','other'];
+  const result=E.optimizeImmortalTeam(trial,settings,config,roster);
+  assert.deepEqual(Array.from(result.team,s=>s.id).sort(),['other','other','wizard']);
+  assert.throws(()=>E.optimizeImmortalTeam([slot('witch',100,true)],settings,config,roster),/does not own witch/);
+  assert.throws(()=>E.optimizeImmortalTeam(trial,{...settings,heroCopies:{warlock:0}},{...config,buffTeam:'deploy'},roster),/does not own warlock/);
+  const largerTeam=[...trial,slot('wizard'),slot('witch'),slot('ranger')];
+  const limited=E.optimizeImmortalTeam(largerTeam,{snowFort:false,heroCopies:{wizard:1,witch:1}},config,ids);
+  assert.equal(limited.exact,false);
+  assert.equal(limited.team.filter(s=>s.id==='wizard').length,1);
+  assert.equal(limited.team.filter(s=>s.id==='witch').length,1);
+});
+
 test('all four small-roster searches match exhaustive legal roster and tile combinations', () => {
   const E = load(), team = [slot('other',30),slot('other',3)], before = JSON.stringify(team);
   const tiles = ['normal','damage','skill','milestone','synergy'];

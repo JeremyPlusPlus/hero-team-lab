@@ -245,6 +245,12 @@ function fixture() {
   return saved;
 }
 
+function registryExport(save) {
+  const packed = require('node:zlib').gzipSync(JSON.stringify(save)).toString('base64');
+  const hex = Array.from(Buffer.from(packed + '\0'), byte => byte.toString(16).padStart(2, '0')).join(',');
+  return Buffer.from('\ufeffWindows Registry Editor Version 5.00\r\n[HKEY_CURRENT_USER\\Software\\Swell Games LLC\\IdleHeroTD]\r\n"NewUserData"=hex:' + hex, 'utf16le');
+}
+
 function legacySettingsAfterMigration(settings) {
   return {...settings, milestoneScale: settings.milestoneScale / 1.5, defaultMilestoneLevel: 5};
 }
@@ -2030,15 +2036,121 @@ test('reported pre-team Gold and Damage chance defaults migrate once and keep in
   await app.focus('experience'); assert.equal(app.elements.get('chance-reference').hidden, true);
 });
 
+test('importing account stats works without a Snow Fort preset and feeds existing teams, suggestions and XP rankings', async () => {
+  const initial = fixture();
+  initial.focus = 'damage';
+  initial.settings.experienceReference = load().state().settings.experienceReference;
+  const app = load(initial);
+  const before = app.state();
+  const prefabs = Array(28).fill(null);
+  prefabs[27] = {rank:3200, numCards:2, ascensionLevel:2, ascMilestoneBonus:3, rankSkillPower:4,
+    rankSkillPower2:1, rankSuperGoldChance:6, rankUltraGoldChance:2, rankSuperExpChance:3,
+    rankSuperExpAmount:4, rankKillExp:3, rankKillExp2:5, rankBossExp:1, skillMasteryTotalCompletions:5,
+    rankAttSpeed:4, rankCritChance:3, rankSuperCritChance:2, rankUltraCritChance:1};
+  const save = {listHeroDataPrefabs:prefabs, supTechLevelMilestones:4, prestigeSkillPower:9,
+    techCritChance:16, researchCritChance:5, tournSuperCritChance:12, runeUltraCritChance:5,
+    statHighestWave:26000, map2Slots_milestoneBonus:4, map2Slots_synergyBonus:3, map2Slots_skillPowerPct:7,
+    prestigeBonusExpChance:1, tournBonusExpChance:4, ultimusUltraExpChance:2, ticketUltraExpChance:3,
+    runeUltraExpChance:5, lbIconMastery6:true, researchBonusExpAmt:10, ultimusUltraExpAmount:4, researchKillExp:37,
+    runeMasterSkillPowerPct:12, spellHeroSkillPower:6, prestigeBonusGoldChance:15, prestigeUltraGoldChance:4};
+  const file = registryExport(save);
+  await app.openRegistryBytes(file);
+  assert.equal(app.elements.get('gold-save-import').hidden, false);
+  await app.click('gold-save-cancel');
+  assert.deepEqual(app.state(), before);
+  await app.openRegistryBytes(file);
+  await app.click('game-save-account-apply');
+  const imported = app.state();
+  assert.equal(imported.focus, 'damage');
+  assert.deepEqual(imported.focusTeams, before.focusTeams);
+  assert.deepEqual(imported.immortal.teams, before.immortal.teams);
+  assert.equal(imported.immortal.config.heroSpeedRanks.archer,4);
+  assert.deepEqual(imported.immortal.config.heroCritRanks.archer,{normal:3,super:2,ultra:1});
+  assert.deepEqual(imported.settings.damageCritRanks.archer,{normal:3,super:2,ultra:1});
+  const damageReference={critChance:21,superChance:12,ultraChance:3};
+  for (const focus of ['damage','damageBuffSwap']) {
+    assert.deepEqual(imported.settings.chanceReferences[focus].totals,[21,12,3]);
+  }
+  assert.deepEqual(imported.supportRanking.damageReference,damageReference);
+  assert.equal(Number(app.elements.get('support-ultra-crit-chance').value),3);
+  assert.deepEqual(imported.allowed, before.allowed);
+  assert.equal(before.supportRanking.xpAssumeReduction, true);
+  assert.equal(imported.supportRanking.xpAssumeReduction, false);
+  assert.equal(imported.settings.milestoneScale, 1.2);
+  assert.deepEqual(imported.settings.heroCopies, {archer:2});
+  assert.deepEqual(imported.settings.accountMapTiles, {milestoneTilePercent:8, synergyTilePercent:3, skillTilePercent:14});
+  assert.deepEqual(imported.settings.heroRanks, {archer:3200});
+  assert.deepEqual(imported.settings.heroAscensionCounts, {archer:2});
+  assert.equal(imported.settings.heroAscensions.archer.milestoneLevel, 3);
+  assert.deepEqual(imported.settings.chanceReferences.gold.totals, [15,4]);
+  assert.deepEqual(imported.settings.goldGameProfile.heroChances.archer, [6,2]);
+  assert.equal(imported.settings.experienceReference, null);
+  const experience = {superChance:5, ultraChance:13, superAmount:1.5, ultraAmount:1.4,
+    heroAttributes:{archer:{superChance:3,superAmount:4,rankFlat:3,rankProgressive:5,bossExp:1}}};
+  assert.deepEqual(imported.settings.accountExperience, experience);
+  assert.equal(imported.settings.experienceBaseRankXp,137);
+  const skillPower = {accountFlat:9, runePercent:12, spellLevel:6, heroAttributes:{archer:{primary:4,secondary:1}}};
+  assert.deepEqual(imported.settings.experienceSkillPowerProfile, skillPower);
+  assert.deepEqual(imported.settings.experienceMasteryCompletions, {archer:5});
+  assert.equal(app.evaluationCalls.at(-1).settings.milestoneScale, 1.2);
+  await app.click('optimize-a'); await app.flush();
+  assert.equal(app.optimizationCalls.at(-1).settings.heroAscensions.archer.milestoneLevel, 3);
+  await app.focus('gold');
+  await app.click('optimize-a'); await app.flush();
+  assert.deepEqual(app.optimizationCalls.at(-1).settings.goldGameProfile.heroChances.archer, [6,2]);
+  const reopened = load(await app.export());
+  assert.deepEqual(reopened.state().supportRanking.damageReference,damageReference);
+  assert.deepEqual(reopened.state().settings.damageCritRanks.archer,{normal:3,super:2,ultra:1});
+  assert.deepEqual(reopened.state().settings.chanceReferences.damageBuffSwap.totals,[21,12,3]);
+  await reopened.focus('experience'); await settleRankings();
+  const climb = reopened.xpClimbCalls.at(-1);
+  assert.deepEqual(climb.settings.accountExperience, experience);
+  assert.equal(climb.settings.experienceReference, null);
+  assert.deepEqual(climb.settings.experienceSkillPowerProfile, skillPower);
+  assert.equal(climb.settings.assumeAllSynergyReductions, false);
+  assert.deepEqual(climb.settings.heroAscensionCounts, {archer:2});
+  assert.deepEqual(climb.settings.heroCopies, {archer:2});
+  await reopened.click('optimize-a'); await reopened.flush();
+  assert.deepEqual(reopened.optimizationCalls.at(-1).settings.experienceMasteryCompletions, {archer:5});
+
+  const nextAccount = {listHeroDataPrefabs:[{rank:1, numCards:0, ascensionLevel:0}],
+    map1PresetNames:['Unsupported style'],
+    map1Preset1HeroData:[{heroId:0, placementNum:0, level:8, combatStyle:999}]};
+  const beforeReplacement = reopened.state().focusTeams;
+  await reopened.openRegistryBytes(registryExport(nextAccount));
+  assert.equal(reopened.elements.get('gold-save-apply').disabled, true);
+  await reopened.click('game-save-account-apply'); await settleRankings();
+  assert.deepEqual(reopened.state().focusTeams, beforeReplacement);
+  assert.deepEqual(reopened.state().settings.heroRanks, {militia:1});
+  assert.deepEqual(reopened.state().settings.heroAscensionCounts, {militia:0});
+  assert.deepEqual(reopened.state().settings.chanceReferences.gold.totals, [0,0]);
+  assert.deepEqual(reopened.state().settings.chanceReferences.damage.totals,[0,0,0]);
+  assert.deepEqual(reopened.state().supportRanking.damageReference,{critChance:0,superChance:0,ultraChance:0});
+  assert.equal(reopened.state().settings.damageCritRanks.archer,undefined);
+  assert.deepEqual(reopened.state().settings.goldGameProfile.heroChances, {militia:[0,0]});
+  assert.deepEqual(reopened.state().settings.accountMapTiles, {milestoneTilePercent:0, synergyTilePercent:0, skillTilePercent:0});
+  const refreshed = reopened.xpClimbCalls.at(-1).settings;
+  assert.deepEqual(refreshed.accountExperience, {superChance:0,ultraChance:0,superAmount:1,ultraAmount:1,
+    heroAttributes:{militia:{superChance:0,superAmount:0,rankFlat:0,rankProgressive:0,bossExp:0}}});
+  assert.deepEqual(refreshed.heroRanks, {militia:1});
+  assert.deepEqual(refreshed.heroCopies, {militia:0});
+  assert.deepEqual(refreshed.experienceSkillPowerProfile, {accountFlat:0,runePercent:0,spellLevel:0,heroAttributes:{}});
+  assert.deepEqual(refreshed.experienceMasteryCompletions, {});
+});
+
 test('a registry import populates Gold A and keeps the recalculated chances across reload and export', async () => {
   const app = load();
+  await app.focus('gold');
   const initial = app.state();
   const ids = ['rogue','hunter','sovereign','rogue','elementalist','rogue','crusader','paladin','sorcerer','paladin'];
   const team = ids.map(id => slot(id, 16000));
   team[6].tile = 'experience';
   const preset = {name:'GoldPush', team, attackerIndex:6, heroChances:{crusader:[10,10], scout:[0,0]}};
+  const skillPower = {accountFlat:7, runePercent:3, spellLevel:1, heroAttributes:{}};
   const data = {presets:[{name:'Other', team:[], unsupportedReason:'Unsupported style'}, preset],
     accountGold:{superChance:45, ultraChance:48}, heroAscensions:{rogue:{milestoneLevel:5}},
+    accountExperience:{superChance:7,ultraChance:0,superAmount:1,ultraAmount:1,heroAttributes:{}},
+    heroChances:{crusader:[3,3]}, experienceSkillPowerProfile:skillPower,
     heroAscensionCounts:{rogue:2}, heroRanks:{rogue:5000},
     settings:{milestoneScale:1.875}, milestoneTilePercent:20, synergyTilePercent:10, skillTilePercent:20};
   await app.openGameSave(data);
@@ -2057,6 +2169,7 @@ test('a registry import populates Gold A and keeps the recalculated chances acro
   assert.deepEqual(saved.focusTeams.gold.teams.b, initial.focusTeams.gold.teams.b);
   assert.deepEqual(saved.settings.chanceReferences.gold.totals, [45,48]);
   assert.deepEqual(saved.settings.goldGameProfile.heroChances.crusader, [10,10]);
+  assert.deepEqual(saved.settings.experienceSkillPowerProfile, skillPower);
   const report = instance => instance.elements.get('chance-reference-report').innerHTML;
   assert.match(report(app), /data-chance-total-1="a" title="85">85%/);
   const reopened = load(saved);
@@ -3148,6 +3261,9 @@ test('Experience registry imports use the selected preset, permanent rank and bo
   const preset = {name:'XP Team',team,attackerIndex:0};
   const data = {presets:[{name:'GoldPush',team:[],unsupportedReason:'Unsupported style'}],
     experiencePresets:[{name:'Other Snow Fort team',team:[],unsupportedReason:'Unknown style'},preset],
+    accountGold:{superChance:11,ultraChance:8}, heroChances:{archer:[3,2]},
+    accountExperience:{superChance:0,ultraChance:0,superAmount:1,ultraAmount:1,heroAttributes:{}},
+    experienceSkillPowerProfile:{accountFlat:0,runePercent:0,spellLevel:0,heroAttributes:{}},
     heroAscensions:{archer:{milestoneLevel:2}},heroAscensionCounts:{archer:2,veteran:4,ballista:3},
     heroRanks:{archer:5100,veteran:4501,ballista:1075},settings:{milestoneScale:1.875},
     experienceSettings:{experienceMilestoneTilePercent:14,experienceSynergyTilePercent:0},
@@ -3164,6 +3280,8 @@ test('Experience registry imports use the selected preset, permanent rank and bo
   const saved=app.state(), panel=saved.focusTeams.experience;
   assert.equal(saved.focus,'experience');
   assert.equal(panel.names.a,'XP Team');
+  assert.deepEqual(saved.settings.goldGameProfile.heroChances.archer,[3,2]);
+  assert.deepEqual(saved.settings.chanceReferences.gold.totals,[11,8]);
   assert.equal(panel.levelingTargets.a,2);
   assert.equal(panel.experienceOptions.a.supportLevel,14575);
   assert.equal(panel.experienceOptions.a.attacker,'best');
@@ -3233,9 +3351,7 @@ test('a registry preset loads Skill Power attributes into XP evaluations, rankin
   const save={listHeroDataPrefabs:prefabs,map1PresetNames:['XP','XP conflicting'],
     map1Preset1HeroData:[archer,druid],map1Preset2HeroData:[archer,druid,slotData(27,2,1,28)],
     prestigeSkillPower:12,runeMasterSkillPowerPct:10,spellHeroSkillPower:25};
-  const packed=require('node:zlib').gzipSync(JSON.stringify(save)).toString('base64');
-  const hex=Array.from(Buffer.from(packed+'\0'),b=>b.toString(16).padStart(2,'0')).join(',');
-  const registry=Buffer.from('\ufeffWindows Registry Editor Version 5.00\r\n[HKEY_CURRENT_USER\\Software\\Swell Games LLC\\IdleHeroTD]\r\n"NewUserData"=hex:'+hex,'utf16le');
+  const registry=registryExport(save);
   await app.openRegistryBytes(registry);
   await app.click('gold-save-apply'); await settleRankings();
   const profile={accountFlat:12,runePercent:10,spellLevel:25,heroAttributes:{archer:{primary:7,secondary:4}}};

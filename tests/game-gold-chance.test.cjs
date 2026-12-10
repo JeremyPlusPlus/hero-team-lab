@@ -65,6 +65,20 @@ test('saved placement percentages multiply the owner’s chance before rounding;
   }
 });
 
+test('the account tile and Gold chance profile apply one multiplier to an imported synergy tile', () => {
+  const withScout = team.map((slot,i) => i === 8 ? {...slot,id:'scout'} : slot);
+  const accountMapTiles = {milestoneTilePercent:4,synergyTilePercent:7,skillTilePercent:0};
+  const s = {...settings,accountMapTiles,goldGameProfile:{...profile,...accountMapTiles}};
+  const report = E.evaluate(withScout,s);
+  const expected = Math.round(7 * 1.1**10 * 1.05**3 * 1.1 * 1.25 * 1.07);
+  const chance = report.effects.find(e => e.kind==='synergy' && e.ownerId==='scout' && e.type==='Ultra Gold Chance');
+  assert.equal(chance.value,expected);
+  near(E.makeScorer(s,'gold',team)(withScout),report.metrics.gold);
+  const captured = E.captureChanceReference(withScout,s,'gold',[500,100]);
+  assert.equal(captured.captureSettings.accountMapTiles.synergyTilePercent,7);
+  assert.equal(captured.captureSettings.accountMapTiles.skillTilePercent,0);
+});
+
 test('captured comparisons keep already-counted ranks and all manual calculations stay available', () => {
   const captured = E.captureChanceReference(team,settings,'gold',[500,100]);
   const recorded = {...settings,chanceReferences:{gold:captured}};

@@ -24,6 +24,25 @@ const slot = (id, level = 25, tile = 'normal', locked = false) => ({id,level,til
 const neutral = {milestoneScale:1,synergyScale:1,grandMaster:false,snowFort:true,accountSynergyBoosts:false};
 const tags = {archerExperienceTag:'archer',hunterGoldTag:'hunter'};
 
+test('imported Snow Fort tile strengths drive displayed and suggested Tag scores, including unpurchased tiles', () => {
+  const E = load([{id:'archer'}, {id:'hunter',synergies:[synergy(100,true,['archer'])]},
+    {id:'support',milestones:[milestone(50,true)]}]);
+  const team = [slot('archer',25,'skill'),slot('hunter',25,'synergy'),slot('support',25,'milestone')];
+  for (const [milestoneTilePercent,synergyTilePercent,skillTilePercent,expected] of [[6,4,12,176],[0,0,0,150]]) {
+    const accountMapTiles = {milestoneTilePercent,synergyTilePercent,skillTilePercent};
+    const settings = {...neutral,accountMapTiles};
+    const report = E.evaluate(team,settings);
+    assert.equal(report.metrics.archerExperienceTag,expected);
+    assert.equal(E.makeScorer(settings,'archerExperienceTag',team)(team),expected);
+    const suggested = E.optimizePlacements(team,settings,'archerExperienceTag');
+    assert.equal(suggested.score,E.evaluate(suggested.team,settings).metrics.archerExperienceTag);
+    assert.equal(E.settingsFor(settings).experienceSynergyTilePercent,synergyTilePercent);
+    assert.equal(E.settingsFor({...settings,experienceSynergyTilePercent:30}).experienceSynergyTilePercent,30);
+    assert.equal(E.settingsFor({...settings,damageSkillTileBoost:0}).damageSkillTileBoost,0);
+  }
+  assert.equal(E.normalizeAccountMapTiles({milestoneTilePercent:6,synergyTilePercent:-1,skillTilePercent:12}),null);
+});
+
 test('real Archer and Hunter personal milestones raise Tag scores at their exact unlock levels', () => {
   const engine = load();
   const settings = {...neutral, snowFort:false, maxTier:0};

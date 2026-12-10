@@ -14,6 +14,12 @@
     energy: ['Super Energy Chance', 'Ultra Energy Chance'],
     experience: ['Super Exp Chance', 'Ultra Exp Chance']
   };
+  // Base Crit Chance from the Windows hero prefabs (Steam build 26180061).
+  const innateCritChance = {
+    militia: 1, viking: 3, ninja: 8, assassin: 5, peacekeeper: 5, samurai: 5, paladin: 3, gladiator: 1, berserker: 5, chieftain: 5, champion: 3, warlord: 3, praetorian: 5, titan: 5,
+    apprentice: 1, druid: 1, sorcerer: 1, witch: 5, wizard: 1, elementalist: 1, battlemage: 5, spelldancer: 1, skymage: 1, warlock: 3, templar: 1, necromancer: 1, sovereign: 1, dicemaster: 5,
+    scout: 3, hunter: 3, forester: 3, archer: 1, ranger: 5, arbalest: 1, sniper: 3, rogue: 3, ballista: 3, crusader: 1, captain: 1, warden: 5, deadeye: 5, veteran: 3
+  };
   const damageFactors = ['Damage','Attack Speed','Crit Damage','Super Crit Damage','Ultra Crit Damage','Damage Taken','Triple Shot Damage'];
   const speedStat=damageFactors.indexOf('Attack Speed'),volleyStat=damageFactors.indexOf('Triple Shot Damage');
   const splashStat=damageFactors.length,damageChanceStart=splashStat+1;
@@ -107,7 +113,7 @@
   const defaults = {maxTier: 9, synergyScale: 1, milestoneScale: 1.875, defaultMilestoneLevel: 0, overflowRate: 5, baseOverflow: 0, baseEnergy: 10000,
     requirementReduction: 0, damageHero: null, goldHero: null, experienceHero: null, experienceVeteranStacks: 100, experienceBaseRankXp: 100, experienceSupportLevel: 15000, experienceReference: null, chanceReferences: null, requiredHeroes: [], ultraExpMode: 'exclude', grandMaster: true, grandMasterStacking: 'multiply', synergyGrandMasterStacking: 'multiply',
     experienceOptimizeSupportStyles:false, experienceTile:20, experienceMilestoneTilePercent:20, experienceSynergyTilePercent:10,
-    experienceSkills:true, experienceSkillPowerMode:null, experienceSkillPowerProfile:null, experienceSkillPowerSpell:false,
+    experienceSkills:true, experienceSkillPowerMode:null, experienceSkillPowerProfile:null, experienceSkillPowerSpell:false, accountExperience:null,
     heroAscensionCounts:{}, experienceArcherBonus:13240, experienceArcherMasteryPerWave:0.65, experienceWave:75000, experienceArcherCoverage:100,
     experienceBallistaBonus:3865, experienceBallistaMasteryPerStack:6.5, experienceBallistaStacks:100,
     experienceVeteranSuperChance:149.2, experienceVeteranShareChance:365.5, experienceVeteranSuperAmountPerStack:16.26,
@@ -115,7 +121,7 @@
     archerTagBasePower:0, hunterTagBasePower:0,
     heroSynergyDefault: 0, heroSynergyCrusader: 0, heroSynergyWarden: 0, heroAscensions: {},
     synergyGlobalBonus1: 5, synergyGlobalBonus2: 5, synergyGlobalBonus3: 5,
-    snowFort: true, mapT56:115, mapT7:77, mapMastery:33, mapAttackSpeed:-20,
+    snowFort: true, mapT56:115, mapT7:77, mapMastery:33, mapAttackSpeed:-20, accountMapTiles:null, damageCritRanks:null,
     goldSkills:true, goldKillGoldTile:2475, goldRogueBonus:8070, goldHunterBonus:28720,
     goldSovereignChance:325.8, goldSovereignAmount:1629, goldCrusaderBonus:6420, goldCrusaderMastery:20.6, goldCrusaderAttacks:1,
     goldMimicFarming:false, goldMimicGoldBonus:340, goldWaveBossGoldBonus:0, goldGameProfile:null,
@@ -156,17 +162,31 @@
     return Math.min(maxTier,experienceTierLevels.filter(start => start <= level).length);
   }
   const supportStyleIds=['grandMaster','tycoon','magnate'];
-  function xpPermanentRank(slot,levelerId,s) {
-    if (s.experienceLevelerRank == null) return slot.level;
-    return slot.id===levelerId ? s.experienceLevelerRank : s.heroRanks?.[slot.id] ?? slot.level;
+  function usesPermanentXpRanks(s) {
+    return s.experienceLevelerRank!=null || !!s.accountExperience;
+  }
+  function xpPermanentRank(slot,levelerId,s,levelerRank) {
+    if (slot.id===levelerId) return s.experienceLevelerRank ?? levelerRank ?? slot.level;
+    return usesPermanentXpRanks(s) ? s.heroRanks?.[slot.id] ?? slot.level : slot.level;
   }
   function xpEligibleCounts(team,levelerId,s) {
+    const levelerRank=team[s.experienceLeveler]?.level;
     return experienceTierLevels.slice(0,s.maxTier).map(minimum=>
-      countsFor(team.filter(slot=>xpPermanentRank(slot,levelerId,s)>=minimum)));
+      countsFor(team.filter(slot=>xpPermanentRank(slot,levelerId,s,levelerRank)>=minimum)));
+  }
+  function teamSynergyCheck(team,s) {
+    const counts=countsFor(team);
+    const maxRank=experienceTierLevels[s.maxTier-1]??0;
+    if (!s.accountExperience || team.every(slot=>xpPermanentRank(slot,null,s)>=maxRank)) {
+      return (slot,effect)=>synergyActive(slot.id,effect,counts,s);
+    }
+    const eligible=xpEligibleCounts(team,null,s);
+    return (slot,effect)=>xpPermanentRank(slot,null,s)>=experienceTierLevels[effect.tier-1]
+      && synergyActive(slot.id,effect,eligible[effect.tier-1],s);
   }
   function supportStyleOptions(team,id,s={}) {
     const level=Math.min(...team.filter(slot=>slot.id===id).map(slot=>xpPermanentRank(slot,null,s)));
-    const first=s.experienceLevelerRank!=null && level<4500 ? 'none' : 'grandMaster';
+    const first=usesPermanentXpRanks(s) && level<4500 ? 'none' : 'grandMaster';
     return [first,...(level>=1250?['tycoon']:[]),...(level>=4000?['magnate']:[])];
   }
   function assignSupportStyle(team,id,styleId) {
@@ -231,8 +251,15 @@
       effectiveMilestoneScale:s.milestoneScale*bonusScale*eventMilestoneScale,
       effectiveSynergyScale:s.synergyScale*synergyBonusScale*eventSynergyScale};
   }
+  const defaultMapTiles = {milestoneTilePercent:20, synergyTilePercent:10, skillTilePercent:20};
+  function normalizeAccountMapTiles(input) {
+    if (!input || typeof input !== 'object') return null;
+    const {milestoneTilePercent, synergyTilePercent, skillTilePercent} = input;
+    if (![milestoneTilePercent, synergyTilePercent, skillTilePercent].every(value => Number.isFinite(value) && value >= 0 && value <= 1e9)) return null;
+    return {milestoneTilePercent, synergyTilePercent, skillTilePercent};
+  }
   function mapFor(s) {
-    return {name:s.snowFort?'Snow Fort':'None',enabled:s.snowFort,
+    return {name:s.snowFort?'Snow Fort':'None',enabled:s.snowFort,...(s.accountMapTiles || defaultMapTiles),
       tier56:s.snowFort?1+s.mapT56/100:1,tier7:s.snowFort?1+s.mapT7/100:1,
       mastery:s.snowFort?1+s.mapMastery/100:1,attackSpeed:s.snowFort?1+s.mapAttackSpeed/100:1};
   }
@@ -242,7 +269,7 @@
     const milestoneLevel = ascension?.milestoneLevel ?? settings.defaultMilestoneLevel;
     const milestoneRatio = 1 + milestoneLevel / 10;
     const milestone=style.milestoneScale*style.eventMilestoneScale
-      *(style.bonusScale+(map.enabled && slot.tile==='milestone'?0.2:0))*milestoneRatio;
+      *(style.bonusScale+(map.enabled && slot.tile==='milestone'?map.milestoneTilePercent/100:0))*milestoneRatio;
     const inheritedBonus=slot.id==='crusader'?settings.heroSynergyCrusader
       :slot.id==='warden'?settings.heroSynergyWarden:settings.heroSynergyDefault;
     const ownerBonus=ascension?.synergyLevel === undefined ? inheritedBonus : 5*ascension.synergyLevel;
@@ -253,7 +280,7 @@
       ?(1+settings.synergyGlobalBonus1/100)*(1+settings.synergyGlobalBonus2/100)*(1+settings.synergyGlobalBonus3/100):1;
     // Owner bonuses multiply only this owner's emitted effects, regardless of team size.
     const synergy=(style.effectiveSynergyScale/style.synergyBonusScale)
-      *(style.synergyBonusScale+(map.enabled && slot.tile==='synergy'?0.1:0))*ownerSynergy*accountGlobalSynergy;
+      *(style.synergyBonusScale+(map.enabled && slot.tile==='synergy'?map.synergyTilePercent/100:0))*ownerSynergy*accountGlobalSynergy;
     const scales = {milestone,synergy,ownerSynergy,accountGlobalSynergy,accountTier12,accountTier34,
       tier12:synergy*accountTier12,tier34:synergy*accountTier34,
       tier56:synergy*map.tier56,tier7:synergy*map.tier7};
@@ -272,7 +299,7 @@
       scales.goldChanceMilestone = style.effectiveMilestoneScale * milestoneRatio
         * (milestoneTile ? 1 + settings.goldGameProfile.milestoneTilePercent / 100 : 1);
       scales.goldChanceSynergyTileRatio = synergyTile
-        ? (1 + settings.goldGameProfile.synergyTilePercent / 100) * style.synergyBonusScale / (style.synergyBonusScale + 0.1) : 1;
+        ? (1 + settings.goldGameProfile.synergyTilePercent / 100) * style.synergyBonusScale / (style.synergyBonusScale + map.synergyTilePercent/100) : 1;
     }
     return scales;
   }
@@ -377,8 +404,8 @@
       heroChances[id] = pair.slice();
     }
     const {milestoneTilePercent, synergyTilePercent, skillTilePercent = 20} = input;
-    if (![milestoneTilePercent, synergyTilePercent, skillTilePercent].every(value => Number.isFinite(value) && value >= 0 && value <= 1e9)) return null;
-    return {heroChances,milestoneTilePercent,synergyTilePercent,skillTilePercent};
+    const tiles = normalizeAccountMapTiles({milestoneTilePercent,synergyTilePercent,skillTilePercent});
+    return tiles ? {heroChances,...tiles} : null;
   }
   function normalizeHeroIntegerMap(input) {
     if (!input || typeof input !== 'object' || Array.isArray(input)) return {};
@@ -397,15 +424,70 @@
     }
     return {accountFlat:input.accountFlat,runePercent:input.runePercent,spellLevel:input.spellLevel,heroAttributes};
   }
+  function normalizeAccountExperience(input) {
+    if (!input || typeof input!=='object' || Array.isArray(input)) return null;
+    const {superChance,ultraChance,superAmount,ultraAmount} = input;
+    if (![superChance,ultraChance].every(n=>Number.isFinite(n) && n>=0 && n<=1e9) ||
+        ![superAmount,ultraAmount].every(n=>Number.isFinite(n) && n>=1 && n<=1e100)) return null;
+    const heroAttributes = {};
+    if (input.heroAttributes !== undefined) {
+      if (!input.heroAttributes || typeof input.heroAttributes!=='object' || Array.isArray(input.heroAttributes)) return null;
+      for (const [id,attributes] of Object.entries(input.heroAttributes)) {
+        if (!heroMap.has(id)) continue;
+        if (!attributes || typeof attributes!=='object' || Array.isArray(attributes)) return null;
+        const {superChance=0,superAmount=0,rankFlat=0,rankProgressive=0,bossExp=0}=attributes;
+        if (![superChance,superAmount,rankFlat,rankProgressive,bossExp].every(n=>Number.isSafeInteger(n) && n>=0 && n<=1e9)) return null;
+        heroAttributes[id]={superChance,superAmount,rankFlat,rankProgressive,bossExp};
+      }
+    }
+    return {superChance,ultraChance,superAmount,ultraAmount,heroAttributes};
+  }
+  function normalizeDamageCritRanks(input) {
+    if (!input || typeof input!=='object' || Array.isArray(input)) return null;
+    const all={};
+    for (const [id,profile] of Object.entries(input)) {
+      if (!heroMap.has(id) || !profile || typeof profile!=='object' || Array.isArray(profile)) continue;
+      for (const tier of ['normal','super','ultra']) {
+        const raw=profile[tier];
+        if (typeof raw!=='number' && typeof raw!=='string') continue;
+        const rank=Math.floor(Number(raw));
+        if (Number.isFinite(rank) && rank>0) (all[id]??={})[tier]=Math.min(rank,10);
+      }
+    }
+    return all;
+  }
+  function heroCritChances(id,ranks) {
+    const hero=ranks[id];
+    return [(innateCritChance[id]??0)+(hero?.normal??0),hero?.super??0,hero?.ultra??0];
+  }
+  function experienceAttributeBonuses(slot,levelerId,s,levelerRank) {
+    const attributes=s.accountExperience?.heroAttributes[slot.id];
+    if (!attributes) return null;
+    const rank=s.heroAscensionCounts[slot.id]?xpPermanentRank(slot,levelerId,s,levelerRank):Infinity;
+    const progressive=rank>=50?attributes.rankProgressive:0;
+    return {personalRank:2*attributes.rankFlat,globalRank:progressive*(progressive+1)/2,
+      bossExp:rank>=1000?10*attributes.bossExp:0,superChance:rank>=500?attributes.superChance:0,
+      superAmount:rank>=500?2*attributes.superAmount:0};
+  }
   function settingsFor(input = {}) {
     const s = {...defaults, ...input};
+    s.accountMapTiles = normalizeAccountMapTiles(s.accountMapTiles);
+    if (s.accountMapTiles) {
+      s.experienceMilestoneTilePercent = input.experienceMilestoneTilePercent ?? s.accountMapTiles.milestoneTilePercent;
+      s.experienceSynergyTilePercent = input.experienceSynergyTilePercent ?? s.accountMapTiles.synergyTilePercent;
+      s.damageSkillTileBoost = input.damageSkillTileBoost ?? s.accountMapTiles.skillTilePercent;
+    }
     s.heroAscensions = normalizeHeroAscensions(s.heroAscensions);
     s.heroAscensionCounts = normalizeHeroIntegerMap(s.heroAscensionCounts);
     s.experienceSkillPowerProfile=normalizeExperienceSkillPowerProfile(s.experienceSkillPowerProfile);
     s.experienceSkillPowerMode=s.experienceSkillPowerMode==='lineup'||(s.experienceSkillPowerMode!=='captured'&&s.experienceSkillPowerProfile)?'lineup':'captured';
     s.experienceSkillPowerSpell=s.experienceSkillPowerSpell===true;
-    if (s.experienceLevelerRank!=null) {
-      if (!Number.isInteger(s.experienceLevelerRank) || s.experienceLevelerRank<1) throw new Error('Choose a positive permanent rank for the leveling hero.');
+    s.accountExperience = normalizeAccountExperience(s.accountExperience);
+    s.damageCritRanks = normalizeDamageCritRanks(s.damageCritRanks);
+    if (s.experienceLevelerRank!=null && (!Number.isInteger(s.experienceLevelerRank) || s.experienceLevelerRank<1)) {
+      throw new Error('Choose a positive permanent rank for the leveling hero.');
+    }
+    if (s.accountExperience || s.experienceLevelerRank!=null) {
       s.heroRanks=normalizeHeroIntegerMap(s.heroRanks);
       s.experienceMasteryCompletions=Object.fromEntries(Object.entries(normalizeHeroIntegerMap(s.experienceMasteryCompletions))
         .map(([id,count])=>[id,Math.min(10,count)]));
@@ -552,6 +634,10 @@
         normalizeHeroAscensions(input.captureSettings.heroAscensions);
       if (input.captureSettings.goldGameProfile) out.captureSettings.goldGameProfile =
         normalizeGoldGameProfile(input.captureSettings.goldGameProfile);
+      if (input.captureSettings.accountMapTiles) out.captureSettings.accountMapTiles =
+        normalizeAccountMapTiles(input.captureSettings.accountMapTiles);
+      if (input.captureSettings.damageCritRanks) out.captureSettings.damageCritRanks =
+        normalizeDamageCritRanks(input.captureSettings.damageCritRanks);
     }
     return out;
   }
@@ -617,7 +703,7 @@
       const receipt=experienceChanceFor(added[0],added[1],s,bonuses['Super Exp Amount']??1,bonuses['Ultra Exp Amount']??1,true);
       const totals=[receipt.totalSuperChance,receipt.totalUltraChance];
       return {...receipt,types:chances.experience.slice(),totals,added,excess:totals.map(value=>Math.max(0,value-100)),
-        factor:receipt.overflowFactor,baseOverflow:s.baseOverflow,mode:s.experienceReference?'recorded':'legacy',
+        factor:receipt.overflowFactor,baseOverflow:s.baseOverflow,mode:s.experienceReference?'recorded':s.accountExperience?'preTeam':'legacy',
         reference:s.experienceReference,baselineOverflowFactor:experienceBaselineOverflow(s),expectedRolls:true};
     }
     return chanceForValues(chances[metric].map(type=>bonuses[type]||0),s,focus,rolls);
@@ -685,7 +771,7 @@
   // Their unknown account/lineup context is already included: do not multiply
   // them again by Grand Masters, milestones, synergies or the event.
   function goldSkillTileMultiplier(s) {
-    return 1 + (s.goldGameProfile?.skillTilePercent ?? 20) / 100;
+    return 1 + (s.goldGameProfile?.skillTilePercent ?? s.accountMapTiles?.skillTilePercent ?? 20) / 100;
   }
   function goldSkillsFor(team, s) {
     const result={enabled:s.goldSkills,skills:[],killGoldMultiplier:1,superGoldAmountMultiplier:1,superGoldChance:0};
@@ -962,9 +1048,9 @@
   }
   function damageRankingReference(input = {}) {
     return {
-      critChance: rankingReferenceNumber(input?.critChance, 241),
-      superChance: rankingReferenceNumber(input?.superChance, 258),
-      ultraChance: rankingReferenceNumber(input?.ultraChance, 120)
+      critChance: rankingReferenceNumber(input?.critChance, 241, 0),
+      superChance: rankingReferenceNumber(input?.superChance, 258, 0),
+      ultraChance: rankingReferenceNumber(input?.ultraChance, 120, 0)
     };
   }
   function withRankingSpillover(reference, chanceKeys, rate) {
@@ -972,8 +1058,9 @@
     return {...reference, excessPoints, spilloverFactor: 1 + rate * excessPoints / 100};
   }
   function rankingOverflow(focus, reference, bonuses, rate) {
-    const addedPoints = chances[focus].reduce((sum, type) => sum + (bonuses[type] || 0), 0);
-    return reference.spilloverFactor + rate * addedPoints / 100;
+    const totals = [reference.critChance, reference.superChance, reference.ultraChance];
+    const excess = chances[focus].reduce((sum,type,index) => sum + Math.max(0,totals[index] + (bonuses[type] || 0) - 100), 0);
+    return 1 + rate * excess / 100;
   }
   // Compare one copy's support in a fixed context, without deploying a team.
   // Grand Masters and a milestone tile amplify only milestones. The optional
@@ -995,8 +1082,9 @@
     const focuses = Object.keys(baseline), warnings = [];
     const allFocuses = Object.keys(focusStats);
     const rankingFocuses = [...focuses,'damageWithSupport'];
-    const xpReference = xpRankingReference(options.xpReference);
-    const xpBaseline = experienceRollPayout(xpReference.superChance,xpReference.ultraChance,1,1,s.overflowRate,0,true);
+    const xpReference = xpRankingReference(options.xpReference ?? s.accountExperience);
+    const superAmount = s.accountExperience?.superAmount ?? 1, ultraAmount = s.accountExperience?.ultraAmount ?? 1;
+    const xpBaseline = experienceRollPayout(xpReference.superChance,xpReference.ultraChance,superAmount,ultraAmount,s.overflowRate,0,true);
     Object.assign(xpReference,xpBaseline,{spilloverFactor:xpBaseline.overflowFactor});
     const damageReference = withRankingSpillover(damageRankingReference(options.damageReference), ['critChance', 'superChance', 'ultraChance'], s.overflowRate);
     baseline.damage = damageReference.spilloverFactor;
@@ -1009,7 +1097,7 @@
       masteryTileBoost:tile==='skill'?1+s.damageMasteryTileBoost/100:1};
     for (const focus of focuses) if (baseline[focus] === 0) warnings.push(
       `${focus === 'energy' ? 'Energy' : focus === 'powerMageEnergy' ? 'Energy + Power Mages' : focus} has a zero baseline. Its support multiplier and rank are undefined; raw outcomes remain available.`);
-    const heroes = DATA.heroes.map(hero => {
+    const heroes = DATA.heroes.filter(hero => heroCopyLimit(s,hero.id)>0).map(hero => {
       const bonuses = {}, effects = [];
       const scales = scalesFor({id:hero.id,tile},style,map,s);
       const ownerMilestoneScale = scales.milestone;
@@ -1031,8 +1119,8 @@
       }
       const overflow = overflowFor(bonuses, s);
       const xpPayout=experienceRollPayout(xpReference.superChance+(bonuses['Super Exp Chance']||0),
-        xpReference.ultraChance+(bonuses['Ultra Exp Chance']||0),bonuses['Super Exp Amount']??1,
-        bonuses['Ultra Exp Amount']??1,s.overflowRate,0,true);
+        xpReference.ultraChance+(bonuses['Ultra Exp Chance']||0),superAmount*(bonuses['Super Exp Amount']??1),
+        ultraAmount*(bonuses['Ultra Exp Amount']??1),s.overflowRate,0,true);
       overflow.experience = xpPayout.overflowFactor;
       overflow.damage = rankingOverflow('damage', damageReference, bonuses, s.overflowRate);
       const metrics = metricsFor(bonuses, s, overflow);
@@ -1093,7 +1181,7 @@
     for(let i=0;i<team.length;i++) {
       const slot=team[i];
       if(!xpSkillProviders.has(slot.id)) continue;
-      const rank=slot.id===levelerId ? s.experienceLevelerRank??slot.level : s.heroRanks?.[slot.id]??slot.level;
+      const rank=slot.id===levelerId ? s.experienceLevelerRank??team[s.experienceLeveler].level : s.heroRanks?.[slot.id]??slot.level;
       const attributes=profile?.heroAttributes[slot.id];
       const secondary=(!s.heroAscensionCounts[slot.id] || rank>=500) ? attributes?.secondary??0 : 0;
       const attributeFlat=(attributes?.primary??0)+2*secondary;
@@ -1124,8 +1212,8 @@
   // The captured XP skill fields describe mastery 10. Each restored mastery
   // multiplies the per-wave or per-stack term by one tenth of its full value.
   function xpMasteryFraction(team,ownerIndex,s) {
-    if (s.experienceLevelerRank==null) return 1;
-    const owner=team[ownerIndex], rank=xpPermanentRank(owner,team[s.experienceLeveler]?.id,s);
+    if (!usesPermanentXpRanks(s)) return 1;
+    const owner=team[ownerIndex], leveler=team[s.experienceLeveler], rank=xpPermanentRank(owner,leveler?.id,s,leveler?.level);
     const completions=s.experienceMasteryCompletions?.[owner.id] ?? 10;
     return Math.min(completions,experienceMasteryRanks.filter(unlock=>unlock<=rank).length)/10;
   }
@@ -1293,14 +1381,17 @@
       overflowFactor,excessPoints:superExcess+ultraExcess,belowCap:totalSuperChance<100 || totalUltraChance<100};
   }
   function experienceChanceFor(superAdded,ultraAdded,s,superAmount=1,ultraAmount=1,details=false) {
-    const ref=s.experienceReference;
-    const superTotal=ref?ref.superChance+(superAdded-ref.modeledSuperChance):100+superAdded;
-    const ultraTotal=ref?ref.ultraChance+(ultraAdded-ref.modeledUltraChance):100+ultraAdded;
-    return experienceRollPayout(superTotal,ultraTotal,superAmount,ultraAmount,s.overflowRate,s.baseOverflow,details);
+    const ref=s.experienceReference, account=s.accountExperience;
+    const superTotal=ref?ref.superChance+(superAdded-ref.modeledSuperChance):(account?.superChance??100)+superAdded;
+    const ultraTotal=ref?ref.ultraChance+(ultraAdded-ref.modeledUltraChance):(account?.ultraChance??100)+ultraAdded;
+    return experienceRollPayout(superTotal,ultraTotal,superAmount*(account?.superAmount??1),
+      ultraAmount*(account?.ultraAmount??1),s.overflowRate,s.baseOverflow,details);
   }
   function experienceBaselineOverflow(s) {
-    return experienceRollPayout(s.experienceReference?.superChance??100,s.experienceReference?.ultraChance??100,
-      1,1,s.overflowRate,s.baseOverflow,true).overflowFactor;
+    const account=s.accountExperience;
+    return experienceRollPayout(s.experienceReference?.superChance??account?.superChance??100,
+      s.experienceReference?.ultraChance??account?.ultraChance??100,
+      account?.superAmount??1,account?.ultraAmount??1,s.overflowRate,s.baseOverflow,true).overflowFactor;
   }
   // Hero progression and combat style belong to the hero identity, while the
   // selected recipient, placements and locks still belong to individual slots.
@@ -1336,10 +1427,10 @@
       allGrandMasters?null:levelerStyle,allGrandMasters?0:levelerCount,allGrandMasters?{}:supportContext?.counts,styleOrder), map=mapFor(s);
     const slotScales=team.map(slot=>scalesFor(slot,style,map,s,true));
     const tier = leveler === null ? s.maxTier : levelerTier(s.experienceLevelerRank ?? team[leveler].level,s.maxTier);
-    const permanentCounts=leveler!==null && s.experienceLevelerRank!=null ? xpEligibleCounts(team,levelerId,s) : null;
+    const permanentCounts=s.accountExperience || (leveler!==null && s.experienceLevelerRank!=null) ? xpEligibleCounts(team,levelerId,s) : null;
     const upperTierCounts = {...rosterCounts};
     if (leveler !== null) upperTierCounts[levelerId] = 0;
-    const global = {synergy: {}, milestone: {}, style: {}, map:{}, placement:{}, skill:{}, ascension:{}, total: {}};
+    const global = {synergy: {}, milestone: {}, style: {}, map:{}, placement:{}, skill:{}, ascension:{}, rank:{}, total: {}};
     const locals = team.map(() => ({synergy: {}, milestone: {}, style: {}, map:{}, placement:{}, skill:{}, ascension:{}, rank:{}}));
     const effects = [], counts = {synergies: 0, milestones: 0, styles: 0, maps:0, placements:0, skills:0, ascensions:0, ranks:0};
     const lineupPower=s.experienceSkillPowerMode==='lineup' && s.experienceSkills;
@@ -1366,17 +1457,29 @@
       {type:'Tier 5 + 6 Synergy',value:s.mapT56}, {type:'Tier 7 Synergy',value:s.mapT7},
       {type:'Mastery Skill Power',value:s.mapMastery}, {type:'Attack Speed',value:s.mapAttackSpeed}
     ]) add({id:null},null,{name:'Snow Fort'},{...effect,global:true,source:'User-provided Snow Fort screenshot'},'map');
+    const placementValues = {killGold:s.goldKillGoldTile, damage:s.damageTile, experience:s.experienceTile,
+      milestone:leveler===null?map.milestoneTilePercent:s.experienceMilestoneTilePercent,
+      synergy:leveler===null?map.synergyTilePercent:s.experienceSynergyTilePercent,
+      skill:leveler===null?map.skillTilePercent:s.damageSkillTileBoost};
     team.forEach((slot, index) => {
       const hero = heroMap.get(slot.id);
       for(const effect of ascensionEffectsFor(slot.id,s)) add(slot,index,hero,effect,'ascension');
+      if (s.damageCritRanks) heroCritChances(slot.id,s.damageCritRanks).forEach((value,tier)=>{
+        if (value) add(slot,index,hero,{type:chances.damage[tier],value,global:false,source:'Hero base and saved personal crit ranks'},'rank');
+      });
+      const attributes = experienceAttributeBonuses(slot,levelerId,s);
+      if (attributes) {
+        for (const [type,value,global] of [['Rank Exp',attributes.personalRank,false],['Rank Exp',attributes.globalRank,true],
+          ['Boss Exp',attributes.bossExp,false],['Super Exp Chance',attributes.superChance,true],['Super Exp Amount',attributes.superAmount,true]]) {
+          if (value) add(slot,index,hero,{type,value,global,source:'Saved '+type+' rank attribute'},'rank');
+        }
+      }
       s.goldGameProfile?.heroChances[slot.id]?.forEach((value, tier) => {
         if (value) add(slot,index,hero,{type:chances.gold[tier],value,global:false,source:'Personal Gold chance from the saved hero ranks'},'rank');
       });
       if(s.snowFort && slot.tile!=='normal') add(slot,index,hero,{
         type:{milestone:'Milestone Bonus',synergy:'Synergy Bonus',skill:'Skill Power (tile)',killGold:'Kill Gold',damage:'Damage',experience:'Own Kill Exp Multiplier'}[slot.tile],
-        value:{killGold:s.goldKillGoldTile,damage:s.damageTile,experience:s.experienceTile,
-          synergy:leveler===null?10:s.experienceSynergyTilePercent,
-          milestone:leveler===null?20:s.experienceMilestoneTilePercent,skill:20}[slot.tile],
+        value:placementValues[slot.tile],
         global:false,source:slot.tile==='experience'?'User-tested XP tile on the killer. Veteran shares the boosted kill reward.':'User-provided Snow Fort placements'
       },'placement');
       const supportStyleId=allGrandMasters?'grandMaster':supportContext?.stylesById[slot.id]||'grandMaster';
@@ -1386,7 +1489,7 @@
       if (combatStyle) for (const effect of combatStyle.effects) add(slot,index,hero,
         {...effect,styleName:combatStyle.name,source:'User-provided combat style screenshot'},'style');
       const rank=xpPermanentRank(slot,levelerId,s);
-      if (leveler !== null && rank >= 1000) add(slot,index,hero,
+      if (leveler !== null && !s.accountExperience && rank >= 1000) add(slot,index,hero,
         {type:'Boss Exp',value:100,global:false,level:1000,source:'Personal level 1,000 boss-kill bonus'},'skill');
       for (const m of hero.milestones) if (m.level <= slot.level) add(slot, index, hero, m, 'milestone');
       for (const synergy of hero.synergies) {
@@ -1431,7 +1534,7 @@
         skillId:skill.id,skillName:skill.name,tileBoost:effect.stage==='mastery'?skill.masteryTileBoost:skill.tileBoost
       },'skill');
     });
-    const passiveGlobal = [global.synergy,global.milestone,global.style,global.map,global.placement,global.ascension].reduce(merge,{});
+    const passiveGlobal = [global.synergy,global.milestone,global.style,global.map,global.placement,global.ascension,global.rank].reduce(merge,{});
     global.total = merge(passiveGlobal,global.skill);
     const passiveGlobalKillGold=passiveGlobal['Kill Gold']??1;
     const heroes = team.map((slot, index) => {
@@ -1441,10 +1544,10 @@
       const local = Object.values(locals[index]).reduce(merge,{});
       const bonuses = merge(global.total, local);
       // Tile strength adds to the Grand Master pool; these are explanatory metadata.
-      if(s.snowFort && slot.tile==='milestone') bonuses['Milestone Bonus']=style.bonusScale+0.2;
-      if(s.snowFort && slot.tile==='synergy') bonuses['Synergy Bonus']=style.synergyBonusScale+0.1;
+      if(s.snowFort && slot.tile==='milestone') bonuses['Milestone Bonus']=style.bonusScale+placementValues.milestone/100;
+      if(s.snowFort && slot.tile==='synergy') bonuses['Synergy Bonus']=style.synergyBonusScale+placementValues.synergy/100;
       const overflow = overflowFor(bonuses, s, damageSkills[index].chanceRolls);
-      const metrics=metricsFor(bonuses,s,overflow,leveler===null?100:s.experienceBaseRankXp,
+      const metrics=metricsFor(bonuses,s,overflow,leveler===null && !s.accountExperience?100:s.experienceBaseRankXp,
         leveler===null?null:s.experienceReference);
       if(damageSkills[index].castFactor!==undefined) metrics.damage*=damageCastMultiplier(damageSkills[index],
         bonuses['Attack Speed']??1,(bonuses['Triple Shot Damage']??1)*singleTargetSplash(bonuses['Splash Damage']),warlock,true);
@@ -1478,7 +1581,7 @@
       const shared = !direct(attacker), killScore = heroes[attacker].experienceKillScore;
       experiencePlan = {levelerIndex:leveler,levelerCount,recipientCopies,sharedRankPool:pool,recipientFactor:factor(attacker),attackerIndex:attacker,styleId:levelerStyle.id,shared,tier,
         baseRankXp:s.experienceBaseRankXp,baseOverflow:s.baseOverflow,overflowRate:s.overflowRate,
-        reference:s.experienceReference,baselineOverflowFactor:experienceBaselineOverflow(s),
+        reference:s.experienceReference,accountExperience:s.accountExperience,baselineOverflowFactor:experienceBaselineOverflow(s),
         veteranIndex:veteran.index,shareChance:veteran.chance,killScore,attackerTileFactor:heroes[attacker].experienceTileFactor,score:payout(attacker),
         supportStyles:allGrandMasters?Object.fromEntries(Object.keys(supportContext.stylesById).map(id=>[id,'grandMaster'])):supportContext.stylesById};
     }
@@ -1524,7 +1627,8 @@
       const attackerTileFactor=hero.experienceTileFactor;
       const factor=recipientFactor(!shared,plan.shareChance,plan.recipientCopies);
       return {index,id,name,level,shared,eligible:!shared || plan.shareChance>0,killScore,recipientFactor:factor,recipientCopies:plan.recipientCopies,
-        score:killScore*factor,attackerTileFactor,rankFactor,bossFactor,superAmountFactor,ultraAmountFactor,rewardFactor,
+        score:killScore*factor,attackerTileFactor,rankFactor,bossFactor,superAmountFactor:superAmountFactor*(plan.accountExperience?.superAmount??1),
+        ultraAmountFactor:ultraAmountFactor*(plan.accountExperience?.ultraAmount??1),rewardFactor,
         beforeSpillover:rankFactor*bossFactor*chance.beforeOverflowRollFactor*rewardFactor*attackerTileFactor,
         ...chance,personalBossFactor:bossFactor/globalBossFactor,superChance,ultraChance,
         personalSuperChance:superChance-globalSuperChance,personalUltraChance:ultraChance-globalUltraChance,...personal[index]};
@@ -1573,10 +1677,18 @@
         if (!byTile) { byTile = Object.create(null); cache.set(slot.id,byTile); }
         const cached = byTile[slot.tile];
         if (cached && cached.level === effectiveLevel) return cached;
-        const rank = s.experienceLevelerRank==null ? effectiveLevel : xpPermanentRank(slot,levelerId,s);
-        const globals = [0,1,0,0,0,1,1], personal = [0,rank>=1000?2:1,0,0,0,1,1];
+        const rank = isLeveling ? level : xpPermanentRank(slot,levelerId,s);
+        const globals = [0,1,0,0,0,1,1], personal = [0,!s.accountExperience && rank>=1000?2:1,0,0,0,1,1];
         const scales = scalesFor(slot,strength,map,s,true), hero = records.get(slot.id);
         globals[1]=hero.rankExpFactor;
+        const attributes = experienceAttributeBonuses(slot,levelerId,s,level);
+        if (attributes) {
+          globals[0] = attributes.globalRank;
+          personal[0] = attributes.personalRank;
+          personal[1] *= 1+attributes.bossExp/100;
+          globals[2] = attributes.superChance;
+          globals[5] = 1+attributes.superAmount/100;
+        }
         for (const m of hero.milestones) if (m.level <= effectiveLevel) accumulateXp(m.global?globals:personal,m.channel,gameXpUpgradeValue(m.value,null,scales.xp));
         if (isLeveling) for (const effect of style.effects) {
           const channel = xpChannel(effect.type);
@@ -1650,16 +1762,16 @@
       const profiles = profilesByCount.get(profileKey);
       // Placement permutations preserve all partner requirements.
       if (!previousIds || team.some((slot,i) => slot.id !== previousIds[i].id ||
-          (s.experienceLevelerRank!=null && slot.level!==previousIds[i].level))) {
+          (usesPermanentXpRanks(s) && slot.level!==previousIds[i].level))) {
         previousIds = team.map(slot => ({id:slot.id,level:slot.level}));
         const counts = countsFor(team), upperCounts = {...counts};
-        const permanentCounts=s.experienceLevelerRank==null ? null : xpEligibleCounts(team,levelerId,s);
+        const permanentCounts=usesPermanentXpRanks(s) ? xpEligibleCounts(team,levelerId,s) : null;
         upperCounts[levelerId] = 0;
         activeLinks = team.map((slot,i) => {
           const links = [];
           records.get(slot.id).synergies.forEach((effect,ordinal) => {
             if (slot.id === levelerId && effect.tier > tier) return;
-            if (permanentCounts && xpPermanentRank(slot,levelerId,s)<experienceTierLevels[effect.tier-1]) return;
+            if (permanentCounts && xpPermanentRank(slot,levelerId,s,level)<experienceTierLevels[effect.tier-1]) return;
             const eligible=permanentCounts?.[effect.tier-1] ?? (effect.tier>tier?upperCounts:counts);
             if (synergyActive(slot.id,effect,eligible,s))
               links.push({ordinal,channel:effect.channel,global:effect.global});
@@ -1690,6 +1802,7 @@
     const prepared = DATA.heroes.map(hero => {
       const ascension=ascensionFactors(hero.id,s);
       return {id:hero.id, globalFactor:ascension[globalFactorKey]??1, personalFactor:focus==='gold'?ascension.killGold:focus==='damage'?ascension.damage:1,
+        critChances:focus==='damage' && s.damageCritRanks?heroCritChances(hero.id,s.damageCritRanks):null,
         milestones:hero.milestones.map(m => ({...m,stat:names.indexOf(canonicalType(m.type,s))})).filter(m => m.stat>=0),
         synergies:hero.synergies.filter(e => e.tier<=s.maxTier).map(e => ({...e,stat:names.indexOf(canonicalType(e.type,s))})).filter(e => e.stat>=0)
       };
@@ -1703,7 +1816,7 @@
     }]));
     const crusaderMultipliers={normal:crusaderAttackMultiplier({id:'crusader',tile:'normal'},s),skill:crusaderAttackMultiplier({id:'crusader',tile:'skill'},s)};
     return function score(team,placement) {
-      const count = countsFor(team), globals = base.slice(), locals = team.map(() => base.slice());
+      const activeSynergy = teamSynergyCheck(team,s), globals = base.slice(), locals = team.map(() => base.slice());
       let goldSupportMultiplier=1, globalAscensionFactor=1;
       if (s.grandMaster) {
         if (focus === 'damage' || focus === 'gold') globals[0] = Math.pow(2.5,team.length);
@@ -1734,16 +1847,26 @@
         const hero = preparedMap.get(team[i].id);
         globalAscensionFactor*=hero.globalFactor;
         if(focus==='gold'||focus==='damage') locals[i][0]*=hero.personalFactor;
+        if (hero.critChances) hero.critChances.forEach((value,k)=>{locals[i][damageChanceStart+k]+=value;});
         if (focus === 'gold' && s.goldGameProfile) {
           const personal = s.goldGameProfile.heroChances[hero.id];
           if (personal) { locals[i][4] += personal[0]; locals[i][5] += personal[1]; }
+        }
+        if (focus === 'experience' && s.accountExperience) {
+          const attributes = experienceAttributeBonuses(team[i],null,s);
+          if (attributes) {
+            globals[0] += attributes.globalRank;
+            locals[i][0] += attributes.personalRank;
+            globals[3] += attributes.superChance;
+            globals[1] *= 1+attributes.superAmount/100;
+          }
         }
         if(focus==='gold'&&map.enabled&&team[i].tile==='killGold') locals[i][0]*=1+s.goldKillGoldTile/100;
         if(focus==='damage'&&map.enabled&&team[i].tile==='damage') locals[i][0]*=1+s.damageTile/100;
         const scales=scalesFor(team[i],style,map,s,focus==='experience');
         for (const m of hero.milestones) if (m.level <= team[i].level) applyFast(m, i,
           dynamic && names[m.stat]==='Skill Power'?gameXpUpgradeValue(m.value,null,scales.xp):milestoneValue(names[m.stat],m.value,scales));
-        for (const e of hero.synergies) if (synergyActive(hero.id, e, count, s)) applyFast(e, i,
+        for (const e of hero.synergies) if (activeSynergy(team[i],e)) applyFast(e, i,
           dynamic && names[e.stat]==='Skill Power'?gameXpUpgradeValue(e.value,e.tier,scales.xp):synergyValue(names[e.stat],e.value,e.tier,scales));
       }
       let xpSkills=null;
@@ -1757,7 +1880,7 @@
       if(tagId) {
         let strongest=0;
         for(const [i,slot] of team.entries()) if(slot.id===tagId) {
-          const tileFactor=map.enabled&&slot.tile==='skill'?1.2:1;
+          const tileFactor=map.enabled&&slot.tile==='skill'?1+map.skillTilePercent/100:1;
           strongest=Math.max(strongest,effectiveSkillPower(basePower,globals[0]+locals[i][0],grandMasterPower,tileFactor));
         }
         return strongest;
@@ -1781,7 +1904,7 @@
           : 1 + (s.baseOverflow + s.overflowRate * b.slice(chanceStart,dynamic?names.length-1:undefined).reduce((a,v) => a+v, 0)) / 100;
         let value = focus === 'damage' ? b.slice(0,damageFactors.length).reduce((product,value)=>product*value,1)
           : focus === 'gold' ? b[0]*b[1]*b[2]*b[3]
-          : focus === 'experience' ? (1+b[0]/100)*b[5]*b[6]*xpSkills.rewardFactor*experienceTileFactor(team[i],s)
+          : focus === 'experience' ? (1+b[0]/(s.accountExperience?s.experienceBaseRankXp:100))*b[5]*b[6]*xpSkills.rewardFactor*experienceTileFactor(team[i],s)
           : (s.baseEnergy+b[0])*b[1]*b[2];
         if (focus === 'powerMageEnergy') value *= b[3];
         const attackGold=focus==='gold'&&team[i].id==='crusader'?b[0]/goldSupportMultiplier*crusaderMultipliers[team[i].tile==='skill'?'skill':'normal']:0;
@@ -2189,6 +2312,24 @@
     return suggestionResult(best,s,focus,evaluated,
       'Remaining skill tiles favor XP abilities, then Skill Power and damage; one copy per hero. Skill DPS is not simulated.');
   }
+  // A missing card count is unknown in older or partial exports. An explicit
+  // zero means the account cannot deploy the hero, even if the focus needs it.
+  function heroCopyLimit(settings, id) {
+    const count = settings.heroCopies?.[id];
+    return Number.isSafeInteger(count) && count >= 0 ? Math.min(3,count) : 3;
+  }
+  function availableHeroIds(ids, settings, requiredIds = [], fixedCounts = {}) {
+    const owned = id => heroCopyLimit(settings,id) > 0;
+    const missing = [...new Set(requiredIds)].filter(id => !owned(id));
+    if (missing.length) {
+      const names = missing.map(id => heroMap.get(id)?.name ?? id);
+      throw new Error(`The imported account does not own ${names.join(', ')}. The selected focus, locked slots or attacker require these heroes.`);
+    }
+    for (const [id,count] of Object.entries(fixedCounts)) if (count > heroCopyLimit(settings,id)) {
+      throw new Error(`The fixed slots require ${count} copies of ${heroMap.get(id).name}. The imported account can deploy ${heroCopyLimit(settings,id)}.`);
+    }
+    return [...new Set(ids)].filter(id => heroMap.has(id) && owned(id));
+  }
   function optimizeTeam(rawTeam, settings = {}, focus = 'energy', allowedIds = DATA.heroes.map(h => h.id)) {
     if (!Object.hasOwn(focusStats, focus)) throw new Error('Choose a valid focus.');
     const original = cleanTeam(rawTeam), s=settingsFor(settings);
@@ -2223,7 +2364,6 @@
     const tagId=tagFocuses[focus]?.heroId;
     if(tagId && !requiredHeroes.includes(tagId)) requiredHeroes.push(tagId);
     // Explicitly required heroes remain eligible even if the optional roster excludes them.
-    const allowed = [...new Set([...allowedIds, ...requiredHeroes])].filter(id => heroMap.has(id));
     if(fixedKiller!==null && fixedKiller!==leveler && !requiredHeroes.includes('veteran')) {
       if(!original.some((slot,i)=>slot.id==='veteran'&&isFixed(slot,i)) && !allowedIds.includes('veteran')) {
         throw new Error('A separate attacker needs Veteran for Exp Share. Include Veteran in the roster or choose the leveler as attacker.');
@@ -2236,6 +2376,8 @@
     // changing lock flags. Automatic attacker selection leaves unlocked slots free.
     const open = original.map((slot,i) => isFixed(slot,i) ? -1 : i).filter(i => i >= 0);
     const fixedCounts=countsFor(original.filter(isFixed));
+    const limit=id=>heroCopyLimit(s,id);
+    const allowed=availableHeroIds([...allowedIds,...requiredHeroes],s,[...requiredHeroes,...Object.keys(fixedCounts)],fixedCounts);
     const missingRequired = requiredHeroes.filter(id => !fixedCounts[id]);
     if (missingRequired.length > open.length) {
       const names = missingRequired.map(id => heroMap.get(id).name).join(', ');
@@ -2243,7 +2385,7 @@
     }
     if (!open.length) return optimizePlacements(original,s,focus);
     if (!allowed.length) throw new Error('Include at least one candidate hero.');
-    if(allowed.reduce((sum,id)=>sum+3-(fixedCounts[id]||0),0)<open.length) throw new Error('The allowed roster cannot fill this team with at most 3 copies per hero. Include more heroes.');
+    if(allowed.reduce((sum,id)=>sum+limit(id)-(fixedCounts[id]||0),0)<open.length) throw new Error('The allowed roster cannot fill this team with the available cards (at most 3 copies per hero). Include more heroes or reduce the team size.');
     const score = makeScorer(s, focus, original);
     let evaluated = 0;
     const run = team => {
@@ -2274,9 +2416,9 @@
     }
     const start = copyTeam(original);
     const currentCounts=countsFor(start);
-    for (const i of open) if (!allowed.includes(start[i].id)) {
+    for (const i of open) if (!allowed.includes(start[i].id) || currentCounts[start[i].id]>limit(start[i].id)) {
       currentCounts[start[i].id]--;
-      const id=allowed.find(id=>(currentCounts[id]||0)<3);
+      const id=allowed.find(id=>(currentCounts[id]||0)<limit(id));
       start[i].id=id;currentCounts[id]=(currentCounts[id]||0)+1;
     }
     ensureRequired(start);
@@ -2294,7 +2436,7 @@
     function seedTeam(order,randomize=false) {
       const t=copyTeam(start), counts={...fixedCounts};
       for(const i of open) {
-        const available=order.filter(id=>(counts[id]||0)<3);
+        const available=order.filter(id=>(counts[id]||0)<limit(id));
         const id=available[randomize?Math.floor(random()*available.length):0];
         t[i].id=id;counts[id]=(counts[id]||0)+1;
       }
@@ -2335,18 +2477,18 @@
         let valid = true;
         for (const [requiredId, count] of Object.entries(required)) {
           let missing = Math.max(0,count-(fixedCounts[requiredId]||0));
-          if (missing && !allowed.includes(requiredId) || count > 3) { valid=false; break; }
+          if (missing && !allowed.includes(requiredId) || count > limit(requiredId)) { valid=false; break; }
           while (missing--) {
             const matching = free.findIndex(i=>t[i].id===requiredId);
             const i = free.splice(matching >= 0 ? matching : 0,1)[0];
-            if (i === undefined || (counts[requiredId]||0) >= 3) { valid=false; break; }
+            if (i === undefined || (counts[requiredId]||0) >= limit(requiredId)) { valid=false; break; }
             t[i].id=requiredId; counts[requiredId]=(counts[requiredId]||0)+1;
           }
           if (!valid) break;
         }
         if (!valid) continue;
         for (const i of free) {
-          const fill = allowed.includes(t[i].id) && (counts[t[i].id]||0)<3 ? t[i].id : allowed.find(id=>(counts[id]||0)<3);
+          const fill = allowed.includes(t[i].id) && (counts[t[i].id]||0)<limit(t[i].id) ? t[i].id : allowed.find(id=>(counts[id]||0)<limit(id));
           if (!fill) {valid=false;break;}
           t[i].id=fill;counts[fill]=(counts[fill]||0)+1;
         }
@@ -2375,7 +2517,7 @@
           if ((counts[t[i].id] || 0) < (minimum[t[i].id] || 0)) continue;
           let winner=t[i].id,high=current;
           for(const id of allowed) {
-            if(id===winner||(counts[id]||0)>=3) continue;
+            if(id===winner||(counts[id]||0)>=limit(id)) continue;
             t[i].id=id;const value=run(t);
             if(value>high*(1+1e-12)) {high=value;winner=id;}
           }
@@ -2451,7 +2593,7 @@
     const result=evaluate(team,s);
     const plan=result.experiencePlan, attacker=result.heroes[plan.attackerIndex];
     const withoutCandidate={...countsFor(team),[id]:0};
-    const otherRanks=s.experienceLevelerRank!=null ? xpEligibleCounts(team.filter(slot=>slot.id!==id),id,s) : null;
+    const otherRanks=usesPermanentXpRanks(s) ? xpEligibleCounts(team.filter(slot=>slot.id!==id),id,s) : null;
     const skillOwners=new Set(result.experienceSkills.skills.map(skill=>skill.ownerIndex));
     const synergies=result.effects.filter(e=>e.kind==='synergy' && (e.xpSkillPower!==undefined
       ? skillOwners.size>0 && (e.global||skillOwners.has(e.ownerIndex))
@@ -2482,7 +2624,7 @@
       for (const slot of start) if (slot.id===baseId) slot.level=s.experienceSupportLevel;
     } else start[baseLevelerIndex].level = protectedLevel ?? startingLevel;
     const base = optimizeTeam(start,s,'experience',allowedIds);
-    const candidates = new Set([...allowedIds,...required,...start.map(slot=>slot.id)]);
+    const candidates = new Set(availableHeroIds([...allowedIds,...required,...start.map(slot=>slot.id)],s));
     const supportTeam = base.team.map(slot => !climbing && slot.id === baseId
       ? {...slot,level:protectedLevel ?? s.experienceSupportLevel} : {...slot});
     const counts = countsFor(supportTeam);
@@ -2496,7 +2638,7 @@
         let winner = null;
         for (let index = 0; index < supportTeam.length; index++) {
           const slot = supportTeam[index], changed = slot.id !== id;
-          if (changed && (slot.locked || index === fixedKiller || counts[id] >= 3 ||
+          if (changed && (slot.locked || index === fixedKiller || counts[id] >= heroCopyLimit(s,id) ||
               (counts[slot.id] === 1 && required.includes(slot.id)))) continue;
           const trial = copyTeam(supportTeam);
           trial[index].id = id;
@@ -2558,7 +2700,10 @@
       ? experienceStyles.filter(style=>style.id===s.experienceStyle) : experienceStyles;
     const levels=new Set([firstLevel,1000,...styles.map(style=>style.level),...tiers]);
     if (powers && s.heroAscensionCounts[hero.id]>0 && s.experienceSkillPowerProfile?.heroAttributes[hero.id]?.secondary>0) levels.add(500);
-    if (s.experienceLevelerRank!=null && s.experienceSkills && ['archer','ballista','veteran'].includes(hero.id)) {
+    const attributes = s.accountExperience?.heroAttributes[hero.id];
+    if (s.heroAscensionCounts[hero.id]>0 && attributes?.rankProgressive) levels.add(50);
+    if (s.heroAscensionCounts[hero.id]>0 && (attributes?.superChance || attributes?.superAmount)) levels.add(500);
+    if (usesPermanentXpRanks(s) && s.experienceSkills && ['archer','ballista','veteran'].includes(hero.id)) {
       const completions=s.experienceMasteryCompletions?.[hero.id] ?? 10;
       for(const rank of experienceMasteryRanks.slice(0,completions)) levels.add(rank);
     }
@@ -2630,7 +2775,8 @@
     // The editor temporarily displays the recipient's comparison level on every
     // copy. Restore its configured support level before choosing another hero.
     for (const slot of baseTeam) if (slot.id===originalId) slot.level=s.experienceSupportLevel;
-    const eligible=new Set([...allowedIds,...required,...baseTeam.map(slot=>slot.id)]);
+    const fixed=countsFor(baseTeam.filter((slot,i)=>slot.locked || i===fixedKiller));
+    const eligible=new Set(availableHeroIds([...allowedIds,...required,...baseTeam.map(slot=>slot.id)],s,[...required,...Object.keys(fixed)],fixed));
     const candidates=DATA.heroes.filter(hero=>eligible.has(hero.id)), candidateIds=candidates.map(hero=>hero.id);
     const ranges=new Map(candidates.map(hero=>[hero.id,experienceUnlockRanges(hero,s,to-1,candidates,from)]));
     const costMode=costForLevel || levelCosts ? 'custom' : 'game';
@@ -2639,8 +2785,9 @@
         // The starting placement is reproducible for every account roster.
         // Fill one of each hero before adding copies if the roster is small.
         const seed=[...new Set([id,...required,...candidateIds])], team=[];
-        const size=Math.min(10,candidateIds.length*3);
-        for (let i=0;i<size;i++) team.push({id:seed[i%seed.length],level:addedHeroLevel,locked:false,tile:'normal'});
+        for (let copy=1;copy<=3;copy++) for (const heroId of seed) {
+          if (team.length<10 && copy<=heroCopyLimit(s,heroId)) team.push({id:heroId,level:addedHeroLevel,locked:false,tile:'normal'});
+        }
         return {team,index:0,changedSlot:null};
       }
       const team=copyTeam(baseTeam);
@@ -2798,5 +2945,5 @@
     }
     return groups;
   }
-  root.HeroEngine = {evaluate,experienceRollPayout,rankMilestoneSupport,rankExperienceLevelers,createExperienceClimb,rankExperienceClimb,experienceRankThreshold,normalizeHeroAscensionCounts:normalizeHeroIntegerMap,xpRankingReference,damageRankingReference,optimizeTeam,optimizePlacements,optimizeExperienceSupportStyles,experienceRanges,suggestExperienceRange,groupExperienceRanges,experienceStyles,experienceTierLevels,experienceSkillsFor,compareExperienceAttackers,compareExperienceAttackerTiles,compareExperienceLevelerTiles:compareExperienceAttackerTiles,normalizeExperienceReference,captureExperienceReference,defaultExperienceReference,upgradeExperienceReference,normalizeGoldGameProfile,normalizeExperienceSkillPowerProfile,normalizeChanceReference,defaultChanceReferences,captureChanceReference,chanceDetailsFor,compareGoldAttackerTiles,compareDamageAttackerTiles,damageSkillDefinitions,damageSupportDefinitions,statMode,canonicalType,synergyActive,synergyPartnersNeeded,cleanTeam,settingsFor,normalizeHeroAscensions,ascensionLevelCaps,ascensionFactors,makeScorer,defaults,merge,styleFor,mapFor,scalesFor,tierScale,damageSkillFor,damageSupportFor,tagFocuses,effectiveSkillPower};
+  root.HeroEngine = {availableHeroIds,heroCopyLimit,evaluate,experienceRollPayout,rankMilestoneSupport,rankExperienceLevelers,createExperienceClimb,rankExperienceClimb,experienceRankThreshold,normalizeHeroAscensionCounts:normalizeHeroIntegerMap,xpRankingReference,damageRankingReference,optimizeTeam,optimizePlacements,optimizeExperienceSupportStyles,experienceRanges,suggestExperienceRange,groupExperienceRanges,experienceStyles,experienceTierLevels,experienceSkillsFor,compareExperienceAttackers,compareExperienceAttackerTiles,compareExperienceLevelerTiles:compareExperienceAttackerTiles,normalizeExperienceReference,captureExperienceReference,defaultExperienceReference,upgradeExperienceReference,normalizeDamageCritRanks,heroCritChances,normalizeAccountExperience,normalizeAccountMapTiles,normalizeGoldGameProfile,normalizeExperienceSkillPowerProfile,normalizeChanceReference,defaultChanceReferences,captureChanceReference,chanceDetailsFor,compareGoldAttackerTiles,compareDamageAttackerTiles,damageSkillDefinitions,damageSupportDefinitions,statMode,canonicalType,teamSynergyCheck,synergyActive,synergyPartnersNeeded,cleanTeam,settingsFor,normalizeHeroAscensions,ascensionLevelCaps,ascensionFactors,makeScorer,defaults,merge,styleFor,mapFor,scalesFor,tierScale,damageSkillFor,damageSupportFor,tagFocuses,effectiveSkillPower};
 })(typeof window !== 'undefined' ? window : globalThis);

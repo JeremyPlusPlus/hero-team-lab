@@ -141,13 +141,14 @@
       ...requestedHeroes,...(config.buffTeam==='deploy' ? engine.immortal.deployedBuffHeroes : [])
     ])];
     for (const id of requiredHeroes) if (!heroById.has(id)) throw new Error('Unknown required hero: '+String(id)+'.');
-    const allowed = [...new Set([...allowedIds,...requiredHeroes])].filter(id => heroById.has(id));
     const open = [], fixed = [];
     team.forEach((slot,i) => {
       if (!slot.locked) open.push(i);
       else fixed.push(slot);
     });
     const fixedCounts = countsFor(fixed);
+    const limit = id => engine.heroCopyLimit(settings,id);
+    const allowed = engine.availableHeroIds([...allowedIds,...requiredHeroes],settings,[...requiredHeroes,...Object.keys(fixedCounts)],fixedCounts);
     const missing = requiredHeroes.filter(id=>!fixedCounts[id]);
     if (missing.length>open.length) {
       const names = missing.map(id=>heroById.get(id).name).join(', ');
@@ -155,8 +156,8 @@
       throw new Error(source+missing.length+' slots, but only '+open.length+' slots can change. Add slots or unlock heroes.'
         +(config.buffTeam==='deploy'?' Selecting external buffs can also free the buff-team slots.':''));
     }
-    if (allowed.reduce((sum,id)=>sum+3-(fixedCounts[id]||0),0) < open.length) {
-      throw new Error('The allowed roster cannot fill all open slots with at most 3 copies per hero. Include more heroes or reduce the team size.');
+    if (allowed.reduce((sum,id)=>sum+limit(id)-(fixedCounts[id]||0),0) < open.length) {
+      throw new Error('The allowed roster cannot fill all open slots with the available cards (at most 3 copies per hero). Include more heroes or reduce the team size.');
     }
     const search = objective(team,settings,config);
     if (!open.length) return bestPlacements(team,settings,search);
@@ -176,7 +177,7 @@
       for (const id of requiredHeroes) needed[id] = Math.max(1,needed[id]||0);
       for (const [id,amount] of Object.entries(needed)) {
         let missing = amount - (counts[id] || 0);
-        if (missing > 0 && (!allowed.includes(id) || amount > 3 || missing > free.length)) return null;
+        if (missing > 0 && (!allowed.includes(id) || amount > limit(id) || missing > free.length)) return null;
         while (missing-- > 0) {
           const match = free.findIndex(i=>candidate[i].id===id);
           const i = free.splice(match<0?0:match,1)[0];
@@ -186,8 +187,8 @@
       }
       for (const i of free) {
         const old = candidate[i].id;
-        const keepSlot=fillOrder===allowed && allowed.includes(old) && (counts[old] || 0)<3;
-        const id = keepSlot ? old : fillOrder.find(id=>(counts[id] || 0)<3);
+        const keepSlot=fillOrder===allowed && allowed.includes(old) && (counts[old] || 0)<limit(old);
+        const id = keepSlot ? old : fillOrder.find(id=>(counts[id] || 0)<limit(id));
         candidate[i].id = id;
         counts[id] = (counts[id] || 0) + 1;
       }
@@ -212,7 +213,7 @@
         }
         const i = open[position];
         for (const id of allowed) {
-          if (counts[id] >= 3) continue;
+          if (counts[id] >= limit(id)) continue;
           trial[i].id = id;
           counts[id] = (counts[id] || 0) + 1;
           fill(position+1);
@@ -248,7 +249,7 @@
     for (const id of new Set([...allowed,...fixed.map(slot=>slot.id)])) {
       const hero=heroById.get(id);
       if (hero.milestones.some(effect=>effect.global && addsCrit(effect))) {
-        for (let copies=1;copies<=3;copies++) addSeed(Array(copies).fill(id),dealerOrder);
+        for (let copies=1;copies<=limit(id);copies++) addSeed(Array(copies).fill(id),dealerOrder);
       }
       for (const effect of hero.synergies) {
         if (effect.tier > settings.maxTier) continue;
@@ -272,7 +273,7 @@
         const old = candidate[i].id;
         if (counts[old]===1 && requiredHeroes.includes(old)) continue;
         counts[old]--;
-        const available = allowed.filter(id=>(counts[id]||0)<3);
+        const available = allowed.filter(id=>(counts[id]||0)<limit(id));
         randomState = (Math.imul(randomState,1664525)+1013904223) >>> 0;
         const id = available[Math.floor(randomState / 4294967296 * available.length)];
         candidate[i].id = id;
@@ -295,7 +296,7 @@
           counts[old]--;
           let winner = old;
           for (const id of choices) {
-            if (id===old || counts[id]>=3) continue;
+            if (id===old || counts[id]>=limit(id)) continue;
             trial[i].id = id;
             const value = search.score(trial);
             if (search.compare(value,current)>0) { winner = id; current = value; }
@@ -341,7 +342,7 @@
       }
     } else finalists.push(climb(seedTeam([],dealerOrder),true));
     if (allowed.includes('champion') && (config.mode==='skill' || config.mode==='melee')) {
-      const copies=Math.min(3,(fixedCounts.champion||0)+open.length-missing.length);
+      const copies=Math.min(limit('champion'),(fixedCounts.champion||0)+open.length-missing.length);
       if (copies>0) finalists.push(seedTeam(Array(copies).fill('champion')));
     }
     const tried=new Set();

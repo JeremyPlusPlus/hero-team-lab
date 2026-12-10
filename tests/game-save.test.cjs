@@ -54,7 +54,7 @@ test('reads an exact .reg key, resolves Snow Fort slots and stored loadouts, and
   assert.equal(result.settings.goldKillGoldTile, 2475);
   assert.deepEqual([result.settings.mapT56, result.settings.mapT7, result.settings.mapMastery], [24,0,7]);
   assert.deepEqual([result.milestoneTilePercent,result.synergyTilePercent,result.skillTilePercent],[14,5,12]);
-  assert.deepEqual(result.experienceSettings, {experienceTile:16, damageSkillTileBoost:12,
+  assert.deepEqual(result.experienceSettings, {experienceBaseRankXp:100,experienceTile:16, damageSkillTileBoost:12,
     experienceMilestoneTilePercent:14, experienceSynergyTilePercent:5, experienceMasteryCompletions:{}});
   assert.deepEqual(result.heroAscensions.crusader,{killGoldLevel:14,synergyLevel:0,milestoneLevel:5});
   const [preset] = result.presets;
@@ -84,7 +84,7 @@ test('uses actual recorded loadouts, historical numeric levels, automation and a
   const [preset] = result.presets;
   assert.equal(result.accountGold.superChance, 57);
   assert.equal(result.settings.goldKillGoldTile, 0);
-  assert.deepEqual(result.experienceSettings, {experienceTile:0, damageSkillTileBoost:0,
+  assert.deepEqual(result.experienceSettings, {experienceBaseRankXp:100,experienceTile:0, damageSkillTileBoost:0,
     experienceMilestoneTilePercent:0, experienceSynergyTilePercent:0, experienceMasteryCompletions:{}});
   assert.ok(preset.team.every(slot => slot.tile === 'normal'));
   assert.equal(preset.attackerIndex, null);
@@ -160,5 +160,61 @@ test('rejects unrelated, empty and damaged exports without including private val
   await assert.rejects(read(registry(fixture(), {key:'[HKEY_CURRENT_USER\\Software\\Other]'})), /does not contain/);
   await assert.rejects(read(registry(fixture(), {packed:'private-test-marker'})), /unrecognized encoding/);
   await assert.rejects(read(registry(fixture(), {packed:Buffer.from('private-test-marker').toString('base64')})), /compressed game save/);
-  await assert.rejects(read(registry({listHeroDataPrefabs:[], map1PresetNames:[]})), /no saved Snow Fort team/);
+  await assert.rejects(read(registry({listHeroDataPrefabs:[], map1PresetNames:[]})), /readable hero data/);
+});
+
+test('account import reads active attributes, owned copies and pre-team XP even without Snow Fort presets', async () => {
+  const save = fixture();
+  delete save.map1PresetNames;
+  Object.assign(save,{
+    prestigeBonusExpChance:3,tournBonusExpChance:5,isAutomationActive:true,functionActive7:4,
+    functionEffectExpLevel:7,workshopLevelIdleExpSuper:3,
+    ultimusUltraExpChance:10,ticketUltraExpChance:7,runeUltraExpChance:7,lbIconMastery6:true,
+    researchBonusExpAmt:10,tournBonusExpAmt:20,runeBonusExpAmt:40,bgChalSuperExpProcs:true,
+    ultimusUltraExpAmount:10,chalUltraExpTrainers:true,bgChalUltraExpProcs:true,
+    fontColorChallengeCompleted:Array.from({length:15},(_,i)=>i===14),bpKillExp_double:12345.5,
+    techKillExp:2,supTechExp1Bonus:1,ticketRankExp1:2,lbIconPrestige4:true,
+    researchCritChance:3,techCritChance:5,runeCritChance:7,ticketCritChance:9,wavePerkCritChance:99,
+    prestigeSuperCritChance:2,tournSuperCritChance:4,ticketSuperCritChance:6,gemsSuperCritChance:8,runeSuperCritChance:10,
+    functionActive2:1,functionEffectDamageLevel:8,workshopLevelIdleDamageSuper:3,ultimusUltraCritChance:4,runeUltraCritChance:3,
+    lbIconMastery2:true,chalKills25mSingleHero:true,
+    map2Slots_damage:8
+  });
+  save.listHeroDataPrefabs[27] = {rank:500, numCards:{inited:true,currentCryptoKey:116,hiddenValue:119}, activeAttributePreset:1,
+    rankSuperExpChance:7,rankSuperExpAmount:2,rankSkillPower:5,rankSkillPower2:9,rankKillExp:6,rankKillExp2:140,rankBossExp:4,
+    rankAttSpeed:7,rankCritChance:4,rankSuperCritChance:5,rankUltraCritChance:1};
+  save.listHeroDataPrefabs[25] = {...JSON.parse(save.listHeroDataPrefabs[25]),rankCritChance:9,rankSuperCritChance:3,rankUltraCritChance:7};
+  save.listHeroDataPrefabs[33] = {...JSON.parse(save.listHeroDataPrefabs[33]),numCards:0};
+  const result = await read(registry(save));
+  assert.deepEqual(result.presets,[]);
+  assert.deepEqual(result.experiencePresets,[]);
+  assert.deepEqual(result.heroCopies,{archer:3,crusader:0});
+  assert.deepEqual(result.heroChances.crusader,[0,0], 'use the active loadout rather than an unrelated saved preset');
+  assert.deepEqual(result.experienceSkillPowerProfile.heroAttributes.archer,{primary:5,secondary:9});
+  const {heroAttributes,...rolls} = result.accountExperience;
+  assert.deepEqual(heroAttributes.archer,{superChance:7,superAmount:2,rankFlat:6,rankProgressive:140,bossExp:4});
+  assert.equal(result.immortalAttributes.heroSpeedRanks.archer,7);
+  assert.deepEqual(result.immortalAttributes.heroCritRanks.archer,{normal:4,super:5,ultra:1});
+  assert.deepEqual(result.immortalAttributes.heroCritRanks.hunter,{normal:9,super:3,ultra:0});
+  assert.deepEqual(result.accountDamage,{normalChance:24,superChance:36,ultraChance:21});
+  assert.deepEqual([result.immortalAttributes.baseCritChance,result.immortalAttributes.baseSuperChance,
+    result.immortalAttributes.baseUltraChance],[24,36,21]);
+  assert.deepEqual(rolls,{superChance:14,ultraChance:26,superAmount:1.5*2*3*1.25*1.3,ultraAmount:2*2*1.5*3.5});
+  assert.equal(result.experienceSettings.experienceBaseRankXp,100+12345.5+10+6+5);
+  assert.equal(result.settings.damageTile,200);
+  assert.equal(result.settings.damageMasteryTileBoost,12);
+});
+
+test('XP presets use the saved roll attributes for candidate heroes and reject conflicting duplicate loadouts', async () => {
+  const save = fixture();
+  save.listHeroDataPrefabs[33] = {...JSON.parse(save.listHeroDataPrefabs[33]),rankSuperExpChance_p2:4,rankSuperExpAmount_p2:5};
+  const {accountExperience,experiencePresets:[preset]} = await read(registry(save));
+  assert.deepEqual(accountExperience.heroAttributes.crusader,{superChance:0,superAmount:0,rankFlat:0,rankProgressive:0,bossExp:0});
+  assert.deepEqual(preset.experienceHeroAttributes.crusader,{superChance:4,superAmount:5,rankFlat:0,rankProgressive:0,bossExp:0});
+  assert.deepEqual(preset.experienceHeroAttributes.rogue,accountExperience.heroAttributes.rogue);
+  save.map1Preset3HeroData.push({...JSON.parse(save.map1Preset3HeroData[0]),placementNum:2,activeAttributePreset:1});
+  save.map2Slots_equipped.push(0);
+  const mixed=await read(registry(save));
+  assert.match(mixed.experiencePresets[0].unsupportedReason,/different XP payout attributes/);
+  assert.deepEqual(mixed.accountExperience,accountExperience);
 });

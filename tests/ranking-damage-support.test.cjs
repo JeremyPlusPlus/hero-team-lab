@@ -183,18 +183,20 @@ test('Damage reference inputs clamp each supported tier independently and preser
   const E = load([{id: 'mentor', milestones: [milestone('Crit Chance', 20)]}]);
   const run = damageReference => E.rankMilestoneSupport(plain, {...context, damageReference});
   const partial = run({critChance: 25, superChance: '120.5'});
-  assert.equal(partial.damageReference.critChance, 100);
+  assert.equal(partial.damageReference.critChance, 25);
   assert.equal(partial.damageReference.superChance, 120.5);
   assert.equal(partial.damageReference.ultraChance, 120);
   near(partial.damageReference.excessPoints, 40.5);
-  near(partial.heroes[0].multipliers.damage, (1 + 60.5 * .05) / (1 + 40.5 * .05));
+  near(partial.heroes[0].multipliers.damage, 1, 'adding 20 to 25 gives no Crit overflow');
+  const crossing = run({critChance:90,superChance:0,ultraChance:0});
+  near(crossing.heroes[0].multipliers.damage, 1.5, 'only the ten points above the cap count');
   const invalid = run({critChance: Infinity, superChance: ' ', ultraChance: null}).damageReference;
   assert.equal(invalid.critChance, 241);
   assert.equal(invalid.superChance, 258);
   assert.equal(invalid.ultraChance, 120);
   const bounded = run({critChance: 1e20, superChance: 0, ultraChance: NaN}).damageReference;
   assert.equal(bounded.critChance, 1e9);
-  assert.equal(bounded.superChance, 100);
+  assert.equal(bounded.superChance, 0);
   assert.equal(bounded.ultraChance, 120);
 });
 

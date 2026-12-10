@@ -29,6 +29,23 @@ const plain = () => load([
   {id:'rich', milestones:[milestone('Kill Gold',100)]}
 ]);
 
+test('account card limits constrain replacements and required heroes independently of the optional roster', () => {
+  const E=plain(), settings={...neutral,goldHero:'best',heroCopies:{rich:1,empty:0}};
+  const original=[slot('rich'),slot('rich'),slot('empty')];
+  const result=E.optimizeTeam(original,settings,'gold',['rich','empty','locked']);
+  assert.equal(count(result.team,'rich'),1);
+  assert.equal(count(result.team,'locked'),2,'a missing card count uses the normal copy limit');
+  assert.equal(count(result.team,'empty'),0);
+  assert.equal(count(original,'rich'),2,'hypothetical teams remain editable');
+  assert.throws(()=>E.optimizeTeam(original,settings,'gold',['rich','empty']),/available cards/);
+  assert.throws(()=>E.optimizeTeam(original,{...settings,heroCopies:{hunter:0},requiredHeroes:required},'gold'),/does not own hunter/);
+  assert.throws(()=>E.optimizeTeam([slot('empty',25,true)],settings,'gold'),/does not own empty/);
+  assert.throws(()=>E.optimizeTeam([slot('rich',25,true),slot('rich',25,true)],settings,'gold'),/fixed slots require 2 copies of rich/);
+  const ranking=E.rankMilestoneSupport({...settings,heroCopies:{rich:0}});
+  assert.equal(ranking.heroes.some(hero=>hero.id==='rich'),false);
+  assert.equal(ranking.heroes.find(hero=>hero.id==='hunter').ranks.gold,1);
+});
+
 test('required Gold heroes enter a team even when excluded from the optional roster', () => {
   const E=plain(), team=[slot('empty',25),slot('empty',50),slot('locked',75,true),slot('hunter',100)];
   const before=JSON.stringify(team), settings={...neutral,goldHero:3,requiredHeroes:required};

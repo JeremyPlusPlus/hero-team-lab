@@ -247,6 +247,12 @@ test('account-wide climbs default to 15,000 bought support levels and respect ca
     allowed,{scope:'account',levelMode:'permanent',...extraOptions})
     .stagesFor('archer').next().value;
   const full=first(['target']),limited=first([]);
+  const savedCards={archer:1,ballista:2,veteran:1,target:0};
+  const owned=E.createExperienceClimb([],{...settings,heroCopies:savedCards},['target'],{scope:'account'});
+  assert.deepEqual(Array.from(owned.candidateIds),['archer','ballista','veteran']);
+  const stage=owned.stagesFor('archer').next().value;
+  assert.deepEqual(Array.from(stage.team,slot=>slot.id).sort(),['archer','ballista','ballista','veteran']);
+  assert.throws(()=>first(['target'],{heroCopies:{veteran:0}}),/does not own veteran/);
   assert.equal(full.team.length,10);
   assert.ok(full.team.every(m=>m.level===15000));
   assert.equal(limited.team.length,9);

@@ -55,6 +55,90 @@ function fixture() {
   return {E, team, reference, settings: {...neutral, experienceReference: reference}};
 }
 
+test('imported pre-team XP chances and amounts feed the attacker report, team search and explicit captures', () => {
+  const E = load([{id:'trainee',milestones:[milestone('Super Exp Chance',100,false),milestone('Super Exp Amount',50,false)]},{id:'support'}]);
+  const team = [slot('trainee'),slot('support')];
+  const accountExperience = {superChance:0,ultraChance:50,superAmount:2,ultraAmount:3};
+  const s = {...neutral,accountExperience};
+  const self = check(E,team,s,5);
+  const [trainee,support] = E.compareExperienceAttackers(self).rows;
+  assert.equal(trainee.superAmountFactor,3);
+  assert.equal(trainee.ultraAmountFactor,3);
+  assert.equal(trainee.totalSuperChance,100);
+  assert.equal(trainee.totalUltraChance,50);
+  near(support.killScore,1/9,'zero Super chance cannot trigger an Ultra roll');
+  check(E,team,{...s,experienceLeveler:1},1/9);
+  const generic = {...s,experienceLeveler:null};
+  near(E.makeScorer(generic,'experience',team)(team),E.evaluate(team,generic).metrics.experience,'standard team scorer');
+  const reference = E.captureExperienceReference(team,s,{rankBonus:0,superChance:100,ultraChance:0},'Manual observation');
+  const manual = check(E,team,{...s,experienceReference:reference},1);
+  assert.equal(E.compareExperienceAttackers(manual).rows[0].totalUltraChance,0);
+  assert.equal(E.normalizeAccountExperience({...accountExperience,ultraAmount:-1}),null);
+});
+
+test('each deployed copy supplies its saved Super EXP ranks and restores them at rank 500 after ascension', () => {
+  const E=load([{id:'trainee'},{id:'support'}]);
+  const team=[slot('trainee',499),slot('trainee',15000),slot('support',15000)];
+  const attrs={superChance:10,superAmount:5};
+  const accountExperience={superChance:0,ultraChance:0,superAmount:1,ultraAmount:1,
+    heroAttributes:{trainee:attrs,support:attrs}};
+  const settings={...neutral,accountExperience,heroAscensionCounts:{trainee:1,support:1},heroRanks:{trainee:499,support:498}};
+  const expected=copies=>(1-0.1*copies+0.1*copies*3*1.1**copies)/9;
+  check(E,team,settings,expected(0));
+  const unlocked=check(E,team,{...settings,experienceLevelerRank:500},expected(2));
+  near(unlocked.global.rank['Super Exp Chance'],20,'two deployed copies add 10 chance points each');
+  near(unlocked.global.rank['Super Exp Amount'],1.1**2,'two deployed copies each multiply the amount by 1.1');
+  check(E,team,{...settings,heroAscensionCounts:{support:1}},expected(2));
+  const generic={...settings,experienceLeveler:null,heroRanks:{trainee:498,support:500}};
+  near(E.makeScorer(generic,'experience',team)(team),expected(1),'standard suggestion uses each saved permanent rank');
+  near(E.evaluate(team,generic).metrics.experience,expected(1),'standard report agrees');
+});
+
+test('saved Rank EXP and boss upgrades use the emitting copy, permanent unlocks and actual purchases', () => {
+  const E=load([{id:'trainee'},{id:'support'}]);
+  const team=[slot('trainee',50),slot('support',15000)];
+  const accountExperience={superChance:100,ultraChance:100,superAmount:1,ultraAmount:1,heroAttributes:{
+    trainee:{rankFlat:4,rankProgressive:9,bossExp:3},support:{rankFlat:7,rankProgressive:3,bossExp:0}}};
+  const s={...neutral,experienceBaseRankXp:1000,accountExperience,heroAscensionCounts:{trainee:1},heroRanks:{support:4500}};
+  check(E,team,{...s,experienceLevelerRank:49},1+(8+6)/1000);
+  const restored=check(E,team,s,1+(8+45+6)/1000);
+  assert.equal(restored.global.rank['Rank Exp'],51);
+  check(E,team,{...s,experienceLevelerRank:1000},(1+(8+45+6)/1000)*1.3);
+  const absent=check(E,team,{...s,experienceLeveler:1},1+(14+45+6)/1000);
+  assert.equal(E.compareExperienceAttackers(absent).rows[1].bossFactor,1);
+  const generic={...s,experienceLeveler:null,heroRanks:{trainee:50,support:4500}};
+  near(E.makeScorer(generic,'experience',team)(team),(1.059+1.065)/2,'generic team payout');
+  near(E.evaluate(team,generic).metrics.experience,(1.059+1.065)/2,'generic displayed payout');
+});
+
+test('imported support rank gates both ends of synergies, combat style and mastery independently of purchased levels', () => {
+  const link=(partner,type='Super Exp Amount')=>({type,value:20,tier:7,global:true,requires:[partner]});
+  const E=load([{id:'trainee',synergies:[link('veteran'),link('veteran','Energy Income')]},
+    {id:'veteran',synergies:[link('trainee'),link('trainee','Energy Income')],milestones:[{...milestone('Rank Exp',5),level:10000}]}]);
+  const team=[slot('trainee',1500),{...slot('veteran',15000),combatStyle:'magnate'}];
+  const s={...neutral,accountExperience:{superChance:100,ultraChance:100,superAmount:1,ultraAmount:1},
+    heroRanks:{veteran:499},experienceMasteryCompletions:{veteran:0},experienceVeteranStacks:10};
+  const low=E.evaluate(team,s);
+  assert.equal(low.experiencePlan.supportStyles.veteran,'none');
+  assert.equal(low.global.milestone['Rank Exp'],5);
+  assert.equal(low.counts.synergies,0);
+  near(low.metrics.experience,E.makeScorer(s,'experience',team)(team),'low rank search');
+  for (const rank of [499,500,5000]) {
+    const settings={...s,heroRanks:{veteran:rank}};
+    const report=E.evaluate(team,settings);
+    assert.equal(report.counts.synergies,rank>=500?4:0);
+    assert.equal(report.experienceSkills.veteran.superAmount,0);
+    near(E.makeScorer(settings,'experience',team)(team),report.metrics.experience,'XP search steps');
+    const standard={...settings,experienceLeveler:null};
+    const energy=E.evaluate(team,standard);
+    assert.equal(energy.counts.synergies,rank>=500?4:0);
+    near(E.makeScorer(standard,'energy',team)(team),energy.metrics.energy,'Energy search steps');
+  }
+  const training={...s,experienceLeveler:1,heroRanks:{trainee:1500,veteran:499},experienceMasteryCompletions:{veteran:1}};
+  assert.ok(E.experienceRanges(team,training).some(stage=>stage.from===2000));
+  assert.ok(!E.experienceRanges(team,training).some(stage=>stage.from===2100));
+});
+
 test('a captured team reproduces observed Rank XP and total chances without adding its contribution twice', () => {
   const {E, team, reference, settings} = fixture();
   assert.equal(reference.rankBonus, observed.rankBonus);

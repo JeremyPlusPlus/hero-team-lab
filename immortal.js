@@ -29,17 +29,7 @@
         if (Number.isFinite(rank) && rank>0) c.heroSpeedRanks[id]=Math.min(rank,10);
       }
     }
-    if (input?.heroCritRanks && typeof input.heroCritRanks==='object' && !Array.isArray(input.heroCritRanks)) {
-      for (const [id,profile] of Object.entries(input.heroCritRanks)) {
-        if (!byId.has(id) || !profile || typeof profile!=='object' || Array.isArray(profile)) continue;
-        for (const tier of ['normal','super','ultra']) {
-          const raw=profile[tier];
-          if (typeof raw!=='number' && typeof raw!=='string') continue;
-          const rank=Math.floor(Number(raw));
-          if (Number.isFinite(rank) && rank>0) (c.heroCritRanks[id]??={})[tier]=Math.min(rank,10);
-        }
-      }
-    }
+    c.heroCritRanks=E.normalizeDamageCritRanks(input?.heroCritRanks)??{};
     for (const [key,[low,high]] of Object.entries(numericLimits)) {
       const raw=input?.[key];
       if (typeof raw!=='number' && !(typeof raw==='string' && raw.trim())) continue;
@@ -94,9 +84,9 @@
     return [1-normal,normal*(1-strong),normal*strong*(1-ultra),normal*strong*ultra];
   }
   function critProfile(b,c,s,id,diceRolls) {
-    const ranks=c.heroCritRanks[id];
-    const passiveChances=[Math.round(c.baseCritChance)+(root.IMMORTAL_BASE_CRIT_CHANCE?.[id]??0)+b[crit]+(ranks?.normal??0),
-      Math.round(c.baseSuperChance)+b[superCrit]+(ranks?.super??0),Math.round(c.baseUltraChance)+b[ultraCrit]+(ranks?.ultra??0)];
+    const [personalCrit,personalSuper,personalUltra]=E.heroCritChances(id,c.heroCritRanks);
+    const passiveChances=[Math.round(c.baseCritChance)+personalCrit+b[crit],
+      Math.round(c.baseSuperChance)+personalSuper+b[superCrit],Math.round(c.baseUltraChance)+personalUltra+b[ultraCrit]];
     const passiveUltraProbability=probability(passiveChances[0])*probability(passiveChances[1])*probability(passiveChances[2]);
     const chances=[passiveChances[0]+b[skillCrit],passiveChances[1]+b[skillSuperCrit],passiveChances[2]+b[skillUltraCrit]];
     let weights,excess;
@@ -464,14 +454,13 @@
         size=team.length;style=E.styleFor(s,size);model=makeDamageModel(s,c,size);previousIds=null;
         cache=Array.from({length:size},()=>new Map());
       }
-      if (!previousIds || team.some((slot,i)=>slot.id!==previousIds[i])) {
-        previousIds=team.map(slot=>slot.id);
-        const counts=Object.create(null);
-        for (const slot of team) counts[slot.id]=(counts[slot.id]||0)+1;
+      if (!previousIds || team.some((slot,i)=>slot.id!==previousIds[i].id || (s.accountExperience && slot.level!==previousIds[i].level))) {
+        previousIds=team.map(slot=>({id:slot.id,level:slot.level}));
+        const activeSynergy=E.teamSynergyCheck(team,s);
         links=team.map(slot=>{
           const active=[];
           records.get(slot.id).synergies.forEach((effect,ordinal)=>{
-            if (E.synergyActive(slot.id,effect,counts,s)) active.push({global:effect.global,stat:effect.stat,ordinal});
+            if (activeSynergy(slot,effect)) active.push({global:effect.global,stat:effect.stat,ordinal});
           });
           return active;
         });

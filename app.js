@@ -307,7 +307,17 @@
     const s = candidate.settings || {};
     for (const tag of Object.values(tagFocuses)) clean.settings[tag.baseSetting] = clamp(s[tag.baseSetting] ?? 0, 0, 1e9, 0);
     clean.settings.heroAscensions = ENGINE.normalizeHeroAscensions(s.heroAscensions);
+    if (s.damageCritRanks != null) clean.settings.damageCritRanks = ENGINE.normalizeDamageCritRanks(s.damageCritRanks);
+    if (s.accountExperience != null) {
+      clean.settings.accountExperience = ENGINE.normalizeAccountExperience(s.accountExperience);
+      if (!clean.settings.accountExperience) throw new Error('The saved account XP bonuses are invalid.');
+    }
+    if (s.accountMapTiles != null) {
+      clean.settings.accountMapTiles = ENGINE.normalizeAccountMapTiles(s.accountMapTiles);
+      if (!clean.settings.accountMapTiles) throw new Error('The saved Snow Fort tile upgrades are invalid.');
+    }
     clean.settings.heroAscensionCounts = ENGINE.normalizeHeroAscensionCounts(s.heroAscensionCounts);
+    if (s.heroCopies) clean.settings.heroCopies = ENGINE.normalizeHeroAscensionCounts(s.heroCopies);
     clean.settings.heroRanks = Object.fromEntries(Object.entries(s.heroRanks || {}).filter(([id,rank]) =>
       byId.has(id) && Number.isSafeInteger(rank) && rank > 0));
     clean.settings.experienceMasteryCompletions = Object.fromEntries(Object.entries(s.experienceMasteryCompletions || {}).filter(([id,count]) =>
@@ -330,7 +340,7 @@
     clean.settings.experienceBaseRankXp = clamp(s.experienceBaseRankXp ?? 100, 1, 1e100, 100);
     clean.settings.experienceReference = Object.hasOwn(s, 'experienceReference')
       ? ENGINE.normalizeExperienceReference(ENGINE.upgradeExperienceReference(s.experienceReference))
-      : clean.settings.experienceBaseRankXp === 100 ? ENGINE.defaultExperienceReference() : null;
+      : !clean.settings.accountExperience && clean.settings.experienceBaseRankXp === 100 ? ENGINE.defaultExperienceReference() : null;
     if (s.experienceReference != null && !clean.settings.experienceReference) throw new Error('The saved Experience reference is invalid.');
     clean.settings.chanceReferences = Object.fromEntries(chanceFocuses.map(focus => {
       const saved = s.chanceReferences?.[focus];
@@ -476,8 +486,8 @@
     state = validate(candidate);
     ascensionScope = 'account';
     goldRateTeamSignatures = {};
-    lastExperienceReference = state.settings.experienceReference || defaults.experienceReference;
-    experienceCaptureGrandMaster = lastExperienceReference.styleId === 'grandMaster';
+    lastExperienceReference = state.settings.experienceReference || (state.settings.accountExperience ? null : defaults.experienceReference);
+    experienceCaptureGrandMaster = lastExperienceReference?.styleId === 'grandMaster';
     chanceReferenceDrafts = {};
     const previousVersion = candidate.version !== setupVersion;
     $('migration-notice').hidden = !previousVersion;
@@ -612,7 +622,9 @@
       });
       const candidates = DATA.heroes.map(({id, name}) => {
         if (!slot) return {id, name, reason: 'Add a hero to choose a slot.'};
-        if ((counts.get(id) || 0) >= 3) return {id, name, reason: 'Three copies already occupy other slots.'};
+        const limit = ENGINE.heroCopyLimit(settings, id);
+        if ((counts.get(id) || 0) >= limit) return {id, name, reason: limit === 0 ? 'Locked on this account.'
+          : limit < 3 ? 'All owned copies already occupy other slots.' : 'Three copies already occupy other slots.'};
         if (config.buffTeam === 'deploy') {
           const missing = buffTeamIds.filter(required => required !== id && !counts.has(required));
           if (missing.length) return {id, name, reason: 'The deployed buff preset needs ' + missing.map(required => byId.get(required).name).join(', ') + '.'};
@@ -1138,6 +1150,7 @@
     }
   }
   function renderControls() {
+    tileNames.experience = `XP +${number(state.settings.experienceTile)}%`;
     const tag = tagFor(state.focus);
     const compare = comparingTeams();
     for (const id of ['copy-team', 'swap-teams', 'mobile-team-switch', 'detail-team-switch', 'ascension-scope-b', 'ascension-trial-hint', 'xp-reference-b', 'gold-enemies-b-field', 'gold-rate-b-field', 'comparison-description']) $(id).hidden = !compare;
@@ -1203,7 +1216,9 @@
     $('snow-fort-standard-tile-note').hidden = state.focus === 'experience';
     for (const [id,key] of xpOwnerTiles) { $(id).value = state.settings[key]; $(id).disabled = !state.settings.snowFort; }
     for (const [id, key] of [['map-t56', 'mapT56'], ['map-t7', 'mapT7'], ['map-mastery', 'mapMastery'], ['map-attack-speed', 'mapAttackSpeed']]) { $(id).value = state.settings[key]; $(id).disabled = !state.settings.snowFort; }
-    if (state.focus === 'experience') $('placement-note').textContent = 'Experience suggestions compare XP +20% on the boss attacker with milestone, synergy and skill placements. Veteran shares the attacker’s boosted kill reward. All copies of the leveling hero share its level and combat style. Support styles are shown per hero; suggestions can compare Grand Master, Tycoon and Magnate when enabled.';
+    const map = ENGINE.mapFor(state.settings);
+    $('snow-fort-standard-tile-note').textContent = `Snow Fort allows up to three milestone (+${number(map.milestoneTilePercent)}%), three synergy (+${number(map.synergyTilePercent)}%) and three Skill Power tiles (+${number(isDamageFocus() ? state.settings.damageSkillTileBoost : map.skillTilePercent)}%). Each hero occupies one tile. The Kill Gold and Damage tile bonuses are shown in their focus settings.`;
+    if (state.focus === 'experience') $('placement-note').textContent = `Experience suggestions compare ${tileNames.experience} on the boss attacker with milestone, synergy and skill placements. Veteran shares the attacker’s boosted kill reward. All copies of the leveling hero share its level and combat style. Support styles are shown per hero; suggestions can compare Grand Master, Tycoon and Magnate when enabled.`;
     $('suggestion-help').textContent = suggestionHelp();
     $('immortal-all').textContent = compare ? 'Suggest all four B teams' : 'Suggest all four A teams';
     $('attacker-search-option').hidden = !hasAttacker();
@@ -1241,8 +1256,14 @@
   }
   function renderRoster() {
     const query = $('roster-search').value.trim().toLowerCase();
-    $('roster-count').textContent = `${state.allowed.length}/${DATA.heroes.length}`;
-    $('roster').innerHTML = DATA.heroes.filter(hero => hero.name.toLowerCase().includes(query)).map(hero => `<label class="roster-item"><input type="checkbox" data-roster="${hero.id}" ${state.allowed.includes(hero.id) ? 'checked' : ''}>${esc(hero.name)}</label>`).join('');
+    const copies = state.settings.heroCopies || {};
+    $('roster-count').textContent = `${state.allowed.filter(id => copies[id] !== 0).length}/${DATA.heroes.length}`;
+    $('roster').innerHTML = DATA.heroes.filter(hero => hero.name.toLowerCase().includes(query)).map(hero => {
+      const count = copies[hero.id];
+      const checked = count !== 0 && state.allowed.includes(hero.id);
+      const stock = count === undefined ? '' : count === 0 ? ' · locked' : ` · ×${Math.min(3,count)}`;
+      return `<label class="roster-item"><input type="checkbox" data-roster="${hero.id}" ${checked ? 'checked' : ''} ${count === 0 ? 'disabled' : ''}>${esc(hero.name)}${stock}</label>`;
+    }).join('');
   }
   function renderMilestoneReview() {
     const section = $('milestone-review');
@@ -1313,7 +1334,8 @@
     if (target) for (const slot of team) if (slot.id === target.id) slot.level = target.level;
     for (const id of new Set(team.map(slot => slot.id))) {
       const copies = team.filter(slot => slot.id === id), requested = copies.find(slot => slot.combatStyle)?.combatStyle;
-      const valid = Object.hasOwn(supportStyleLevels, requested) && (id === target?.id || Math.min(...copies.map(slot => slot.level)) >= supportStyleLevels[requested]);
+      // Keep saved trial choices across account imports. The scorer checks availability at the imported rank.
+      const valid = Object.hasOwn(supportStyleLevels, requested) && (id === target?.id || state.settings.accountExperience || Math.min(...copies.map(slot => slot.level)) >= supportStyleLevels[requested]);
       for (const slot of copies) { if (valid) slot.combatStyle = requested; else delete slot.combatStyle; }
     }
   }
@@ -1432,6 +1454,10 @@
   function renderExperienceReference() {
     const reference = state.settings.experienceReference;
     const recorded = !!reference;
+    const account = state.settings.accountExperience;
+    $('xp-baseline-option').textContent = account ? 'Imported account baseline' : 'Manual pre-team baseline';
+    $('xp-imported-baseline').hidden = !account;
+    if (account) $('xp-imported-baseline').textContent = `Game save before team bonuses · Super XP ${number(account.superChance)}% chance, ×${precise(account.superAmount)} amount · Ultra XP ${number(account.ultraChance)}% chance, ×${precise(account.ultraAmount)} amount.`;
     $('xp-reference-mode').value = recorded ? 'reference' : 'manual';
     $('xp-reference-fields').hidden = !recorded;
     $('xp-rank-base-field').hidden = recorded;
@@ -1459,8 +1485,10 @@
     $('xp-plan-title').textContent = slot ? byId.get(slot.id).name + ' leveling plan' : 'Leveling plan';
     $('xp-plan-intro').textContent = `Each row shows when to change combat style, attacker, lineup, or tiles. The plan compares boss kills and Veteran’s Exp Share using Team ${key.toUpperCase()}’s roster and locks.`;
     $('xp-veteran-stacks').value = state.settings.experienceVeteranStacks;
+    const shareChance = state.settings.experienceSkillPowerMode === 'lineup' ? 'Veteran’s share chance uses each lineup’s Skill Power.'
+      : `Veteran’s captured share chance is ${number(state.settings.experienceVeteranShareChance)}% before tiles.`;
     $('xp-plan-assumptions').textContent = state.settings.experienceSkills
-      ? `XP auras and EXP Share are active and all heroes are in range. Veteran’s base share chance is ${number(state.settings.experienceVeteranShareChance)}% before tiles. A successful share awards the attacker’s XP once.`
+      ? `XP auras and EXP Share are active and all heroes are in range. ${shareChance} A successful share awards the attacker’s XP once.`
       : 'XP skills and EXP Share are disabled. The leveler must make the kill to earn its own payout.';
     $('xp-rank-base').value = formatRankXp(state.settings.experienceBaseRankXp);
     renderExperienceReference();
@@ -1548,12 +1576,19 @@
     }
     window.setTimeout(next, 0);
   }
+  function supportStyleRequirement(style) {
+    return style === 'grandMaster' && state.settings.accountExperience ? 4500 : supportStyleLevels[style];
+  }
+  function supportStyleRank(team, id) {
+    return (state.settings.accountExperience && state.settings.heroRanks[id]) || Math.min(...team.filter(slot => slot.id === id).map(slot => slot.level));
+  }
   function supportStyleSummary(team, levelerIndex) {
     const counts = {};
     for (const slot of team) {
       if (slot.id === team[levelerIndex]?.id) continue;
-      const style = slot.combatStyle || 'grandMaster';
-      const name = style === 'grandMaster' && !state.settings.grandMaster ? 'No style' : supportStyleNames[style];
+      const rank = supportStyleRank(team, slot.id);
+      const style = slot.combatStyle && rank >= supportStyleRequirement(slot.combatStyle) ? slot.combatStyle : 'grandMaster';
+      const name = style === 'grandMaster' && (!state.settings.grandMaster || rank < supportStyleRequirement(style)) ? 'No style' : supportStyleNames[style];
       counts[name] = (counts[name] || 0) + 1;
     }
     return Object.entries(counts).map(([name,count]) => `${count} ${name}`).join(' · ') || 'none';
@@ -1562,8 +1597,13 @@
     if (state.focus !== 'experience') return '';
     const panel = comparison(), team = panel.teams[key], slot = team[index];
     if (slot.id === team[panel.levelingTargets[key]]?.id) return '';
-    const minimum = Math.min(...team.filter(other => other.id === slot.id).map(other => other.level));
-    return `<select class="xp-support-style" data-xp-support-style="${key}:${index}" aria-label="Team ${key.toUpperCase()}, slot ${index + 1} support combat style"><option value="" ${!slot.combatStyle ? 'selected' : ''}>Account setting · ${state.settings.grandMaster ? 'Grand Master' : 'no style'}</option>${Object.entries(supportStyleLevels).map(([style,level]) => `<option value="${style}" ${slot.combatStyle === style ? 'selected' : ''} ${minimum < level ? 'disabled' : ''}>${supportStyleNames[style]}${level ? ' · Lv ' + number(level) : state.settings.grandMaster ? '' : ' · off'}</option>`).join('')}</select>`;
+    const rank = supportStyleRank(team, slot.id);
+    const selected = rank >= supportStyleRequirement(slot.combatStyle) ? slot.combatStyle : '';
+    const grandMaster = state.settings.grandMaster && rank >= supportStyleRequirement('grandMaster');
+    return `<select class="xp-support-style" data-xp-support-style="${key}:${index}" aria-label="Team ${key.toUpperCase()}, slot ${index + 1} support combat style"><option value="" ${!selected ? 'selected' : ''}>Account setting · ${grandMaster ? 'Grand Master' : 'no style'}</option>${Object.keys(supportStyleLevels).map(style => {
+      const level = supportStyleRequirement(style);
+      return `<option value="${style}" ${selected === style ? 'selected' : ''} ${rank < level ? 'disabled' : ''}>${supportStyleNames[style]}${level ? ' · Lv ' + number(level) : state.settings.grandMaster ? '' : ' · off'}</option>`;
+    }).join('')}</select>`;
   }
   function heroPortrait(id) {
     const source = window.HERO_PORTRAITS?.[id];
@@ -1696,7 +1736,7 @@
             <div class="hero-identity">${renderHeroPicker(key,index,byId.get(slot.id))}${renderSupportStyle(key,index)}</div>
           </div>
           <label class="slot-field slot-level-field"><span>Level</span><input class="hero-level" data-level="${address}" type="number" inputmode="numeric" min="0" max="1000000" step="1" value="${slot.level}" aria-label="${label} hero level"></label>
-          <label class="slot-field slot-tile-field"><span>Tile</span><select class="tile-select" data-tile="${address}" aria-label="${label} placement tile" title="Milestone +20%, synergy +10%, skill power +20% (3 each); Kill Gold, Damage and XP +20% (1 each); the XP tile boosts kills made by its occupant">${tiles}</select></label>
+          <label class="slot-field slot-tile-field"><span>Tile</span><select class="tile-select" data-tile="${address}" aria-label="${label} placement tile" title="Up to three milestone, synergy and Skill Power tiles each. One Kill Gold, Damage and XP tile each. The XP tile boosts kills made by its occupant.">${tiles}</select></label>
           <button data-lock="${address}" class="icon-button lock-button ${slot.locked ? 'active' : ''}" aria-label="${slot.locked ? 'Unlock' : 'Lock'} team ${key.toUpperCase()} slot ${index + 1}" aria-pressed="${slot.locked}" title="Keep this hero during suggestions; its tile may change"><span class="slot-action-icon">${slot.locked ? '▣' : '□'}</span><span class="slot-action-text">${slot.locked ? 'Locked' : 'Lock'}</span></button>
           <button data-remove="${address}" class="icon-button remove-button" aria-label="Remove team ${key.toUpperCase()} slot ${index + 1}" title="Remove hero"><span class="slot-action-icon">×</span><span class="slot-action-text">Remove</span></button>
         </div>`;
@@ -1939,7 +1979,7 @@
     $('xp-skill-power-spell').disabled = !settings.experienceSkills;
     $('xp-skill-power-source').textContent = lineup
       ? profile ? `Game save · +${number(profile.accountFlat)} account Skill Power and +${number(profile.runePercent)}% rune bonus. Each candidate also uses its hero attributes, active upgrades, styles and tiles.`
-        : 'Team Lab uses the deployed heroes’ milestones, synergies, styles and tiles. Import an XP preset from your .reg file to include account upgrades, runes and hero attributes.'
+        : 'Team Lab uses the deployed heroes’ milestones, synergies, styles and tiles. Import your .reg file and apply account stats to include upgrades, runes and hero attributes.'
       : 'This legacy comparison uses the same no-tile skill tooltips for both teams and reports XP for one recipient.';
     const fields = experienceSkillFields.filter(([key]) => !lineup || !capturedXpSkillFields.has(key));
     $('xp-skill-fields').innerHTML = ['Archer','Ballista','Veteran'].map(hero => `<h4>${hero}</h4><div class="xp-plan-settings">${fields.filter(field => field[1] === hero).map(([key,,label,,min,max]) => `<label>${label}<input data-xp-skill-field="${key}" type="number" min="${min}" max="${max}" step="${['experienceWave','experienceBallistaStacks','experienceVeteranStacks'].includes(key) ? '1' : 'any'}" value="${settings[key]}" ${settings.experienceSkills ? '' : 'disabled'}></label>`).join('')}</div>`).join('');
@@ -2151,7 +2191,7 @@
       const score = ENGINE.makeScorer({...teamSettings(key), damageHero:attacker}, 'damage', team);
       const others = team.filter((_,index) => index !== attacker);
       for (const id of comparisonAttackerIds) {
-        if (others.filter(member => member.id === id).length >= 3) continue;
+        if (others.filter(member => member.id === id).length >= ENGINE.heroCopyLimit(state.settings,id)) continue;
         const trial = team.map((member,index) => index === attacker ? {...member,id} : member);
         values[id] = score(trial);
       }
@@ -2375,9 +2415,9 @@
     $('style-summary').innerHTML = style && state.settings.grandMaster ? `<div><strong>Grand Master on ${number(style.count ?? team.length)} heroes</strong><span>Milestones ${state.settings.grandMasterStacking === 'add' ? 'add +10% per hero' : 'multiply ×1.1 per hero'} · synergies ${state.settings.synergyGrandMasterStacking === 'add' ? 'add +10% per hero' : 'multiply ×1.1 per hero'} · each hero has ×0.1 personal attack speed${state.settings.synergyEvent ? ' · event included: milestones ×1.25 / synergies ×1.10' : ''}</span></div><div class="style-factors"><span>Milestones before ascension and tile <strong>×${precise(style.effectiveMilestoneScale ?? state.settings.milestoneScale * (style.bonusScale ?? 1))}</strong></span><span>Synergies before account / tile <strong>×${precise(style.effectiveSynergyScale ?? 1)}</strong></span></div>` : `<div><strong>No combat style applied</strong><span>Reference milestone strength is ×${precise(style?.effectiveMilestoneScale ?? state.settings.milestoneScale)} before ascension and tiles.${state.settings.synergyEvent ? ' Includes event milestones ×1.25; synergies also receive ×1.10.' : ''} Enable Grand Master in Calculation settings to apply it to every deployed hero.</span></div>`;
     const map = result.map;
     const xpTiles = state.focus === 'experience';
-    const milestoneTilePercent = xpTiles ? state.settings.experienceMilestoneTilePercent : 20;
-    const synergyTilePercent = xpTiles ? state.settings.experienceSynergyTilePercent : 10;
-    const skillTilePercent = xpTiles ? state.settings.damageSkillTileBoost : 20;
+    const milestoneTilePercent = xpTiles ? state.settings.experienceMilestoneTilePercent : map.milestoneTilePercent;
+    const synergyTilePercent = xpTiles ? state.settings.experienceSynergyTilePercent : map.synergyTilePercent;
+    const skillTilePercent = xpTiles || isDamageFocus() ? state.settings.damageSkillTileBoost : map.skillTilePercent;
     $('map-summary').innerHTML = `<div><strong>${state.settings.snowFort ? 'Snow Fort' : 'No map modifiers'}</strong><span>${state.settings.snowFort ? `Tier 5–6 synergy +${number(state.settings.mapT56)}% · tier 7 +${number(state.settings.mapT7)}% · attack speed ${number(state.settings.mapAttackSpeed)}%` : 'Placement assignments are retained; their bonuses are inactive.'}</span></div><div class="style-factors">${state.settings.snowFort ? `<span>Milestone tiles <strong>+${number(milestoneTilePercent)}%</strong></span><span>Synergy tiles <strong>+${number(synergyTilePercent)}%</strong></span><span>Skill tiles <strong>+${number(skillTilePercent)}%</strong></span>` : '<span>Tile bonuses <strong>Off</strong></span>'}</div>`;
     if (isImmortal()) {
       const grandMasters = result.style.count;
@@ -2557,7 +2597,12 @@
       lastExperienceReference = state.settings.experienceReference || lastExperienceReference;
       state.settings.experienceReference = null;
     } else if (event.target.value === 'reference') {
-      state.settings.experienceReference = lastExperienceReference || ENGINE.defaultExperienceReference();
+      const account = state.settings.accountExperience;
+      state.settings.experienceReference = lastExperienceReference || (account ? ENGINE.normalizeExperienceReference({
+        rankBonus:Math.max(0, state.settings.experienceBaseRankXp - 100), rankFlat:0, rankMultiplier:1,
+        superChance:account.superChance, ultraChance:account.ultraChance, modeledSuperChance:0, modeledUltraChance:0,
+        label:'Imported pre-team chances · enter your team totals to capture a reference'
+      }) : ENGINE.defaultExperienceReference());
     } else return;
     edited();
   });
@@ -2808,7 +2853,7 @@
       const panel = comparison(), team = panel.teams[key], slot = team?.[index], target = team?.[panel.levelingTargets[key]], value = event.target.value;
       if (!slot || slot.id === target?.id) return;
       const copies = team.filter(other => other.id === slot.id);
-      if (value && (!Object.hasOwn(supportStyleLevels,value) || Math.min(...copies.map(other => other.level)) < supportStyleLevels[value])) { alert('That support combat style is not unlocked on every copy of this hero.'); renderTeams(); return; }
+      if (value && (!Object.hasOwn(supportStyleLevels,value) || supportStyleRank(team,slot.id) < supportStyleRequirement(value))) { alert('That support combat style is not unlocked on every copy of this hero.'); renderTeams(); return; }
       for (const copy of copies) { if (value) copy.combatStyle = value; else delete copy.combatStyle; }
       edited(); return;
     }
@@ -2887,7 +2932,7 @@
           update();
           const outcome = tag ? `${byId.get(tag.heroId).name} has ${number(results[key].metrics[state.focus])} Skill Power.`
             : isImmortal() ? `${immortalTotal(results[key].immortal,state.immortal.config.priority)} · ${immortalUltraSummary(results[key].immortal)}.`
-            : state.focus === 'gold' ? 'Kill Gold, milestone, synergy and any enabled Gold skills were compared.' : isDamageFocus() ? 'Damage, milestone, synergy and skill tiles were compared using enabled attacker skills and this focus’s support rules.' : state.focus === 'experience' ? 'The search compared the attacker’s XP +20% tile, skill tiles on Archer, Ballista and Veteran, and milestone and synergy placements.' : 'Remaining skill tiles favor XP abilities, then Skill Power and Damage; one copy per hero. Skill DPS is not modeled.';
+            : state.focus === 'gold' ? 'Kill Gold, milestone, synergy and any enabled Gold skills were compared.' : isDamageFocus() ? 'Damage, milestone, synergy and skill tiles were compared using enabled attacker skills and this focus’s support rules.' : state.focus === 'experience' ? 'The search compared the attacker’s XP tile, Skill Power tiles on Archer, Ballista and Veteran, and milestone and synergy placements.' : 'Remaining skill tiles favor XP abilities, then Skill Power and Damage; one copy per hero. Skill DPS is not modeled.';
           $('suggestion-note').textContent = `Team ${key.toUpperCase()} tiles updated · ${number(suggestion.evaluated || 0)} placements evaluated. ${outcome}`;
         }
         catch (error) { alert(`Could not suggest tiles: ${error.message}`); renderTeams(); }
@@ -3225,7 +3270,7 @@
   ]) {
     $(id).addEventListener('change', event => {
       const value = key === 'rankXp' ? parseRankXp(event.target.value) : Number(event.target.value);
-      const minChance = reference === 'xpReference' ? 0 : 100;
+      const minChance = 0;
       const valid = String(event.target.value).trim() !== '' && Number.isFinite(value) && (key === 'rankXp' ? value >= 1 && value <= 1e100 : value >= minChance && value <= 1e9);
       const message = $(feedback);
       message.hidden = valid;
@@ -3305,12 +3350,12 @@
       const unsupported = preset?.team.find(s => s.id !== id && !Object.hasOwn(supportStyleLevels, s.combatStyle));
       const issue = preset?.unsupportedReason || (unsupported ? `Choose ${byId.get(unsupported.id).name} as the leveling hero, or use a preset whose other heroes have Grand Master, Tycoon or Magnate.` : '');
       $('gold-save-apply').disabled = !id || Boolean(issue);
-      $('gold-save-note').textContent = issue || (id ? [preset.experienceSkillPowerIssue, 'The climb compares all candidates from rank 1. Supports keep their saved styles. Team Lab chooses the boss attacker and the leveling hero’s style for each range.'].filter(Boolean).join(' ') : '');
+      $('gold-save-note').textContent = issue || (id ? [preset.experienceSkillPowerIssue, 'Loading this preset also applies your account stats. Supports keep their saved styles. The climb ranks heroes from 1,500 to 4,500.'].filter(Boolean).join(' ') : '');
       return;
     }
     const attacker = preset?.team[preset.attackerIndex];
     $('gold-save-note').textContent = preset?.unsupportedReason || (preset
-      ? `${preset.team.length} heroes. ${attacker ? byId.get(attacker.id).name + ' attacks.' : 'Select your attacker in the team editor after import.'} Set the event to match your game. Windows saves omit the live event flag.` : '');
+      ? `${preset.team.length} heroes. ${attacker ? byId.get(attacker.id).name + ' attacks.' : 'Select your attacker in the team editor after import.'} Loading this preset also applies your account stats.` : '');
   }
   function selectGameSavePreset() {
     if (pendingGameSave?.focus === 'experience') {
@@ -3326,11 +3371,12 @@
   }
   function showGameSaveImport(parsed) {
     const xp = state.focus === 'experience';
-    const presets = xp ? parsed.experiencePresets : parsed.presets;
-    if (!presets?.length) throw new Error('The game save has no readable Snow Fort preset for this focus.');
-    pendingGameSave = {...parsed, focus:xp ? 'experience' : 'gold', presets};
-    $('gold-save-heading').textContent = xp ? 'Import a Snow Fort XP team' : 'Import a Snow Fort Gold team';
-    $('game-save-description').textContent = xp ? 'Load the preset into Experience Team A with saved run levels, permanent ranks, ascensions and tiles. The climb uses your configured XP skill and payout settings.' : 'Load a saved lineup, tiles and attacker into Gold Team A. Its account upgrades and hero ascensions will be used in your comparisons.';
+    const presets = (xp ? parsed.experiencePresets : state.focus === 'gold' ? parsed.presets : []) || [];
+    pendingGameSave = {...parsed, focus:state.focus, presets};
+    $('game-save-result').hidden = true;
+    const ranks = Object.keys(parsed.heroRanks || {}).length;
+    $('game-save-description').textContent = `Apply your owned hero copies, ascensions, Snow Fort upgrades, Gold and crit chances, and XP stats across focuses. Found permanent ranks for ${ranks} heroes. Applying account stats keeps your lineups and uses purchased synergy reductions for XP rankings. Set the live event below. Skill tooltips, Tag base Skill Power and combat conditions use your calculator settings.`;
+    $('game-save-team-fields').hidden = !presets.length;
     $('save-xp-leveler-field').hidden = !xp;
     $('gold-save-apply').textContent = xp ? 'Load XP Team A' : 'Load Gold Team A';
     const picker = $('gold-save-preset');
@@ -3340,73 +3386,110 @@
     picker.value = String(Math.max(0, presets.indexOf(preferred || presets.find(p => !p.unsupportedReason))));
     $('gold-save-event').checked = state.settings.synergyEvent;
     $('gold-save-import').hidden = false;
-    selectGameSavePreset();
-    picker.focus();
+    if (presets.length) selectGameSavePreset();
+    $('game-save-account-apply').focus();
   }
   $('gold-save-preset').addEventListener('change', selectGameSavePreset);
   $('save-xp-leveler').addEventListener('change', showGamePresetNote);
   $('gold-save-cancel').addEventListener('click', closeGameSaveImport);
-  $('gold-save-apply').addEventListener('click', () => {
-    if (!pendingGameSave || busy) return;
-    const preset = pendingGameSave.presets[Number($('gold-save-preset').value)];
-    if (!preset || preset.unsupportedReason) return;
+  function applyGameSave(loadTeam) {
+    const data = pendingGameSave;
+    if (!data || busy) return;
+    const preset = loadTeam ? data.presets[Number($('gold-save-preset').value)] : null;
+    if (loadTeam && (!preset || preset.unsupportedReason || $('gold-save-apply').disabled)) return;
     try {
-      const data = pendingGameSave;
-      const team = ENGINE.cleanTeam(preset.team);
-      const progress = {heroAscensionCounts:{...state.settings.heroAscensionCounts, ...data.heroAscensionCounts},
-        heroRanks:{...state.settings.heroRanks, ...data.heroRanks}};
-      if (data.focus === 'experience') {
-        const index = Number($('save-xp-leveler').value), source = preset.team[index];
-        if (!source || $('gold-save-apply').disabled) return;
-        const panel = state.focusTeams.experience;
-        const targetRank = source.rank;
-        for (const slot of team) if (slot.id === source.id) { slot.level = targetRank; delete slot.combatStyle; }
-        Object.assign(state.settings, data.settings, data.experienceSettings, progress, {heroAscensions:data.heroAscensions,
-          experienceSkillPowerMode:preset.experienceSkillPowerIssue ? 'captured' : 'lineup',
-          experienceSkillPowerProfile:preset.experienceSkillPowerProfile ?? null,
-          snowFort:true, grandMaster:true, maxTier:9, accountSynergyBoosts:true,
-          synergyEvent:$('gold-save-event').checked});
-        panel.teams.a = team;
-        panel.names.a = preset.name;
-        panel.levelingTargets.a = index;
-        panel.experienceOptions.a = {...xpOptions(source.level), optimizeSupportStyles:false};
-        panel.teamAReady = true;
-        setLineupAscensions(panel, 'a', {});
-        Object.assign(state.supportRanking, {team:'a', xpMode:'climb'});
-        closeGameSaveImport();
-        chooseFocus('experience');
-        return;
-      }
+      const xpPreset = data.focus === 'experience' ? preset : null;
+      const goldPreset = data.focus === 'gold' ? preset : null;
       const reference = ENGINE.normalizeChanceReference({
         mode:'preTeam', totals:[data.accountGold.superChance, data.accountGold.ultraChance],
         label:'Game save · Snow Fort account upgrades'
       }, 'gold');
-      const profile = ENGINE.normalizeGoldGameProfile({heroChances:preset.heroChances,
-        milestoneTilePercent:data.milestoneTilePercent, synergyTilePercent:data.synergyTilePercent,
-        skillTilePercent:data.skillTilePercent});
-      if (!reference || !profile) throw new Error('The game save is missing its Gold chance inputs.');
-      const panel = state.focusTeams.gold;
-      Object.assign(state.settings, data.settings, progress, {heroAscensions:data.heroAscensions, goldGameProfile:profile,
-        chanceReferences:{...state.settings.chanceReferences, gold:reference}, snowFort:true,
-        grandMaster:true, grandMasterStacking:'multiply', synergyGrandMasterStacking:'multiply',
-        maxTier:9, synergyScale:1, accountSynergyBoosts:true, synergyEvent:$('gold-save-event').checked});
-      panel.teams.a = team;
-      panel.names.a = preset.name;
-      panel.attackers.a = preset.attackerIndex;
-      panel.chooseAttacker = false;
-      panel.teamAReady = true;
-      setLineupAscensions(panel, 'a', {});
-      for (const [, field] of rateFields) if (panel[field]) panel[field].a = null;
-      delete chanceReferenceDrafts.gold;
+      const accountMapTiles = ENGINE.normalizeAccountMapTiles(data);
+      const chances = {...state.settings.chanceReferences, gold:reference};
+      if (data.accountDamage) {
+        const {normalChance, superChance, ultraChance} = data.accountDamage;
+        for (const focus of ['damage','damageBuffSwap']) {
+          chances[focus] = ENGINE.normalizeChanceReference({mode:'preTeam', totals:[normalChance,superChance,ultraChance],
+            label:'Game save · permanent upgrades and equipped automation'}, focus);
+          if (!chances[focus]) throw new Error('The save contains invalid crit chances.');
+        }
+      }
+      const accountExperience = ENGINE.normalizeAccountExperience(xpPreset?.experienceHeroAttributes
+        ? {...data.accountExperience, heroAttributes:xpPreset.experienceHeroAttributes} : data.accountExperience);
+      if (data.accountExperience && !accountExperience) throw new Error('The save contains invalid account XP bonuses.');
+      const goldGameProfile = ENGINE.normalizeGoldGameProfile({...accountMapTiles,
+        heroChances:goldPreset?.heroChances ?? data.heroChances});
+      if (!reference || !accountMapTiles || !goldGameProfile) throw new Error('The save is missing its tile or Gold chance inputs.');
+      const experienceSkillPowerProfile = xpPreset?.experienceSkillPowerIssue ? null
+        : xpPreset?.experienceSkillPowerProfile ?? data.experienceSkillPowerProfile;
+      const team = preset ? ENGINE.cleanTeam(preset.team) : null;
+      const index = Number($('save-xp-leveler').value);
+      const leveler = xpPreset?.team[index];
+      if (xpPreset && !leveler) return;
+
+      // A registry export describes one whole account, including heroes with no purchases.
+      Object.assign(state.settings, data.settings, data.experienceSettings, {
+        heroAscensions:{...data.heroAscensions}, heroAscensionCounts:{...data.heroAscensionCounts}, heroRanks:{...data.heroRanks},
+        heroCopies:{...data.heroCopies},
+        accountMapTiles, accountExperience, goldGameProfile, chanceReferences:chances,
+        experienceSkillPowerProfile, experienceSkillPowerMode:xpPreset?.experienceSkillPowerIssue ? 'captured' : 'lineup',
+        accountSynergyBoosts:true, synergyEvent:$('gold-save-event').checked
+      });
+      for (const key of inheritedAscensionKeys) state.settings[key] = 0;
+      if (data.immortalAttributes) {
+        state.immortal.config = immortalEngine.normalize({...state.immortal.config, ...data.immortalAttributes});
+        state.settings.damageCritRanks = ENGINE.normalizeDamageCritRanks(data.immortalAttributes.heroCritRanks);
+      }
+      if (data.accountDamage) {
+        const {normalChance, superChance, ultraChance} = data.accountDamage;
+        state.supportRanking.damageReference = ENGINE.damageRankingReference({critChance:normalChance, superChance, ultraChance});
+      }
+      state.supportRanking.xpAssumeReduction = false;
+      if (accountExperience) {
+        state.settings.experienceReference = null;
+        lastExperienceReference = null;
+        experienceCaptureGrandMaster = false;
+        state.supportRanking.xpReference = ENGINE.xpRankingReference({
+          rankXp:state.settings.experienceBaseRankXp, superChance:accountExperience.superChance, ultraChance:accountExperience.ultraChance
+        });
+      }
+      chanceReferenceDrafts = {};
+      if (preset) {
+        Object.assign(state.settings, {snowFort:true, grandMaster:true, maxTier:9});
+        const panel = state.focusTeams[data.focus];
+        panel.teams.a = team;
+        panel.names.a = preset.name;
+        panel.teamAReady = true;
+        setLineupAscensions(panel, 'a', {});
+        if (xpPreset) {
+          for (const slot of team) if (slot.id === leveler.id) { slot.level = leveler.rank; delete slot.combatStyle; }
+          panel.levelingTargets.a = index;
+          panel.experienceOptions.a = {...xpOptions(leveler.level), optimizeSupportStyles:false};
+          Object.assign(state.supportRanking, {team:'a', xpMode:'climb'});
+        } else {
+          Object.assign(state.settings, {grandMasterStacking:'multiply', synergyGrandMasterStacking:'multiply', synergyScale:1});
+          panel.attackers.a = preset.attackerIndex;
+          panel.chooseAttacker = false;
+          for (const [, field] of rateFields) if (panel[field]) panel[field].a = null;
+          selectedReportIds.set('gold', 'chance-reference');
+        }
+      }
       closeGameSaveImport();
-      selectedReportIds.set('gold', 'chance-reference');
-      chooseFocus('gold');
-    } catch (error) { alert(`Could not load ${pendingGameSave?.focus === 'experience' ? 'XP' : 'Gold'} Team A: ${error.message}`); }
-  });
+      renderRoster();
+      if (preset) chooseFocus(data.focus); else edited();
+      $('game-save-result').textContent = preset
+        ? `Account stats applied across focuses. Loaded ${preset.name} into Team A.`
+        : 'Account stats applied across focuses. Use Suggest team to search with your upgrades.';
+      $('game-save-result').hidden = false;
+    } catch (error) { alert(`Could not import game progress: ${error.message}`); }
+  }
+  $('game-save-account-apply').addEventListener('click', () => applyGameSave(false));
+  $('gold-save-apply').addEventListener('click', () => applyGameSave(true));
   $('import-file').addEventListener('change', async event => {
     const file = event.target.files[0]; if (!file) return;
     const revision = ++importRevision;
     closeGameSaveImport();
+    $('game-save-result').hidden = true;
     try {
       if (/\.reg$/i.test(file.name || '')) {
         if (file.size > 16 * 1024 * 1024) throw new Error('Choose a game registry export under 16 MB.');

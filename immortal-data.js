@@ -12,11 +12,6 @@
   root.IMMORTAL_HERO_TYPES = Object.fromEntries(Object.entries(classes).flatMap(
     ([type, ids]) => ids.map(id => [id, type])
   ));
-  root.IMMORTAL_BASE_CRIT_CHANCE = {
-    militia: 1, viking: 3, ninja: 8, assassin: 5, peacekeeper: 5, samurai: 5, paladin: 3, gladiator: 1, berserker: 5, chieftain: 5, champion: 3, warlord: 3, praetorian: 5, titan: 5,
-    apprentice: 1, druid: 1, sorcerer: 1, witch: 5, wizard: 1, elementalist: 1, battlemage: 5, spelldancer: 1, skymage: 1, warlock: 3, templar: 1, necromancer: 1, sovereign: 1, dicemaster: 5,
-    scout: 3, hunter: 3, forester: 3, archer: 1, ranger: 5, arbalest: 1, sniper: 3, rogue: 3, ballista: 3, crusader: 1, captain: 1, warden: 5, deadeye: 5, veteran: 3
-  };
   // One crit-eligible packet on the single boss per cast. Militia and
   // Chieftain replace the whole attack action. Scout and Sniper transform
   // the first projectile, leaving the Wizard's additional shots as basics.

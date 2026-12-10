@@ -35,6 +35,22 @@ test('Immortal applies the tooltip logarithm to each hit and awards only its hig
   assert.equal(I.bossHit(0),0);
 });
 
+test('Immortal suggestions require the saved synergy tier of both owner and partner',()=>{
+  const link={type:'Damage',value:1000,global:true,tier:7,requires:['wizard']};
+  const I=load([{id:'champion',synergies:[link]},{id:'wizard'}]);
+  const team=[slot('champion',15000),slot('wizard',15000)],config={...noCrit,mode:'skill'};
+  const accountExperience={superChance:0,ultraChance:0,superAmount:1,ultraAmount:1};
+  const scoreAt=(champion,wizard)=>{
+    const settings={...neutral,accountExperience,heroRanks:{champion,wizard}};
+    const report=I.evaluate(team,settings,config);
+    near(I.makeScorer(settings,config)(team),report.score,'search agrees with Immortal report');
+    return report.score;
+  };
+  const low=scoreAt(499,500);
+  near(low,scoreAt(500,499),'low partner blocks the same link');
+  assert.ok(scoreAt(500,500)>low);
+});
+
 test('Champion starts from the off-team capture, rounds strike count, and adds each strike with capped mastery',()=>{
   const I=load([{id:'champion'},{id:'wizard',milestones:[bonus('Skill Power',345,true)]}]);
   const team=[slot('champion')],cfg={...noCrit,mode:'skill',buffTeam:'warlock'};
