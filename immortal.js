@@ -4,13 +4,18 @@
   const byId = new Map(heroes.map(hero => [hero.id,hero]));
   const modes = ['skill','melee','mage','ranged'];
   const deployedBuffHeroes=Object.freeze(['warlock','wizard','titan','apprentice']);
-  const [baseCritChance,baseSuperChance,baseUltraChance]=E.defaultChanceReferences().damage.totals;
+  const damageDefaults=E.defaultChanceReferences().damage;
+  const [baseCritChance,baseSuperChance,baseUltraChance,baseDivineChance=0]=damageDefaults.totals;
   const defaults = {mode:'skill',buffTeam:'deploy',priority:'damage',baseDamageExponent:0,accountAttackSpeedBonus:0,heroSpeedRanks:{},heroCritRanks:{},
-    baseCritChance,baseSuperChance,baseUltraChance,
+    baseCritChance,baseSuperChance,baseUltraChance,baseDivineChance,
+    baseCritAmount:damageDefaults.normalAmount??1,baseSuperAmount:damageDefaults.superAmount??1,
+    baseUltraAmount:damageDefaults.ultraAmount??1,baseDivineAmount:damageDefaults.divineAmount??1,
     championStrikes:88.5,championDamagePercent:1710,championCooldown:1,championMasteryPercent:499,
     otherBasePower:0,otherMasteryLevel:10,fightSeconds:60};
   const numericLimits = {baseDamageExponent:[0,1000000],accountAttackSpeedBonus:[0,1e9],baseCritChance:[0,1e9],baseSuperChance:[0,1e9],
-    baseUltraChance:[0,1e9],championStrikes:[1,1e9],championDamagePercent:[0,1e12],
+    baseUltraChance:[0,1e9],baseDivineChance:[0,1e9],
+    baseCritAmount:[1,1e100],baseSuperAmount:[1,1e100],baseUltraAmount:[1,1e100],baseDivineAmount:[1,1e100],
+    championStrikes:[1,1e9],championDamagePercent:[0,1e12],
     championCooldown:[0.25,1e6],championMasteryPercent:[0,1e12],otherBasePower:[0,1e9],otherMasteryLevel:[0,1e6],fightSeconds:[1,86400]};
   function normalize(input = {}) {
     const c = {...defaults,heroSpeedRanks:{},heroCritRanks:{}};
@@ -47,13 +52,16 @@
   function canDamage(id,config=defaults) {
     return config.mode==='skill' ? !!castSkills[id] || skillAttacks.has(id) || ['samurai','ninja','forester'].includes(id) : typeOf(id)===config.mode;
   }
-  const tierBonus = {none:1,normal:1.10,super:1.25,ultra:1.50};
+  const tierBonus = {none:1,normal:1.10,super:1.25,ultra:1.50,divine:1.60};
+  const eventFactors=[tierBonus.none,tierBonus.normal,tierBonus.super,tierBonus.ultra,tierBonus.divine];
   function bossHit(realDamage,tier='none') {
     return realDamage > 1 ? Math.log10(realDamage)*(tierBonus[tier]??1) : 0;
   }
   const stats = ['Damage','Damage Taken','Ultra Boss Damage','Attack Speed','Triple Shot Damage','Crit Damage','Super Crit Damage',
-    'Ultra Crit Damage','Crit Chance','Super Crit Chance','Ultra Crit Chance','Skill Power','Skill Duration','Immortal Splash'];
-  const [damage,taken,bossDamage,speed,shots,critDamage,superDamage,ultraDamage,crit,superCrit,ultraCrit,power,duration,splash] = stats.map((_,i)=>i);
+    'Ultra Crit Damage','Divine Crit Damage','Crit Chance','Super Crit Chance','Ultra Crit Chance','Divine Crit Chance',
+    'Skill Power','Skill Duration','Immortal Splash'];
+  const [damage,taken,bossDamage,speed,shots,critDamage,superDamage,ultraDamage,divineDamage,
+    crit,superCrit,ultraCrit,divineCrit,power,duration,splash] = stats.map((_,i)=>i);
   const indexByStat = new Map(stats.map((stat,i)=>[stat,i]));
   const multiplicative = stats.map(stat=>E.statMode(stat)==='multiply');
   // Keep temporary skill chances in their own three additive columns.
@@ -77,28 +85,28 @@
     return log>=15 ? log : Math.log10(Math.max(1,Math.round(10**log)));
   }
 
-  // Each attack rolls through the normal, super and ultra crit tiers. Only
-  // its final tier supplies the Immortal multiplier. The underlying crit
-  // damage factors apply to the real hit before the logarithm.
+  // Roll through Ultra first, then split successful Ultra rolls into Ultra
+  // only and Divine. Each tier's amount and excess apply before the logarithm.
+  // Only the highest successful tier supplies the Immortal multiplier.
   function tierWeights(normal,strong,ultra) {
     return [1-normal,normal*(1-strong),normal*strong*(1-ultra),normal*strong*ultra];
   }
   function critProfile(b,c,s,id,diceRolls) {
     const [personalCrit,personalSuper,personalUltra]=E.heroCritChances(id,c.heroCritRanks);
     const passiveChances=[Math.round(c.baseCritChance)+personalCrit+b[crit],
-      Math.round(c.baseSuperChance)+personalSuper+b[superCrit],Math.round(c.baseUltraChance)+personalUltra+b[ultraCrit]];
+      Math.round(c.baseSuperChance)+personalSuper+b[superCrit],Math.round(c.baseUltraChance)+personalUltra+b[ultraCrit],
+      Math.round(c.baseDivineChance)+b[divineCrit]];
     const passiveUltraProbability=probability(passiveChances[0])*probability(passiveChances[1])*probability(passiveChances[2]);
-    const chances=[passiveChances[0]+b[skillCrit],passiveChances[1]+b[skillSuperCrit],passiveChances[2]+b[skillUltraCrit]];
-    let weights,excess;
+    const chances=[passiveChances[0]+b[skillCrit],passiveChances[1]+b[skillSuperCrit],passiveChances[2]+b[skillUltraCrit],passiveChances[3]];
+    let weights;
+    const excess=chances.map(value=>Math.max(0,value-100));
     if (!diceRolls) {
-      weights=tierWeights(...chances.map(probability));
-      excess=chances.reduce((sum,value)=>sum+Math.max(0,value-100),0);
+      weights=tierWeights(probability(chances[0]),probability(chances[1]),probability(chances[2]));
     } else {
       // Feeling Lucky uses three independent integer draws unless one common
       // mastery roll forces all three to the exclusive upper endpoints.
       const ordinary=[],forced=[];
       const mastery=probability(Math.round(diceRolls['Crit Chance'].maxRollProbability*100));
-      excess=0;
       for (const [i,type] of ['Crit Chance','Super Crit Chance','Ultra Crit Chance'].entries()) {
         const roll=diceRolls[type],low=chances[i]+Math.round(roll.min),high=chances[i]+Math.round(roll.max);
         const count=high-low+1,first=Math.max(low,1),last=Math.min(high,99);
@@ -107,21 +115,26 @@
         ordinary.push((partialSum/100+cappedCount)/count);
         forced.push(probability(high+1));
         const firstExcess=Math.max(101,low),excessCount=Math.max(0,high-firstExcess+1);
-        excess+=(1-mastery)*excessCount*(firstExcess+high-200)/(2*count)+mastery*Math.max(0,high+1-100);
+        excess[i]=(1-mastery)*excessCount*(firstExcess+high-200)/(2*count)+mastery*Math.max(0,high+1-100);
       }
       const drawn=tierWeights(...ordinary),maximum=tierWeights(...forced);
       weights=drawn.map((p,i)=>(1-mastery)*p+mastery*maximum[i]);
     }
-    const damageLogs=[0,safeLog(2*b[critDamage]),0,0];
-    damageLogs[2]=damageLogs[1]+safeLog(3*b[superDamage]);
-    damageLogs[3]=damageLogs[2]+safeLog(3*b[ultraDamage]);
-    const eventFactors=[1,tierBonus.normal,tierBonus.super,tierBonus.ultra];
+    const ultraProbability=weights[3],divineRoll=probability(chances[3]);
+    weights[3]=ultraProbability*(1-divineRoll);
+    weights.push(ultraProbability*divineRoll);
+    const spill=i=>1+s.overflowRate*excess[i]/100;
+    const damageLogs=[0,safeLog(2*c.baseCritAmount*b[critDamage]*spill(0)),0,0,0];
+    damageLogs[2]=damageLogs[1]+safeLog(3*c.baseSuperAmount*b[superDamage]*spill(1));
+    damageLogs[3]=damageLogs[2]+safeLog(3*c.baseUltraAmount*b[ultraDamage]*spill(2));
+    damageLogs[4]=damageLogs[3]+safeLog(3*c.baseDivineAmount*b[divineDamage]*spill(3));
     const weighted=weights.map((p,i)=>p*eventFactors[i]);
-    return {weights,weighted,damageLogs,passiveChances,passiveUltraProbability,overflow:1+(s.baseOverflow+s.overflowRate*excess)/100};
+    return {weights,weighted,damageLogs,passiveChances,passiveUltraProbability,ultraProbability,
+      passiveDivineProbability:passiveUltraProbability*divineRoll};
   }
   function expectedHit(baseLog,profile) {
     let sum=0;
-    for (let i=0;i<4;i++) if (profile.weighted[i]) {
+    for (let i=0;i<profile.weighted.length;i++) if (profile.weighted[i]) {
       sum+=profile.weighted[i]*roundedHitLog(baseLog+profile.damageLogs[i]);
     }
     return sum;
@@ -132,7 +145,7 @@
     if (!hits || firstLog===-Infinity) return 0;
     const ramp = Math.min(hits,100), tail = hits-ramp;
     let total=0;
-    for (let i=0;i<4;i++) {
+    for (let i=0;i<profile.weighted.length;i++) {
       if (!profile.weighted[i]) continue;
       const start=firstLog+profile.damageLogs[i];
       let sum;
@@ -228,7 +241,7 @@
       const aps=Math.min(speedCap,uncappedAttackSpeed);
       const speedOverflowDamage=1+0.1*Math.max(0,uncappedAttackSpeed-speedCap);
       const rawHitLog = c.baseDamageExponent+runLevelLog(slot.level)+teamEffects.statusLog+safeLog(data.observedBaseStats?.damage??1)+safeLog(b[damage])
-        +safeLog(b[taken])+safeLog(b[bossDamage])+safeLog(profile.overflow)+safeLog(speedOverflowDamage);
+        +safeLog(b[taken])+safeLog(b[bossDamage])+safeLog(1+s.baseOverflow/100)+safeLog(speedOverflowDamage);
       // The user's maintained Warlock setup is calibrated at one Champion
       // cast per second per copy. Without that setup a cast also needs an
       // available attack action.
@@ -304,7 +317,8 @@
         const tickLog=rawHitLog+safeLog(factor);
         const damage=(full?full*foresterStacks(ticks,tickLog,profile):0)+foresterStacks(lastTicks,tickLog,profile);
         const dps=damage/c.fightSeconds,rate=(full*ticks+lastTicks)/c.fightSeconds;
-        if (!uniqueTicks.forester || dps>uniqueTicks.forester.dps) uniqueTicks.forester={index,dps,rate,ultraProbability:profile.weights[3]};
+        if (!uniqueTicks.forester || dps>uniqueTicks.forester.dps) uniqueTicks.forester={index,dps,rate,
+          ultraProbability:profile.ultraProbability,divineProbability:profile.weights[4]};
       }
       if(eligible && slot.id==='militia' && otherMastery>0) {
         // The strongest Spin Attack wounds the boss for three ticks. The
@@ -319,15 +333,20 @@
       teamEffects.totalHitRate+=totalHitRate;
       // Direct hits, Champion strikes and Samurai ticks each get a crit roll.
       // Shared bleed/wound effects are assigned after picking their owner.
-      const ultraProbability=totalHitRate>0 ? profile.weights[3] : 0;
-      const ultraHitsPerSecond=totalHitRate*ultraProbability;
+      // The guarantee measures reaching Ultra or higher. A successful Divine
+      // roll must never make an attacker lose its passive Ultra guarantee.
+      const ultraProbability=totalHitRate>0 ? profile.ultraProbability : 0;
+      const divineProbability=totalHitRate>0 ? profile.weights[4] : 0;
+      const ultraHitsPerSecond=totalHitRate*ultraProbability, divineHitsPerSecond=totalHitRate*divineProbability;
       teamEffects.critEligibleHitsPerSecond+=totalHitRate;
       teamEffects.ultraHitsPerSecond+=ultraHitsPerSecond;
+      teamEffects.divineHitsPerSecond+=divineHitsPerSecond;
       if (totalHitRate>0) countCritAttacker(teamEffects,ultraProbability,profile.passiveUltraProbability);
       if (!detailed) return score;
       return {index,id:slot.id,type,eligible,score,attackDps,skillDps,hitRate,aps,speedCap,uncappedAttackSpeed,speedOverflowDamage,attacksPerSecond,totalHitRate,tickRate,tickDps,
-        ultraProbability,ultraHitsPerSecond,critEligibleHitsPerSecond:totalHitRate,
+        ultraProbability,ultraHitsPerSecond,divineProbability,divineHitsPerSecond,critEligibleHitsPerSecond:totalHitRate,
         passiveCritChances:profile.passiveChances,passiveUltraProbability:profile.passiveUltraProbability,
+        passiveDivineProbability:profile.passiveDivineProbability,
         rawHitLog:Number.isFinite(rawHitLog)?rawHitLog:null,perHit,skill:cast?.name??null,skillTaggedAttacks:skillAttackRate>0,
         skillPower:additional,effectiveSkillPower,masteryPercent,skillHits,skillPercent,castRate,
         skillCooldown:cast?cooldown:0,damagePerCast,critProbabilities:profile.weights};
@@ -363,7 +382,7 @@
     });
   }
   function teamContext(ids,c) {
-    return {ticks:{},championHitsPerSecond:0,attacksPerSecond:0,totalHitRate:0,critEligibleHitsPerSecond:0,ultraHitsPerSecond:0,
+    return {ticks:{},championHitsPerSecond:0,attacksPerSecond:0,totalHitRate:0,critEligibleHitsPerSecond:0,ultraHitsPerSecond:0,divineHitsPerSecond:0,
       lowestUltraProbability:0,attackingHeroes:0,guaranteedUltraHeroes:0,lowestPassiveUltraProbability:0,guaranteedPassiveUltraHeroes:0,
       statusLog:0,reducedCooldown:c.buffTeam!=='deploy'||ids.has('warlock')};
   }
@@ -377,12 +396,13 @@
   function applySharedTicks(context,rows) {
     let damage=0;
     for (const tick of Object.values(context.ticks)) {
-      const {index,dps,rate,ultraProbability}=tick;
+      const {index,dps,rate,ultraProbability,divineProbability}=tick;
       damage+=dps;
       context.totalHitRate+=rate;
       if (ultraProbability!==undefined) {
         context.critEligibleHitsPerSecond+=rate;
         context.ultraHitsPerSecond+=rate*ultraProbability;
+        context.divineHitsPerSecond+=rate*divineProbability;
       }
       if (!rows) continue;
       const row=rows[index];
@@ -390,14 +410,15 @@
       if (ultraProbability!==undefined) {
         row.critEligibleHitsPerSecond+=rate;
         row.ultraHitsPerSecond+=rate*ultraProbability;
+        row.divineHitsPerSecond+=rate*divineProbability;
       }
     }
     return damage;
   }
   function teamRates(context) {
-    const {championHitsPerSecond,attacksPerSecond,totalHitRate,critEligibleHitsPerSecond,ultraHitsPerSecond,
+    const {championHitsPerSecond,attacksPerSecond,totalHitRate,critEligibleHitsPerSecond,ultraHitsPerSecond,divineHitsPerSecond,
       lowestUltraProbability,attackingHeroes,guaranteedUltraHeroes,lowestPassiveUltraProbability,guaranteedPassiveUltraHeroes}=context;
-    return {championHitsPerSecond,attacksPerSecond,totalHitRate,critEligibleHitsPerSecond,ultraHitsPerSecond,
+    return {championHitsPerSecond,attacksPerSecond,totalHitRate,critEligibleHitsPerSecond,ultraHitsPerSecond,divineHitsPerSecond,
       lowestUltraProbability,attackingHeroes,guaranteedUltraHeroes,lowestPassiveUltraProbability,guaranteedPassiveUltraHeroes};
   }
   function evaluate(team,settings={},config={}) {
@@ -410,7 +431,7 @@
   }
   function addEffect(bucket,index,value) {
     if (multiplicative[index]) bucket[index]*=1+value/100;
-    else bucket[index]+=((index>=crit && index<=ultraCrit) || index>=skillCrit) ? Math.round(value) : value;
+    else bucket[index]+=((index>=crit && index<=divineCrit) || index>=skillCrit) ? Math.round(value) : value;
   }
   function makeScorer(settings={},config={}) {
     // A fresh single Immortal provides no prior kills or executions.
@@ -433,8 +454,16 @@
       if (s.grandMaster) {global[damage]=2.5;global[power]=5;local[speed]=0.1;}
       global[damage]*=record.ascension.globalDamage;
       local[damage]*=record.ascension.damage;
+      const amounts=s.damageCritAmounts?.[slot.id];
+      if (amounts) {
+        local[critDamage]*=amounts.normal;
+        local[superDamage]*=amounts.super;
+        local[ultraDamage]*=amounts.ultra;
+      }
       if (map.enabled && slot.tile==='damage') local[damage]*=1+s.damageTile/100;
-      for(const effect of record.milestones) if (effect.level<=slot.level) addEffect(effect.global?global:local,effect.stat,effect.value*scales.milestone);
+      for(const effect of record.milestones) if (effect.level<=slot.level) {
+        addEffect(effect.global?global:local,effect.stat,E.milestoneValue(stats[effect.stat],effect.value,scales));
+      }
       function applySkill(bucket,skill) {
         if (!skill) return;
         for (const effect of [...skill.activeEffects,...skill.masteryEffects]) {
@@ -446,7 +475,7 @@
       const diceRolls=slot.id==='dicemaster' && skill.enabled ? skill.chanceRolls : null;
       if (!diceRolls) applySkill(local,skill);
       if(buffApplies(slot.id,c)) applySkill(support,E.damageSupportFor(slot,s));
-      const values=record.synergies.map(effect=>Math.round(effect.value*E.tierScale(effect.tier,scales)));
+      const values=record.synergies.map(effect=>E.synergyValue(stats[effect.stat],effect.value,effect.tier,scales));
       return byTile[slot.tile]={level:slot.level,global,local,support,values,diceRolls};
     }
     function measure(team,detailed=false) {

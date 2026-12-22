@@ -14,7 +14,7 @@ function load(heroes) {
 const slot=(id,tile='normal',level=1,locked=false)=>({id,tile,level,locked});
 const milestone=(type,value,global=false)=>({type,value,global,level:1});
 const plain={experienceLeveler:0,experienceStyle:'none',experienceAttacker:'self',
-  milestoneScale:1,synergyScale:1,grandMaster:false,accountSynergyBoosts:false,snowFort:true,
+  tournamentMilestoneBonus:0, prestigeSynergyBonus:0, milestoneScale:1,synergyScale:1,grandMaster:false,accountSynergyBoosts:false,snowFort:true,
   damageSkills:false,damageSupportSkills:false,goldSkills:false,experienceSkills:true,
   experienceVeteranSuperChance:0,experienceVeteranSuperAmountPerStack:0,baseOverflow:0,overflowRate:5,
   mapAttackSpeed:0,mapMastery:0};

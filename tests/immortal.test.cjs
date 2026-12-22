@@ -17,8 +17,8 @@ function load(data) {
   return window.HeroEngine.immortal;
 }
 const neutral={maxTier:9,snowFort:false,grandMaster:false,milestoneScale:1,synergyScale:1,accountSynergyBoosts:false,
-  overflowRate:0,damageSkills:false,damageSupportSkills:false};
-const noCrit={baseCritChance:0,baseSuperChance:0,baseUltraChance:0};
+  tournamentMilestoneBonus:0,prestigeSynergyBonus:0,overflowRate:0,damageSkills:false,damageSupportSkills:false};
+const noCrit={baseCritChance:0,baseSuperChance:0,baseUltraChance:0,baseDivineChance:0};
 const slot=(id,level=1,tile='normal')=>({id,level,tile});
 const bonus=(type,value,global=false)=>({type,value,global,level:1});
 function near(actual,expected,label) {
@@ -30,6 +30,7 @@ test('Immortal applies the tooltip logarithm to each hit and awards only its hig
   for (const [hit,expected] of [[1000,3],[1e7,7],[1e9,9],[1e15,15],[1e40,40],[1e150,150]])
     near(I.bossHit(hit),expected,'tooltip real damage');
   near(I.bossHit(8.25e60,'ultra'),Math.log10(8.25e60)*1.5,'ultra example');
+  near(I.bossHit(1e40,'divine'),64,'divine example');
   near(I.bossHit(1.55e9,'normal'),Math.log10(1.55e9)*1.1,'normal example');
   near(I.bossHit(1e40,'super'),50,'super example');
   assert.equal(I.bossHit(0),0);
@@ -122,7 +123,7 @@ test('nine-GM Champion and Militia cast tooltips use the same 456 effective Skil
   // The event's pre-team mastery input is expressed on its historical +33% Snow Fort reference.
   const championMasteryPercent=250*3.097*1.33/1.05**9;
   const c={...noCrit,mode:'skill',buffTeam:'warlock',otherBasePower:294,championStrikes:8+294/2,championDamagePercent:100+294*10,championMasteryPercent};
-  const s={...neutral,grandMaster:true,synergyEvent:false,snowFort:false,damageSkills:true};
+  const s={...neutral,grandMaster:true,snowFort:false,damageSkills:true};
   const report=I.evaluate(team,s,c),[champion,militia]=report.heroes;
   assert.equal(champion.effectiveSkillPower,456);
   assert.equal(militia.effectiveSkillPower,456);
@@ -218,16 +219,16 @@ test('Dicemaster’s varying rolls can leave its effective Ultra below 100% even
   const forced=I.evaluate(team,{...s,damageDicemasterMaxRollChance:100},c);
   assert.equal(forced.guaranteedUltraHeroes,1);
   assert.equal(forced.guaranteedPassiveUltraHeroes,0);
-  assert.deepEqual(Array.from(forced.heroes[0].passiveCritChances),[5,0,0]);
+  assert.deepEqual(Array.from(forced.heroes[0].passiveCritChances),[5,0,0,0]);
 });
 
 test('Sniper sheet chances stay at 343/572/48 while a deployed or swapped Titan buffs combat Ultra',()=>{
   const I=load([{id:'sniper',milestones:[bonus('Crit Chance',205),bonus('Super Crit Chance',463)]},{id:'titan'}]);
   const s={...neutral,damageSupportSkills:true};
-  const cfg={mode:'ranged',baseCritChance:135,baseSuperChance:109,baseUltraChance:48};
+  const cfg={mode:'ranged',baseCritChance:135,baseSuperChance:109,baseUltraChance:48,baseDivineChance:0};
   for(const [team,buffTeam] of [[[slot('sniper',14493),slot('titan')],'deploy'],[[slot('sniper',14493)],'swap']]) {
     const c={...cfg,buffTeam},result=I.evaluate(team,s,c),sniper=result.heroes[0];
-    assert.deepEqual(Array.from(sniper.passiveCritChances),[343,572,48]);
+    assert.deepEqual(Array.from(sniper.passiveCritChances),[343,572,48,0]);
     near(sniper.passiveUltraProbability,.48,'tier chances are individually capped before their product');
     assert.equal(sniper.ultraProbability,1,'Titan’s active buff is sufficient for combat Ultra');
     for (const summary of [result,I.makeScorer(s,c).details(team)]) {
@@ -244,13 +245,13 @@ test('permanent synergy and milestone chances count for every linked copy while 
   const I=load([{id:'deadeye',synergies:[{tier:1,requires:['scout'],type:'Ultra Crit Chance',value:32,global:false}]},
     {id:'scout',milestones:[bonus('Ultra Crit Chance',10,true)]}]);
   const team=['deadeye','deadeye','scout'].map(id=>slot(id));
-  const c={mode:'ranged',baseCritChance:95,baseSuperChance:90,baseUltraChance:48,
+  const c={mode:'ranged',baseCritChance:95,baseSuperChance:90,baseUltraChance:48,baseDivineChance:0,
     heroCritRanks:{deadeye:{super:10,ultra:10}}};
   const s={...neutral,damageSkills:true};
   const withSupport=I.evaluate(team,s,c);
   assert.equal(withSupport.guaranteedPassiveUltraHeroes,2);
   for(const hero of withSupport.heroes.slice(0,2)) {
-    assert.deepEqual(Array.from(hero.passiveCritChances),[100,100,100]);
+    assert.deepEqual(Array.from(hero.passiveCritChances),[100,100,100,0]);
     assert.equal(hero.passiveUltraProbability,1);
   }
   const solo=I.evaluate([slot('deadeye')],s,c).heroes[0];
@@ -349,7 +350,7 @@ test('the 10-Grand-Master team scales both forms of power once; the placement on
 
 test('regular Boss Damage is bypassed; the Immortal uses Ultra Boss Damage and hierarchical real crit factors',()=>{
   const I=load([{id:'titan',milestones:[bonus('Boss Damage',900),bonus('Ultra Boss Damage',100)]}]);
-  const cfg={mode:'melee',baseCritChance:45,baseSuperChance:50,baseUltraChance:40};
+  const cfg={mode:'melee',baseCritChance:45,baseSuperChance:50,baseUltraChance:40,baseDivineChance:0};
   // Native Titan crit = 5, so 50 of the 100 integer rolls pass.
   const row=I.evaluate([slot('titan')],neutral,cfg).heroes[0];
   const chances=[.5,.25,.15,.1];
@@ -357,6 +358,52 @@ test('regular Boss Damage is bypassed; the Immortal uses Ultra Boss Damage and h
   const expected=chances[0]*Math.log10(200)+chances[1]*Math.log10(400)*1.1
     +chances[2]*Math.log10(1200)*1.25+chances[3]*Math.log10(3600)*1.5;
   near(row.perHit,expected,'four outcomes');
+});
+
+test('Divine rolls only after Ultra, uses its own multiplier, and preserves the Ultra guarantee',()=>{
+  const I=load([{id:'titan',milestones:[bonus('Divine Crit Chance',20),bonus('Divine Crit Damage',100)]},
+    {id:'wizard',milestones:[bonus('Divine Crit Chance',15,true)]}]);
+  const team=[slot('titan'),slot('wizard')];
+  const config={mode:'melee',baseCritChance:95,baseSuperChance:100,baseUltraChance:100,baseDivineChance:5,baseDivineAmount:1.5};
+  const report=I.evaluate(team,neutral,config),[row,support]=report.heroes;
+  assert.deepEqual(Array.from(row.passiveCritChances),[100,100,100,40]);
+  assert.equal(support.passiveCritChances[3],20);
+  assert.deepEqual(Array.from(row.critProbabilities),[0,0,0,.6,.4]);
+  near(row.perHit,.6*Math.log10(1800)*1.5+.4*Math.log10(1800*3*2*1.5)*1.6,'exclusive top-tier multiplier');
+  assert.equal(report.guaranteedPassiveUltraHeroes,1);
+  assert.equal(report.guaranteedUltraHeroes,1);
+  assert.equal(report.ultraHitsPerSecond,1);
+  assert.equal(report.divineHitsPerSecond,.4);
+  assert.equal(row.passiveDivineProbability,.4);
+  assert.equal(support.divineHitsPerSecond,0);
+  const partial=I.evaluate(team,neutral,{...config,baseUltraChance:50});
+  near(partial.divineHitsPerSecond,.2,'conditional roll');
+  near(partial.heroes[0].critProbabilities[3],.3,'Ultra only');
+  const blocked=I.evaluate(team,neutral,{...config,baseUltraChance:0,baseDivineChance:100});
+  assert.equal(blocked.divineHitsPerSecond,0);
+  near(blocked.heroes[0].perHit,Math.log10(600)*1.25,'no Divine without Ultra');
+  const search=I.makeScorer(neutral,config);
+  near(search(team),report.score,'fast and detailed damage');
+  assert.equal(search.details(team).divineHitsPerSecond,report.divineHitsPerSecond);
+});
+
+test('all four crit amounts and their own overflow apply to Immortal hits before the logarithm',()=>{
+  const I=load([{id:'titan'}]);
+  const config={mode:'melee',baseCritChance:105,baseSuperChance:120,baseUltraChance:140,baseDivineChance:160,
+    baseCritAmount:2,baseSuperAmount:3,baseUltraAmount:4,baseDivineAmount:5};
+  const {heroes:[row]}=I.evaluate([slot('titan')],{...neutral,overflowRate:5},config);
+  assert.equal(row.divineProbability,1);
+  near(row.perHit,Math.log10(100*(2*2*1.5)*(3*3*2)*(3*4*3)*(3*5*4))*1.6,'successive overflows');
+});
+
+test('Immortal applies the active Crit amount attributes of the attacker exactly once before Divine',()=>{
+  const I=load([{id:'hunter'},{id:'archer'}]), team=[slot('hunter'),slot('archer')];
+  const settings={...neutral,damageCritAmounts:{hunter:{normal:1.5,super:1.2,ultra:1.8}}};
+  const config={mode:'ranged',baseCritChance:100,baseSuperChance:100,baseUltraChance:100,baseDivineChance:100};
+  const result=I.evaluate(team,settings,config);
+  near(result.heroes[0].perHit,Math.log10(5400*1.5*1.2*1.8)*1.6,'Hunter attributes');
+  near(result.heroes[1].perHit,Math.log10(5400)*1.6,'other attacker');
+  near(I.makeScorer(settings,config)(team),result.score,'Immortal search');
 });
 
 test('mode presets keep external buff sources off the roster and reuse a deployed skill only once',()=>{

@@ -16,7 +16,7 @@ const slot = (id, level, tile = 'normal') => ({id, level, tile});
 const milestone = (type, value, global = false) => ({type, value, global, level: 1});
 const synergy = (tier, requires, value = 1) => ({index: tier, tier, requires, value, type: 'Rank Exp', global: true});
 const settings = {experienceLeveler: 0, experienceStyle: 'none', experienceAttacker: 'self',
-  milestoneScale: 1, synergyScale: 1, accountSynergyBoosts: false, grandMaster: false, snowFort: false,
+  tournamentMilestoneBonus:0, prestigeSynergyBonus:0, milestoneScale: 1, synergyScale: 1, accountSynergyBoosts: false, grandMaster: false, snowFort: false,
   damageSkills: false, damageSupportSkills: false, goldSkills: false, experienceVeteranStacks: 0,
   experienceVeteranSuperChance:106.2,experienceVeteranShareChance:258,experienceVeteranSuperAmountPerStack:16.3,
   experienceArcherBonus:0,experienceBallistaBonus:0,experienceBallistaMasteryPerStack:0};

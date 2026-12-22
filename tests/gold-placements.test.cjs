@@ -14,7 +14,7 @@ function load(heroes) {
 }
 const slot = (id, tile = 'normal', level = 25, locked = false) => ({id, tile, level, locked});
 const milestone = (type, value, global = true) => ({type, value, global, level: 25});
-const plain = {milestoneScale: 1, synergyScale: 1, grandMaster: false, accountSynergyBoosts: false,
+const plain = {tournamentMilestoneBonus:0, prestigeSynergyBonus:0, milestoneScale: 1, synergyScale: 1, grandMaster: false, accountSynergyBoosts: false,
   snowFort: true, mapAttackSpeed: 0, mapMastery: 0, goldHero: 0, goldSkills: true};
 const ids = ['attacker', 'rogue', 'hunter', 'sovereign', 'other'];
 const E = load(ids.map(id => ({id})));
@@ -25,12 +25,12 @@ function near(actual, expected, label = '') {
 }
 function activeGold({rogue = 1, hunter = 1, sovereign = 1, kill = 1, chance = 0, overflow = 0, rate = 5} = {}) {
   return kill * (1 + 8070 * rogue / 100) * (1 + 28720 * hunter / 100)
-    * (1 + 1629 * sovereign / 100) * (1 + (overflow + rate * (chance + 325.8 * sovereign)) / 100);
+    * (1 + 1629 * sovereign / 100) * (1 + overflow/100) * (1 + rate * (chance + 325.8 * sovereign) / 100);
 }
 const tests = [];
 function test(name, run) { tests.push({name, run}); }
 
-test('three captured active skills multiply Gold once, with Jackpot chance entering shared overflow once', () => {
+test('three captured active skills multiply Gold once, with Jackpot chance entering Super overflow once', () => {
   const result = E.evaluate(members, plain);
   near(result.metrics.gold, activeGold());
   near(E.makeScorer(plain, 'gold', members)(members), activeGold());
@@ -80,8 +80,8 @@ test('absent heroes do not grant active skills and disabling the map removes onl
 
 test('captured skill baselines are not scaled again by raw Skill Power, GM, event or skill-strength sources', () => {
   const S = load(ids.map(id => ({id, milestones: [milestone('Skill Power', 5000), milestone('Mastery Power', 5000)]})));
-  for (const grandMaster of [false, true]) for (const synergyEvent of [false, true]) {
-    const config = {...plain, grandMaster, synergyEvent, milestoneScale: 9};
+  for (const grandMaster of [false, true]) for (const tournamentMilestoneBonus of [0, 15]) {
+    const config = {...plain, grandMaster, tournamentMilestoneBonus, milestoneScale: 9};
     const on = S.evaluate(members, config), off = S.evaluate(members, {...config, goldSkills: false});
     near(on.metrics.gold / off.metrics.gold, activeGold());
     near(S.makeScorer(config, 'gold', members)(members), on.metrics.gold);
@@ -211,7 +211,7 @@ test('compiled Gold scores agree with evaluation on real teams, all attacker mod
     .map((id, i) => slot(id, ['killGold', 'skill', 'skill', 'milestone', 'milestone', 'synergy', 'normal', 'skill', 'synergy', 'milestone'][i], 5000 + i * 500));
   for (const goldSkills of [true, false]) for (const snowFort of [true, false]) for (const grandMaster of [true, false]) {
     for (const goldHero of [0, 3, 6, 'best', null]) {
-      const config = {goldSkills, snowFort, grandMaster, goldHero, synergyEvent: true, baseOverflow: 250};
+      const config = {goldSkills, snowFort, grandMaster, goldHero, baseOverflow: 250};
       const result = R.evaluate(input, config);
       near(R.makeScorer(config, 'gold', input)(input), result.metrics.gold, JSON.stringify(config));
     }
@@ -231,7 +231,7 @@ test('ascension grades scale the ownerâ€™s emitted bonuses and only the killerâ€
   function verify(config, hunterMilestone, hunterSynergy, personal) {
     // Each Hunter emits one global Ultra milestone and one Kill Gold synergy. Rogue's
     // own milestone and active partner synergy retain full strength in every setup.
-    const global = (1 + .75*hunterMilestone)**2 * (1 + Math.round(11*hunterSynergy)/100)**2 * 2.5 * 1.11;
+    const global = (1 + Math.round(75*hunterMilestone)/100)**2 * (1 + Math.round(11*hunterSynergy)/100)**2 * 2.5 * 1.11;
     const scores = [global*(1 + 1.5*hunterMilestone)*personal, global*(1 + 1.5*hunterMilestone)*personal, global];
     for (const goldHero of [0,1,2,'best']) {
       const options = {...settings,...config,goldHero};
@@ -316,7 +316,7 @@ test('Mimic team and tile search choose the reachable gold tiers when an Ultra p
   const team = [slot('hunter'),slot('rogue')];
   const config = {...plain,goldMimicFarming:true,goldSkills:false,goldHero:'best',goldMimicGoldBonus:0,
     chanceReferences:{gold:{mode:'preTeam',totals:[50,0],contributions:[0,0]}}};
-  assert.equal(S.evaluate(team,{...config,goldMimicFarming:false}).goldIndex,0);
+  assert.equal(S.evaluate(team,{...config,goldMimicFarming:false}).goldIndex,1);
   assert.equal(S.evaluate(team,config).goldIndex,1);
   const placed = S.optimizePlacements(team,config,'gold');
   assert.equal(placed.team[1].tile,'killGold');

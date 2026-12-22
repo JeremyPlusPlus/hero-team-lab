@@ -21,7 +21,7 @@ function load(heroes) {
 const milestone = (value, global, level = 1, type = 'Skill Power') => ({type,value,global,level});
 const synergy = (value, global, requires, tier = 1) => ({type:'Skill Power',value,global,requires,tier});
 const slot = (id, level = 25, tile = 'normal', locked = false) => ({id,level,tile,locked});
-const neutral = {milestoneScale:1,synergyScale:1,grandMaster:false,snowFort:true,accountSynergyBoosts:false};
+const neutral = {tournamentMilestoneBonus:0, prestigeSynergyBonus:0, milestoneScale:1,synergyScale:1,grandMaster:false,snowFort:true,accountSynergyBoosts:false};
 const tags = {archerExperienceTag:'archer',hunterGoldTag:'hunter'};
 
 test('imported Snow Fort tile strengths drive displayed and suggested Tag scores, including unpurchased tiles', () => {
@@ -74,10 +74,10 @@ test('each tag uses its strongest caster’s unlocked personal and shared power,
   const s = {...neutral,grandMaster:true,archerTagBasePower:20,hunterTagBasePower:7,mapT7:77,damageSkillTileBoost:123};
   const r = E.evaluate(team,s);
   const strength = 1.1**4, powerFactor = 1.05**4;
-  const globalPower = 10*(strength+0.2) + Math.round(8*strength*1.77);
-  const archerPower = 14*strength + Math.round(5*strength);
+  const globalPower = Math.round(10*strength*1.2) + Math.round(8*strength*1.77);
+  const archerPower = Math.round(14*strength) + Math.round(5*strength);
   const archerScore = Math.round((20+globalPower+archerPower)*powerFactor);
-  const hunterScore = Math.round((7+globalPower+3*strength)*(powerFactor*1.2));
+  const hunterScore = Math.round((7+globalPower+Math.round(3*strength))*(powerFactor*1.2));
   assert.equal(r.tagCasters.archerExperienceTag.index,2);
   assert.equal(r.tagCasters.archerExperienceTag.globalPower,globalPower);
   assert.equal(r.tagCasters.archerExperienceTag.personalPower,archerPower);

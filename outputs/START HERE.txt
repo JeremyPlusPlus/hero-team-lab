@@ -1,5 +1,5 @@
 HERO TEAM LAB - QUICK START
-Updated December 10, 2026
+Updated December 22, 2026 for Idle Hero TD 17.10
 
 1. Extract this ZIP to a folder.
 2. Open hero-team-lab.html in your desktop web browser.
@@ -12,6 +12,17 @@ Updated December 10, 2026
    then has a suggestion button in its own header.
 5. Choose Focus explanations under the score. Use the tabs to inspect one
    report at a time, such as attacker skills or tile placements for Damage.
+
+MILESTONES REACHED
+New setups start at 10k. Check 15k, 20k or 25k to include all milestones
+up to that level. Choose 10k to reset. The preset updates unlocked heroes
+on both teams across every focus, support rankings and the XP planner.
+Locked heroes and the XP target keep their levels. Older setups keep
+their saved levels until you choose a preset. You can edit each slot.
+
+Check Suggest Team A on change to search when you select a milestone
+level. It starts off and replaces only Team A in the current focus.
+Use Suggest team B to run a separate comparison.
 
 On a phone, choose a focus from the menu at the top. Teams opens with A.
 After adding Team B, tap either team above the lineup to edit it.
@@ -29,8 +40,8 @@ On Windows, double-click Export-IdleHeroTD.cmd in the extracted folder.
 It writes your .reg export next to the script and prints the filename.
 On Mac, use the IdleHeroTD .plist file from ~/Library/Preferences/.
 Press Command-Shift-G in the file picker to open that folder.
-In any focus, choose Import, open the .reg or .plist, set the live synergy
-event and choose Apply account stats. Your lineups stay in place. Run
+In any focus, choose Import, open the .reg or .plist and choose Apply
+account stats. Your lineups stay in place. Run
 Suggest team to search with your owned heroes, ascensions and upgrades.
 Who to level next uses your account XP baseline and purchased synergy
 reductions. Check temporary effects, skill tooltips and combat settings
@@ -51,7 +62,7 @@ lets suggestions search for the attacker as well as supports.
 
 In Damage, open Damage skills & attacker tile and choose Use nine-GM
 attacker profiles to load all nine measured skills. The preset enables
-Grand Master and switches off the synergy event and Snow Fort. To compare
+Grand Master and switches off Snow Fort. To compare
 on Snow, enable Apply Snow Fort map bonuses after loading the preset.
 Its +33% mastery perk then applies to the off-map attacker masteries.
 Set Warden's distance to the boss for your fight. In the Damage focus,
@@ -103,9 +114,9 @@ hits can roll crits. If the search falls short, it reports the best chance
 it found on the weakest attacker and the shortfall. Ties use your selected
 boss objective. The defaults are boss DPS for Skill damage, Champion
 strikes/s for Melee, and scoring hits/s for Mage and Ranged.
-Check each attacker's three passive chances against the in-game hero sheet.
+Check each attacker's four passive chances against the in-game hero sheet.
 At 343% Crit, 572% Super and 48% Ultra, Sniper has a 48% passive chance of
-an Ultra hit. Temporary buffs such as Titan's aura count toward combat
+an Ultra or Divine hit. Temporary buffs such as Titan's aura count toward combat
 damage. Militia's wound inherits its original hit and has no new crit roll.
 Suggest all four A teams uses each boss's saved priority and buff preset.
 In comparison view, the bulk search builds the four B teams.
@@ -114,7 +125,7 @@ Under My ascensions, Max Attack Speed raises a hero's 10/s cap to at most
 15/s. In the Boss settings tab, enter its separate Attack Speed rank
 (+3% per rank) and any additional account speed to model reaching the cap.
 For Ultra, check your pre-team Crit, Super and Ultra values and each hero's
-active crit attribute ranks. All three rolls must pass for a hit to be Ultra.
+active crit attribute ranks. All three rolls must pass before Divine rolls.
 
 Required heroes depend on the focus:
 - Experience: at least one Archer, Ballista and Veteran.
@@ -132,7 +143,11 @@ Rerun Suggest team B in each desired focus to get a new recommendation.
 
 SET THE CALCULATOR TO YOUR ACCOUNT
 Included defaults reflect one account, not universal game values. Review
-hero levels, account bonuses, event/map options and active skill settings.
+hero levels, account bonuses, map options and active skill settings.
+Calculation settings starts with +15% Tournament milestone strength and
++10% Prestige synergy strength. Importing account stats reads your purchased
+ranks, including personal Gold and crit amounts and flat Energy income.
+The old synergy event no longer applies.
 
 New setups start all 12 ascension ranks at zero for every hero. Open My
 ascensions and select the account baseline to enter the ranks you bought.
@@ -144,7 +159,7 @@ Empty trial fields inherit your account ranks. Enter 0 for an unpurchased
 upgrade. Choose Use my baseline for this hero to clear that hero's trial.
 
 Gold defaults to farming Mimic Boss Chests. The expected payout includes
-Super and Ultra proc chances. For an hourly index, enter enemies cleared
+Super, Ultra and Divine chances. For an hourly index, enter enemies cleared
 per hour for each team. The starting estimate is one Mimic encounter per
 20 enemies. Enter the share of double encounters if known. A measured
 successful Mimic kills/hour takes precedence over those estimates.
@@ -153,8 +168,8 @@ The Gold chance defaults are 50% Super / 50% Ultra BEFORE deploying heroes.
 Damage defaults are 135% Crit / 109% Super Crit / 48% Ultra Crit before heroes.
 The Chance reference section accepts your pre-team totals or a capture of
 Team A/B with an attacker and active skills. Do not enter deployed totals
-as pre-team values. Each tier contributes only chance above its own 100% cap
-to the shared spillover pool. Gold, Damage and Buff swap save separate references.
+as pre-team values. Manual Divine chances start at 0% before team bonuses.
+Gold, Damage and Buff swap save separate references.
 
 The Experience reference is +66,000,000 Rank EXP, about 260% Super / 450% Ultra
 EXP chance on the recorded Wizard/Viking team with Archer level 5,000 and
@@ -163,11 +178,13 @@ the matching team. Other reference settings are assumptions shown in the app.
 The all-Grand-Master checkbox describes the captured lineup. Later team edits
 adjust the recorded chances by the difference in team contributions.
 
-Boss XP rolls Super first and rolls Ultra only on a Super result. For example,
-50% Super and 50% Ultra gives 50% Normal, 25% Super only and 25% Ultra.
-Each tier pays three times the previous tier before amount bonuses. Above
-100%, each extra point of Super chance adds 5% to the Super amount by default.
-Ultra inherits that amount and gets its own bonus from excess Ultra chance.
+XP, Gold and Energy roll Super, then Ultra, then Divine. Damage first rolls
+Crit. Each tier requires all earlier rolls to pass. For example, at 50% for
+each XP roll, 50% of kills pay Normal, 25% Super only, 12.5% Ultra only and
+12.5% Divine. The first Damage crit doubles the base hit. Super, Ultra and
+Divine each triple the previous tier before amount bonuses. Every chance
+point above 100% adds 5% to that tier's amount by default. Later tiers
+carry that increase forward.
 
 XP skill settings recalculate Skill Power for each lineup by default. Choose
 Use captured tooltips to use the no-tile captures for active abilities.
@@ -198,9 +215,8 @@ The table shows the chance of each payout, the killer's XP tile and the final
 XP received per boss. If the XP values are close, compare each team's boss
 kills per hour in game.
 
-Scores are comparison indexes. Searches are heuristic. Mimic Gold and boss XP
-weight each tier by its probability. The standard boss Gold and Damage
-indexes flag below-cap tiers and assume guaranteed payouts.
+Scores are comparison indexes. Searches are heuristic. Damage, Gold, XP and
+Energy weight outcomes by their probabilities through Divine.
 
 SAVING, UPDATING AND SHARING
 Changes save in this browser when local storage is available. Keep the HTML

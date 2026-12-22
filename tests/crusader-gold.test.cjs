@@ -14,7 +14,7 @@ function load(heroes) {
 const slot = (id, tile = 'normal', level = 25, locked = false) => ({id, tile, level, locked});
 const milestone = (type, value, global = true) => ({type, value, global, level: 25});
 const synergy = (type, value, global, requires) => ({type, value, global, requires, tier: 1, index: 1});
-const plain = {milestoneScale: 1, synergyScale: 1, grandMaster: false, accountSynergyBoosts: false,
+const plain = {tournamentMilestoneBonus:0, prestigeSynergyBonus:0, milestoneScale: 1, synergyScale: 1, grandMaster: false, accountSynergyBoosts: false,
   snowFort: true, mapAttackSpeed: 0, mapMastery: 0, goldHero: 0, goldSkills: true,
   damageSkills: false, damageSupportSkills: false, requirementReduction: 0};
 const E = load(['crusader', 'other', 'rogue', 'hunter', 'sovereign'].map(id => ({id})));
@@ -101,7 +101,7 @@ test('instant payout uses only passive global and personal Kill Gold, excluding 
   ]);
   const members = ['crusader', 'support', 'rogue', 'hunter', 'sovereign'].map(id => slot(id));
   const base = 2 * 1.5 * 3 * 1.25;
-  const kill = base * 10 * 5 * 7 * f(8070) * f(28720) * f(1629) * f(125 + 3 * (1000 + 325.8));
+  const kill = base * 10 * 5 * 7 * f(8070) * f(28720) * f(1629) * f(125) * f(3*1000) * f(3*900) * f(3*325.8);
   const config = {...plain, baseOverflow: 125, overflowRate: 3};
   const result = parity(S, members, config, kill + base * 32.1);
   near(result.heroes[0].goldSkill.baseKillGold, base);
@@ -141,14 +141,14 @@ test('each selected Crusader uses its own payout and tile, without borrowing fro
   parity(E, reversed, {...plain, goldHero: 2}, scores[1], 'later duplicate still owns its personal skill tile');
 });
 
-test('captured Crusader bonuses are not amplified again by GM, the event, map mastery or raw skill-power stats', () => {
+test('captured Crusader bonuses are not amplified again by GM, tournament upgrades, map mastery or raw skill-power stats', () => {
   const S = load([{id: 'crusader', milestones: [milestone('Kill Gold', 100, false), milestone('Skill Power', 9999), milestone('Mastery Power', 9999)]}, {id: 'other'}]);
   const members = [slot('crusader', 'milestone'), slot('other')];
-  for (const grandMaster of [false, true]) for (const synergyEvent of [false, true]) {
-    const config = {...plain, grandMaster, synergyEvent, milestoneScale: 9, mapMastery: 9000, goldCrusaderAttacks: 3};
+  for (const grandMaster of [false, true]) for (const tournamentMilestoneBonus of [0, 15]) {
+    const config = {...plain, grandMaster, tournamentMilestoneBonus, milestoneScale: 9, mapMastery: 9000, goldCrusaderAttacks: 3};
     const result = S.evaluate(members, config), profile = result.heroes[0].goldSkill;
-    const scale = 9 * (grandMaster ? 1.1 ** 2 + .2 : 1.2) * (synergyEvent ? 1.25 : 1);
-    const base = f(100 * scale) * (grandMaster ? 2.5 ** 2 : 1);
+    const scale = 9 * (grandMaster ? 1.1 ** 2 * 1.2 : 1.2) * (1 + tournamentMilestoneBonus / 100);
+    const base = f(Math.round(100 * scale)) * (grandMaster ? 2.5 ** 2 : 1);
     near(profile.baseKillGold, base);
     near(profile.attackGold, base * attacks(3));
     near(S.makeScorer(config, 'gold', members)(members), result.metrics.gold);
@@ -158,7 +158,7 @@ test('captured Crusader bonuses are not amplified again by GM, the event, map ma
 test('Crusader instant gold cannot change another focus or the global-only milestone support ranking', () => {
   const R = load();
   const members = ['crusader', 'rogue', 'hunter', 'sovereign', 'druid', 'captain'].map(id => slot(id, 'normal', 10000));
-  const config = {...plain, grandMaster: true, synergyEvent: true, damageSkills: true, damageSupportSkills: true};
+  const config = {...plain, grandMaster: true, damageSkills: true, damageSupportSkills: true};
   const one = R.evaluate(members, config), many = R.evaluate(members, {...config, goldCrusaderAttacks: 500});
   assert.ok(many.metrics.gold > one.metrics.gold);
   for (const focus of ['damage', 'experience', 'energy', 'powerMageEnergy']) {
@@ -257,12 +257,12 @@ test('real-team detailed, compiled and placement scores agree across duplicate C
   const members = ['crusader', 'rogue', 'hunter', 'sovereign', 'crusader', 'paladin', 'scout', 'crusader', 'captain', 'elementalist']
     .map((id, i) => slot(id, ['skill', 'skill', 'normal', 'skill', 'killGold', 'milestone', 'milestone', 'synergy', 'synergy', 'synergy'][i], 5000 + i * 500));
   for (const goldSkills of [false, true]) for (const snowFort of [false, true]) for (const goldHero of [0, 1, 4, 7, 'best', null]) {
-    const config = {goldSkills, snowFort, goldHero, synergyEvent: true, baseOverflow: 125, goldCrusaderAttacks: 502};
+    const config = {goldSkills, snowFort, goldHero, baseOverflow: 125, goldCrusaderAttacks: 502};
     const result = R.evaluate(members, config);
     near(R.makeScorer(config, 'gold', members)(members), result.metrics.gold, JSON.stringify(config));
   }
   for (const goldHero of [0, 'best']) {
-    const config = {...plain, goldHero, goldCrusaderAttacks: 3, synergyEvent: true};
+    const config = {...plain, goldHero, goldCrusaderAttacks: 3};
     const before = R.evaluate(members, config).metrics.gold;
     const result = R.optimizePlacements(members, config, 'gold');
     near(result.score, R.evaluate(result.team, config).metrics.gold);

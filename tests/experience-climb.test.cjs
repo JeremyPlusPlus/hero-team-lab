@@ -16,7 +16,7 @@ const slot=(id,level=5000,locked=false)=>({id,level,locked,tile:'normal'});
 const board=[slot('target',1),slot('archer',5000,true),slot('ballista',5000,true),slot('veteran',5000,true)];
 const bare={experienceLeveler:0,experienceSupportLevel:3300,experienceAttacker:'self',experienceStyle:'none',
   snowFort:false,experienceSkills:false,goldSkills:false,damageSkills:false,damageSupportSkills:false,
-  grandMaster:false,accountSynergyBoosts:false,milestoneScale:1,synergyScale:1};
+  grandMaster:false,accountSynergyBoosts:false,tournamentMilestoneBonus:0, prestigeSynergyBonus:0, milestoneScale:1,synergyScale:1};
 const get=(result,id)=>result.rows.find(row=>row.id===id);
 const at=(row,rank)=>row.stages.find(s=>s.from<=rank && rank<=s.to);
 function near(actual,expected) {
@@ -240,7 +240,7 @@ test('team climb, one-level ranking and the team planner can still start at rank
   assert.equal(E.suggestExperienceRange(board,bare,allowed,1).from,1);
 });
 
-test('account-wide climbs default to 15,000 bought support levels and respect capacity on small rosters',()=>{
+test('account-wide climbs default to 10,000 bought support levels and respect capacity on small rosters',()=>{
   const E=load({target:{milestones:[{level:200,type:'Boss Exp',value:50,global:true}]}});
   const settings={...bare,experienceSupportLevel:17};
   const first=(allowed,extraSettings={},extraOptions={})=>E.createExperienceClimb([],{...settings,...extraSettings},
@@ -254,7 +254,7 @@ test('account-wide climbs default to 15,000 bought support levels and respect ca
   assert.deepEqual(Array.from(stage.team,slot=>slot.id).sort(),['archer','ballista','ballista','veteran']);
   assert.throws(()=>first(['target'],{heroCopies:{veteran:0}}),/does not own veteran/);
   assert.equal(full.team.length,10);
-  assert.ok(full.team.every(m=>m.level===15000));
+  assert.ok(full.team.every(m=>m.level===10000));
   assert.equal(limited.team.length,9);
   for(const id of ['archer','ballista','veteran']) assert.equal(limited.team.filter(m=>m.id===id).length,3);
   const before=first(['target'],{},{addedHeroLevel:199});

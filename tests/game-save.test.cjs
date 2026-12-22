@@ -51,8 +51,11 @@ function fixture() {
 
 test('reads an exact .reg key, resolves Snow Fort slots and stored loadouts, and returns only calculator fields', async () => {
   const result = await read(registry(fixture()));
-  assert.deepEqual(result.accountGold, {superChance:45, ultraChance:48, spellSuperChance:25, spellUltraChance:10, adUltraChance:5});
+  assert.deepEqual(result.accountGold, {superChance:45, ultraChance:48, divineChance:0, superAmount:1, ultraAmount:1, divineAmount:1,
+    spellSuperChance:25, spellUltraChance:10, adUltraChance:5});
   assert.equal(result.settings.milestoneScale, 1.875);
+  assert.equal(result.settings.tournamentMilestoneBonus,0);
+  assert.equal(result.settings.prestigeSynergyBonus,0);
   assert.equal(result.settings.goldKillGoldTile, 2475);
   assert.deepEqual([result.settings.mapT56, result.settings.mapT7, result.settings.mapMastery], [24,0,7]);
   assert.deepEqual([result.milestoneTilePercent,result.synergyTilePercent,result.skillTilePercent],[14,5,12]);
@@ -226,13 +229,95 @@ test('account import reads active attributes, owned copies and pre-team XP even 
   assert.equal(result.immortalAttributes.heroSpeedRanks.archer,7);
   assert.deepEqual(result.immortalAttributes.heroCritRanks.archer,{normal:4,super:5,ultra:1});
   assert.deepEqual(result.immortalAttributes.heroCritRanks.hunter,{normal:9,super:3,ultra:0});
-  assert.deepEqual(result.accountDamage,{normalChance:24,superChance:36,ultraChance:21});
+  assert.deepEqual(result.accountDamage,{normalChance:24,superChance:36,ultraChance:21,divineChance:0,
+    normalAmount:1,superAmount:1+0.15*6,ultraAmount:1,divineAmount:1});
   assert.deepEqual([result.immortalAttributes.baseCritChance,result.immortalAttributes.baseSuperChance,
     result.immortalAttributes.baseUltraChance],[24,36,21]);
-  assert.deepEqual(rolls,{superChance:14,ultraChance:26,superAmount:1.5*2*3*1.25*1.3,ultraAmount:2*2*1.5*3.5});
+  assert.deepEqual(rolls,{superChance:14,ultraChance:26,divineChance:0,superAmount:1.5*2*3*1.25*1.3,ultraAmount:2*2*1.5*3.5,divineAmount:1});
   assert.equal(result.experienceSettings.experienceBaseRankXp,100+12345.5+10+6+5);
   assert.equal(result.settings.damageTile,200);
   assert.equal(result.settings.damageMasteryTileBoost,12);
+});
+
+test('permanent upgrades and Divine rolls import independently from the save, without base roll multipliers', async () => {
+  const save = {...fixture(), tournMilestoneBonus:5, prestigeSynergyBonus:5, researchSynergyBonus:3, techSynergyBonus:4,
+    techDivineGoldChance:2, ticketDivineGoldAmount:3, ultimusDivineGoldAmt:4,
+    researchDivineCritChance:5, prestigeDivineCritDmg:6, ultimusDivineCritDmg:7,
+    gemsDivineExpChance:3, tournDivineExpChance:4, supTechDivineExpAmount:2,
+    ultimusDivineEnergyChance:6, masteryDivineEnergyChance:3, ultimusDivineEnergyAmt:8,
+    researchBonusGoldAmt:10, ticketSuperGoldAmount:5, chalBattlepassLevel3:true, bgChalSuperGoldProcs:true,
+    runeUltraGoldAmt:2, masteryUltraGoldAmount:3, chalUltraGoldHoarders:true,
+    prestigeCritDmg:4, techCritDmg:2, runeCritDmg:2, ticketCritDamage:1, researchSuperCritDmg:7,
+    runeUltraCritDmg:3, masteryUltraCritDmg:2, ultimusUltraCritDamage:10};
+  const {settings,accountDamage,accountExperience,accountEnergy,accountGold,immortalAttributes} = await read(registry(save));
+  assert.equal(settings.milestoneScale,1.875);
+  assert.deepEqual([settings.tournamentMilestoneBonus,settings.prestigeSynergyBonus],[15,10]);
+  assert.deepEqual([settings.synergyGlobalBonus1,settings.synergyGlobalBonus2],[3,4]);
+  assert.deepEqual([accountGold.divineChance,accountDamage.divineChance,accountExperience.divineChance,accountEnergy.divineChance],[2,5,7,9]);
+  assert.deepEqual([accountGold.divineAmount,accountDamage.divineAmount,accountExperience.divineAmount,accountEnergy.divineAmount],
+    [1.3*1.4,1.6*(1+0.1*7),1.2,1.8]);
+  assert.deepEqual([accountGold.superAmount,accountGold.ultraAmount],[1.5*1.25*2*1.25,3*2.5*2]);
+  assert.deepEqual([accountDamage.normalAmount,accountDamage.superAmount,accountDamage.ultraAmount],[1.2*1.1*1.1*1.05,1.35,2*4*2]);
+  assert.equal(immortalAttributes.baseDivineChance,5);
+  assert.deepEqual([immortalAttributes.baseCritAmount,immortalAttributes.baseSuperAmount,
+    immortalAttributes.baseUltraAmount,immortalAttributes.baseDivineAmount],[1.2*1.1*1.1*1.05,1.35,16,accountDamage.divineAmount]);
+  const partial=await read(registry({...save,tournMilestoneBonus:2,prestigeSynergyBonus:4}));
+  assert.deepEqual([partial.settings.tournamentMilestoneBonus,partial.settings.prestigeSynergyBonus],[6,8]);
+});
+
+test('Energy uses permanent account rolls, active automation and the correct rank gates after ascension', async () => {
+  const attributes={rankEnergyIncome:5,rankSuperEnergyChance:7,rankSuperEnergyAmount:3};
+  const save={...fixture(),isAutomationActive:true,functionActive8:3,functionEffectEnergyLevel:8,workshopLevelIdleEnergySuper:3,
+    prestigeBonusEnergyChance:3,tournBonusEnergyChance:4,prestigeUltraEnergyChance:5,ultimusUltraEnergyChance:6,
+    tournUltraEnergyChance:7,runeUltraEnergyChance:7,lbIconMastery8:true,tournBonusEnergyAmt:10,runeBonusEnergyAmt:5,
+    chalEnergyFromSkills:true,bgChalSuperEnergyProcs:true,ultimusUltraEnergyAmount:10,masteryUltraEnergyAmount:2,
+    bgChalUltraEnergyProcs:true,fontColorChallengeCompleted:Array.from({length:14},(_,i)=>i===13)};
+  save.listHeroDataPrefabs=[0,149,150,999,1000].map(rank=>({...attributes,rank,ascensionLevel:rank>0?1:0}));
+  const {accountEnergy:{heroAttributes,...rolls}}=await read(registry(save));
+  assert.deepEqual(rolls,{superChance:13,ultraChance:27,divineChance:0,
+    superAmount:1.5*1.25*1.5*1.25*1.3,ultraAmount:2*2*1.5*3.5,divineAmount:1});
+  assert.deepEqual(heroAttributes.militia,{income:5,superChance:7,superAmount:3});
+  assert.deepEqual(heroAttributes.viking,{income:0,superChance:0,superAmount:0});
+  assert.deepEqual(heroAttributes.ninja,{income:5,superChance:0,superAmount:0});
+  assert.deepEqual(heroAttributes.assassin,heroAttributes.ninja);
+  assert.deepEqual(heroAttributes.peacekeeper,heroAttributes.militia);
+});
+
+test('base Energy imports only flat pre-team sources, including challenges and longer-term rewards', async () => {
+  const save={...fixture(), prestigeEnergyIncome:1,prestigeEnergyIncome2:2,techEnergyIncome:3,supTechEnergyIncome2:4,
+    tournEnergyIncome:5,ticketEnergyIncome:6,ultimusEnergyIncome:7,ultimusEnergyIncome2:8,gemsEnergyIncome:9,
+    runeEnergyIncome:10,runeEnergyIncome2:11,runeEnergyIncome3:12,runeMasterEnergyIncome4:13,runeMasterEnergyIncome5:14,masteryEnergyIncome:15,
+    bpEnergyIncome:16,communityEventEnergyBonus:17,taskMasterPermEnergy:18,giftcodeEnergy:19,
+    chalProducerKills:true,chalHoldEnergy2:true,chalWaveIn20Min:true,chal_highestWave_allMaps_50k:true,
+    lbIconGems4:true,lbIconTokensSupreme7:true,bgChalHighestWaveMap6a:true,bgChalPrestige4:true,bgChalAchievementStars2:true,
+    fontColorChallengeCompleted:Array.from({length:9},(_,i)=>i===5||i===8),fontStyleChallengeCompleted:Array.from({length:7},(_,i)=>i===6),
+    lbIconGems13:true,lbIconMastery7:true,wavePerkEnergyIncome:999,isAutomationActive:true,functionActive1:3,
+    functionEffectEnergyLevel:100,workshopLevelIdleEnergyAmount:999};
+  const expected=1+1+2+3+8+5+6+7+24+18+10+22+36+52+70+150+16+17+18+19 + 3+5+8+10+1+10+3+5+2+10+10;
+  assert.equal((await read(registry(save))).settings.baseEnergy,expected);
+  assert.equal((await read(registry(fixture()))).settings.baseEnergy,1);
+});
+
+test('personal Crit and Gold amounts follow the active or preset loadout and relock after ascending', async () => {
+  const save=fixture();
+  const attributes={rankCritDmg:4,rankSuperCritDmg:6,rankUltraCritDmg:8,rankSuperGoldAmount:2,rankUltraGoldAmount:3};
+  for (const [index,rank] of [[0,99],[1,100],[2,250]]) {
+    save.listHeroDataPrefabs[index]={...attributes,rank,ascensionLevel:1};
+  }
+  for (const index of [25,31,33]) save.listHeroDataPrefabs[index]={...JSON.parse(save.listHeroDataPrefabs[index]),
+    ...attributes,rankSuperGoldAmount_p2:10,rankUltraGoldAmount_p2:9};
+  const {heroAmounts,settings:{damageCritAmounts},presets:[preset]}=await read(registry(save));
+  assert.deepEqual(damageCritAmounts.militia,{normal:1.2,super:1,ultra:1});
+  assert.deepEqual(damageCritAmounts.viking,{normal:1.2,super:1.6,ultra:1});
+  assert.deepEqual(damageCritAmounts.ninja,{normal:1.2,super:1.6,ultra:1.8});
+  assert.deepEqual(damageCritAmounts.rogue,damageCritAmounts.ninja);
+  assert.deepEqual(heroAmounts.militia,{super:1,ultra:1});
+  assert.deepEqual(heroAmounts.viking,{super:1.2,ultra:1});
+  assert.deepEqual(heroAmounts.ninja,{super:1.2,ultra:1.3});
+  assert.deepEqual(heroAmounts.crusader,heroAmounts.ninja);
+  assert.deepEqual(preset.heroAmounts.crusader,{super:2,ultra:1.9});
+  assert.deepEqual(preset.heroAmounts.hunter,heroAmounts.viking);
+  assert.deepEqual(preset.heroAmounts.rogue,heroAmounts.ninja);
 });
 
 test('XP presets use the saved roll attributes for candidate heroes and reject conflicting duplicate loadouts', async () => {

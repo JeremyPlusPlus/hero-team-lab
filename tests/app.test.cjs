@@ -52,7 +52,7 @@ class Element {
 function load(candidate, rankLevelers, rankClimb, {WorkerClass, stepThroughClimb = false} = {}) {
   const template = fs.readFileSync(path.join(root, 'index.template.html'), 'utf8');
   const elements = new Map([...template.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));
-  elements.get('all-level').value = '15000';
+  elements.get('all-level').value = '10000';
   const detailButtons = ['a', 'b'].map(detailTeam => new Element('button', {detailTeam}));
   const tabButtons = ['bonuses', 'synergies', 'milestones', 'styles', 'map'].map(tab => new Element('button', {tab}));
   const reportPanels = [...template.matchAll(/<section\b[^>]*\bdata-report-tab="([^"]+)"[^>]*>/g)].map(([tag, label]) => {
@@ -221,7 +221,7 @@ function load(candidate, rankLevelers, rankClimb, {WorkerClass, stepThroughClimb
 function fixture() {
   const saved = load().state();
   saved.settings = {...saved.settings, goldMimicFarming:false, milestoneScale: 1, synergyScale: 1, accountSynergyBoosts: false,
-    grandMaster: false, snowFort: false, maxTier: 1, synergyEvent: false, experienceReference: null, chanceReferences: {gold:null,damage:null,damageBuffSwap:null},
+    grandMaster: false, snowFort: false, maxTier: 1, tournamentMilestoneBonus:0, prestigeSynergyBonus:0, experienceReference: null, chanceReferences: {gold:null,damage:null,damageBuffSwap:null},
     experienceSkills:true,experienceSkillPowerMode:'captured',experienceArcherBonus:0,experienceArcherMasteryPerWave:0,experienceArcherCoverage:0,
     experienceBallistaBonus:0,experienceBallistaMasteryPerStack:0,experienceBallistaStacks:0,
     experienceVeteranSuperChance:106.2,experienceVeteranShareChance:258,experienceVeteranSuperAmountPerStack:16.3};
@@ -589,7 +589,7 @@ test('hero search shows the three-copy limit and preserves an existing third cop
 
 test('new setups keep independent teams for each standard focus and default to 10,000 base energy', async () => {
   const app = load(), state = app.state();
-  assert.equal(state.version, 21);
+  assert.equal(state.version, 22);
   assert.equal(state.settings.baseEnergy, 10000);
   assert.equal(app.engine.defaults.baseEnergy, 10000);
   assert.deepEqual(Object.keys(state.focusTeams).sort(), [...allFocuses].sort());
@@ -602,12 +602,12 @@ test('new setups keep independent teams for each standard focus and default to 1
   }
   await app.change('teams', {level: 'a:0'}, 1234);
   assert.equal(app.state().focusTeams.energy.teams.a[0].level, 1234);
-  assert.equal(app.state().focusTeams.energy.teams.b[0].level, 15000);
+  assert.equal(app.state().focusTeams.energy.teams.b[0].level, 10000);
   for (const focus of focuses.slice(1)) assert.deepEqual(app.state().focusTeams[focus], state.focusTeams[focus]);
   for (const key of ['a', 'b']) {
     const panel = state.focusTeams.experience;
     assert.equal(panel.teams[key][panel.levelingTargets[key]].level, 1);
-    assert.deepEqual(panel.experienceOptions[key], {style: 'auto', attacker: 'best', supportLevel: 15000, optimizeSupportStyles:true});
+    assert.deepEqual(panel.experienceOptions[key], {style: 'auto', attacker: 'best', supportLevel: 10000, optimizeSupportStyles:true});
   }
 });
 
@@ -656,6 +656,37 @@ test('actual Experience suggestions include XP heroes outside the roster and kee
   assert.equal(app.elements.get('alert').hidden, false);
   assert.match(app.elements.get('alert').textContent, /Veteran|slots|locked/i);
   assert.deepEqual(app.state(), before);
+});
+
+test('the actual Energy search changes the best hero when a newly reached milestone changes the ranking', async () => {
+  const setup = fixture();
+  setup.allowed = ['arbalest','ninja'];
+  const energy = setup.focusTeams.energy;
+  energy.teams.a = [slot('arbalest', 10000)];
+  energy.attackers.a = 0;
+  const app = load(setup);
+  app.engine.optimizeTeam = app.realOptimizeTeam;
+  assert.equal(app.elements.get('suggest-on-milestone-change').checked, false);
+  await app.check('suggest-on-milestone-change', true);
+  const otherFocus = app.state().focusTeams.gold.teams.a.map(slot => slot.id);
+  const otherTeam = app.state().focusTeams.energy.teams.b.map(slot => slot.id);
+  for (const [level, expected] of [[10,'ninja'], [15,'arbalest'], [25,'arbalest'], [10,'ninja']]) {
+    if (level === 10) await app.click('milestone-10k');
+    else await app.check('milestone-' + level + 'k', true);
+    await app.flush();
+    assert.equal(app.elements.get('alert').hidden, true);
+    const [selected] = app.state().focusTeams.energy.teams.a;
+    assert.equal(selected.level, level * 1000);
+    assert.equal(selected.id, expected);
+    assert.deepEqual(app.state().focusTeams.gold.teams.a.map(slot => slot.id), otherFocus);
+    assert.deepEqual(app.state().focusTeams.energy.teams.b.map(slot => slot.id), otherTeam);
+  }
+  const restored = load(await app.export());
+  assert.equal(restored.elements.get('suggest-on-milestone-change').checked, true);
+  await restored.check('suggest-on-milestone-change', false);
+  await restored.check('milestone-15k',true);
+  await restored.flush();
+  assert.equal(restored.optimizationCalls.length, 0);
 });
 
 test('actual Gold search uses only its Gold roster and does not insert the XP trio', async () => {
@@ -924,7 +955,7 @@ test('version 12 setups migrate to eight independent Immortal lineups on load an
   await imported.import(old);
   for (const app of [load(old),imported]) {
     const saved = app.state();
-    assert.equal(saved.version, 21);
+    assert.equal(saved.version, 22);
     assert.deepEqual(saved.focusTeams,old.focusTeams);
     assert.deepEqual(saved.allowed,old.allowed);
     assert.deepEqual(Object.keys(saved.immortal.teams).sort(),[...immortalModes].sort());
@@ -1104,7 +1135,7 @@ test('version 1 and 2 setups migrate old teams into all focuses without shared r
     const old = {version, focus: 'gold', teams: {a: [slot('militia', 4321, true)], b: [slot('scout', 1234)]},
       names: {a: 'Old A', b: 'Old B'}, settings: {baseEnergy: 1, damageHero: 0, grandMasterStacking: 'add'}};
     const app = load(old), migrated = app.state();
-    assert.equal(migrated.version, 21);
+    assert.equal(migrated.version, 22);
     assert.equal(migrated.focus, 'gold');
     assert.equal(migrated.settings.baseEnergy, 10000);
     assert.equal(migrated.settings.grandMasterStacking, version === 1 ? 'multiply' : 'add');
@@ -1200,7 +1231,7 @@ test('export and import round-trip all six focus pairs including inactive attack
   const original = fixture(); original.focus = 'experience'; original.focusTeams.damage.attackers = {a: 1, b: 1};
   const source = load(original), exported = await source.export();
   assert.equal(source.downloads[0].name, 'hero-team-lab-setup.json');
-  assert.equal(exported.version, 21);
+  assert.equal(exported.version, 22);
   const target = load(); await target.import(exported);
   assert.deepEqual(target.state(), exported);
   assert.equal(target.elements.get('alert').hidden, true);
@@ -1580,7 +1611,7 @@ test('the XP tile stays in its slot through save, copy, swap, leveler changes an
   await app.change('teams',{tile:'a:0'},'experience'); await app.click('copy-team');
   await app.click('swap-teams');
   const exported=await app.export(), imported=load(); await imported.import(exported);
-  assert.equal(exported.version,21);
+  assert.equal(exported.version, 22);
   for (const restored of [load(exported),imported]) for (const key of ['a','b']) assert.equal(restored.state().focusTeams.experience.teams[key][0].tile,'experience');
   await app.change('teams',{levelingTarget:'b'},'1');
   assert.equal(app.state().focusTeams.experience.teams.b[0].tile,'experience');
@@ -1614,7 +1645,7 @@ test('XP tile imports preserve a support placement and reject duplicate and inac
   }
   const old=clone(before);old.version=16;delete old.settings.experienceTile;
   const migrated=load(old).state();
-  assert.equal(migrated.version,21);assert.equal(migrated.settings.experienceTile,20);
+  assert.equal(migrated.version, 22);assert.equal(migrated.settings.experienceTile,20);
   assert.deepEqual(migrated.focusTeams,old.focusTeams);assert.deepEqual(migrated.immortal.teams,old.immortal.teams);
 });
 
@@ -1622,7 +1653,7 @@ test('version 18 adds support-style search without changing current saved lineup
   const old=levelingFixture();old.version=17;
   for(const key of ['a','b']) delete old.focusTeams.experience.experienceOptions[key].optimizeSupportStyles;
   const app=load(old),state=app.state();
-  assert.equal(state.version,21);
+  assert.equal(state.version, 22);
   assert.deepEqual(state.focusTeams.experience.teams,old.focusTeams.experience.teams);
   for(const key of ['a','b']) assert.equal(state.focusTeams.experience.experienceOptions[key].optimizeSupportStyles,true);
   assert.ok(state.focusTeams.experience.teams.b.every(slot=>!slot.combatStyle));
@@ -1709,7 +1740,7 @@ test('new and older setups default to lineup Skill Power and keep editable captu
   delete old.settings.experienceSkillPowerMode;
   for (const key of Object.keys(xpProfileDefaults)) delete old.settings[key];
   const upgraded = load(old).state();
-  assert.equal(upgraded.version, 21);
+  assert.equal(upgraded.version, 22);
   for (const [key,value] of Object.entries(xpProfileDefaults)) assert.equal(upgraded.settings[key], value, key);
   assert.equal(upgraded.settings.experienceSkillPowerMode, 'lineup');
   assert.deepEqual(upgraded.focusTeams, old.focusTeams);
@@ -1843,7 +1874,7 @@ test('Magnate unlocks at 4000 and pinned styles persist in exported setups', asy
     await app.flush(); assert.equal(app.optimizationCalls.at(-1).settings.experienceStyle,'magnate');
   }
   const exported=await app.export(),imported=load();await imported.import(exported);
-  assert.equal(exported.version,21);
+  assert.equal(exported.version, 22);
   for(const restored of [load(exported),imported]) {
     assert.equal(restored.state().focusTeams.experience.experienceOptions.b.style,'magnate');
     assert.equal(restored.evaluationCalls.at(-1).result.experiencePlan.styleId,'magnate');
@@ -1895,7 +1926,7 @@ test('v11 imports keep the selected leveler and current level and introduce auto
   await imported.import(old);
   for (const restored of [load(old), imported]) {
     const state = restored.state(), panel = state.focusTeams.experience;
-    assert.equal(state.version, 21);
+    assert.equal(state.version, 22);
     assert.deepEqual(panel.teams, old.focusTeams.experience.teams);
     assert.deepEqual(panel.levelingTargets, old.focusTeams.experience.levelingTargets);
     assert.deepEqual(panel.experienceOptions.b, {style: 'auto', attacker: 'best', supportLevel: 1499, optimizeSupportStyles:true});
@@ -1914,13 +1945,13 @@ test('Experience defaults and old default saves use captured account totals whil
   assert.match(app.elements.get('xp-reference-context').textContent, /Super 260% \(overflow ×9\)/);
   assert.match(app.elements.get('xp-reference-context').textContent, /Ultra 450% \(overflow ×18\.5\)/);
   assert.match(app.elements.get('xp-reference-warning').textContent, /Ultra: modeled team/);
-  assert.match(app.elements.get('xp-reference-warning').textContent, /check support levels, event and skill settings/);
+  assert.match(app.elements.get('xp-reference-warning').textContent, /check support levels, upgrades and skill settings/);
   for (const base of [undefined, 100, 66000000]) {
     const old = fixture(); old.version = 13;
     delete old.settings.experienceReference;
     if (base === undefined) delete old.settings.experienceBaseRankXp; else old.settings.experienceBaseRankXp = base;
     const migrated = load(old).state();
-    assert.equal(migrated.version, 21);
+    assert.equal(migrated.version, 22);
     assert.equal(!!migrated.settings.experienceReference, base !== 66000000);
     assert.deepEqual(migrated.focusTeams, old.focusTeams);
   }
@@ -1967,8 +1998,8 @@ test('capturing displayed XP totals preserves the measured team and routes the a
   assert.ok(rangeSettings.length > 1);
   for (const settings of rangeSettings) assert.deepEqual(settings.experienceReference, captured);
   await app.click('xp-plan-results', {xpCompare:'0'});
-  assert.match(app.elements.get('xp-plan-results').innerHTML, /Total Super \/ Ultra EXP chance/);
-  assert.match(app.elements.get('xp-plan-results').innerHTML, /Super \/ Ultra overflow/);
+  assert.match(app.elements.get('xp-plan-results').innerHTML, /Total Super \/ Ultra \/ Divine EXP chance/);
+  assert.match(app.elements.get('xp-plan-results').innerHTML, /Super \/ Ultra \/ Divine overflow/);
   const exported = await app.export(), imported = load(); await imported.import(exported);
   for (const restored of [load(exported), imported]) assert.deepEqual(restored.state().settings.experienceReference, captured);
   await app.click('xp-reference-a');
@@ -2002,9 +2033,9 @@ test('a below-cap XP capture shows the nested rolls and probability-weighted bos
   await app.flush();
   await app.click('xp-plan-results', {xpCompare:'0'});
   const payouts = app.elements.get('xp-plan-results').innerHTML.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
-  assert.match(payouts, /Total Super \/ Ultra EXP chance 50% \/ 50%/);
-  assert.match(payouts, /Super \/ Ultra overflow ×1 \/ ×1/);
-  assert.match(payouts, /Normal \/ Super only \/ Ultra 50% \/ 25% \/ 25%/);
+  assert.match(payouts, /Total Super \/ Ultra \/ Divine EXP chance 50% \/ 50%/);
+  assert.match(payouts, /Super \/ Ultra \/ Divine overflow ×1 \/ ×1/);
+  assert.match(payouts, /Normal \/ Super only \/ Ultra only \/ Divine 50% \/ 25% \/ 25% \/ 0%/);
   // (0.5 × 1 + 0.25 × 3 + 0.25 × 9) / 9, then ×1.20 for the killer’s tile.
   const tierFactor = Number(payouts.match(/Expected tier payout ×([\d.]+)/)?.[1]);
   assert.ok(Math.abs(tierFactor - 3.5 / 9) < 1e-7);
@@ -2014,9 +2045,9 @@ test('a below-cap XP capture shows the nested rolls and probability-weighted bos
 
 test('reported pre-team Gold and Damage chance defaults migrate once and keep independent references', async () => {
   const app = load(), references = app.state().settings.chanceReferences;
-  assert.deepEqual(references.gold.totals, [50,50]);
-  assert.deepEqual(references.damage.totals, [135,109,48]);
-  assert.deepEqual(references.damageBuffSwap.totals, [135,109,48]);
+  assert.deepEqual(references.gold.totals, [50,50,0]);
+  assert.deepEqual(references.damage.totals, [135,109,48,0]);
+  assert.deepEqual(references.damageBuffSwap.totals, [135,109,48,0]);
   for (const ref of Object.values(references)) {
     assert.equal(ref.mode, 'preTeam'); assert.equal(ref.extraOverflow, 0);
     assert.ok(ref.contributions.every(value => value === 0));
@@ -2025,7 +2056,10 @@ test('reported pre-team Gold and Damage chance defaults migrate once and keep in
   assert.deepEqual(load(old).state().settings.chanceReferences, references);
   const custom = fixture(); custom.version = 14;
   custom.settings.chanceReferences.gold = {mode:'preTeam',totals:[222,333],contributions:[0,0],extraOverflow:25,label:'Custom'};
-  assert.deepEqual(load(custom).state().settings.chanceReferences.gold, custom.settings.chanceReferences.gold);
+  assert.deepEqual(load(custom).state().settings.chanceReferences.gold, {
+    ...custom.settings.chanceReferences.gold, totals:[222,333,0], contributions:[0,0,0],
+    normalAmount:1,superAmount:1,ultraAmount:1,divineAmount:1
+  });
   assert.equal(load(fixture()).state().settings.chanceReferences.gold, null, 'an explicit v15 assumed-mode choice persists');
   await app.focus('gold');
   assert.equal(app.elements.get('chance-reference').hidden, false);
@@ -2089,9 +2123,9 @@ test('importing account stats works without a Snow Fort preset and feeds existin
   assert.equal(imported.immortal.config.heroSpeedRanks.archer,4);
   assert.deepEqual(imported.immortal.config.heroCritRanks.archer,{normal:3,super:2,ultra:1});
   assert.deepEqual(imported.settings.damageCritRanks.archer,{normal:3,super:2,ultra:1});
-  const damageReference={critChance:21,superChance:12,ultraChance:3};
+  const damageReference={critChance:21,superChance:12,ultraChance:3,divineChance:0};
   for (const focus of ['damage','damageBuffSwap']) {
-    assert.deepEqual(imported.settings.chanceReferences[focus].totals,[21,12,3]);
+    assert.deepEqual(imported.settings.chanceReferences[focus].totals,[21,12,3,0]);
   }
   assert.deepEqual(imported.supportRanking.damageReference,damageReference);
   assert.equal(Number(app.elements.get('support-ultra-crit-chance').value),3);
@@ -2104,10 +2138,10 @@ test('importing account stats works without a Snow Fort preset and feeds existin
   assert.deepEqual(imported.settings.heroRanks, {archer:3200});
   assert.deepEqual(imported.settings.heroAscensionCounts, {archer:2});
   assert.equal(imported.settings.heroAscensions.archer.milestoneLevel, 3);
-  assert.deepEqual(imported.settings.chanceReferences.gold.totals, [15,4]);
+  assert.deepEqual(imported.settings.chanceReferences.gold.totals, [15,4,0]);
   assert.deepEqual(imported.settings.goldGameProfile.heroChances.archer, [6,2]);
   assert.equal(imported.settings.experienceReference, null);
-  const experience = {superChance:5, ultraChance:13, superAmount:1.5, ultraAmount:1.4,
+  const experience = {superChance:5, ultraChance:13, superAmount:1.5, ultraAmount:1.4,divineChance:0,divineAmount:1,
     heroAttributes:{archer:{superChance:3,superAmount:4,rankFlat:3,rankProgressive:5,bossExp:1}}};
   assert.deepEqual(imported.settings.accountExperience, experience);
   assert.equal(imported.settings.experienceBaseRankXp,137);
@@ -2123,7 +2157,7 @@ test('importing account stats works without a Snow Fort preset and feeds existin
   const reopened = load(await app.export());
   assert.deepEqual(reopened.state().supportRanking.damageReference,damageReference);
   assert.deepEqual(reopened.state().settings.damageCritRanks.archer,{normal:3,super:2,ultra:1});
-  assert.deepEqual(reopened.state().settings.chanceReferences.damageBuffSwap.totals,[21,12,3]);
+  assert.deepEqual(reopened.state().settings.chanceReferences.damageBuffSwap.totals,[21,12,3,0]);
   await reopened.focus('experience'); await settleRankings();
   const climb = reopened.xpClimbCalls.at(-1);
   assert.deepEqual(climb.settings.accountExperience, experience);
@@ -2145,19 +2179,86 @@ test('importing account stats works without a Snow Fort preset and feeds existin
   assert.deepEqual(reopened.state().focusTeams, beforeReplacement);
   assert.deepEqual(reopened.state().settings.heroRanks, {militia:1});
   assert.deepEqual(reopened.state().settings.heroAscensionCounts, {militia:0});
-  assert.deepEqual(reopened.state().settings.chanceReferences.gold.totals, [0,0]);
-  assert.deepEqual(reopened.state().settings.chanceReferences.damage.totals,[0,0,0]);
-  assert.deepEqual(reopened.state().supportRanking.damageReference,{critChance:0,superChance:0,ultraChance:0});
+  assert.deepEqual(reopened.state().settings.chanceReferences.gold.totals, [0,0,0]);
+  assert.deepEqual(reopened.state().settings.chanceReferences.damage.totals,[0,0,0,0]);
+  assert.deepEqual(reopened.state().supportRanking.damageReference,{critChance:0,superChance:0,ultraChance:0,divineChance:0});
   assert.equal(reopened.state().settings.damageCritRanks.archer,undefined);
   assert.deepEqual(reopened.state().settings.goldGameProfile.heroChances, {militia:[0,0]});
   assert.deepEqual(reopened.state().settings.accountMapTiles, {milestoneTilePercent:0, synergyTilePercent:0, skillTilePercent:0});
   const refreshed = reopened.xpClimbCalls.at(-1).settings;
-  assert.deepEqual(refreshed.accountExperience, {superChance:0,ultraChance:0,superAmount:1,ultraAmount:1,
+  assert.deepEqual(refreshed.accountExperience, {superChance:0,ultraChance:0,superAmount:1,ultraAmount:1,divineChance:0,divineAmount:1,
     heroAttributes:{militia:{superChance:0,superAmount:0,rankFlat:0,rankProgressive:0,bossExp:0}}});
   assert.deepEqual(refreshed.heroRanks, {militia:1});
   assert.deepEqual(refreshed.heroCopies, {militia:0});
   assert.deepEqual(refreshed.experienceSkillPowerProfile, {accountFlat:0,runePercent:0,spellLevel:0,heroAttributes:{}});
   assert.deepEqual(refreshed.experienceMasteryCompletions, {});
+});
+
+test('Divine account stats and permanent upgrades feed all focuses, respect edits and survive a setup export', async () => {
+  const app = load();
+  const save = {listHeroDataPrefabs:[{rank:5000, numCards:3, ascensionLevel:1,rankSuperEnergyAmount:8,
+    rankCritDmg:6, rankSuperCritDmg:4, rankUltraCritDmg:3, rankSuperGoldAmount:7, rankUltraGoldAmount:8}],
+    prestigeEnergyIncome:789,
+    tournMilestoneBonus:5, prestigeSynergyBonus:5,
+    researchDivineCritChance:11, prestigeDivineCritDmg:3,
+    techDivineGoldChance:12, ticketDivineGoldAmount:4,
+    gemsDivineExpChance:13, supTechDivineExpAmount:5,
+    ultimusDivineEnergyChance:14, ultimusDivineEnergyAmt:6};
+  await app.openGameSaveFile(registryExport(save));
+  await app.click('game-save-account-apply');
+  const {settings, immortal, supportRanking} = app.state();
+  assert.equal(settings.tournamentMilestoneBonus, 15);
+  assert.equal(settings.prestigeSynergyBonus, 10);
+  assert.equal(settings.baseEnergy, 790);
+  assert.deepEqual(settings.damageCritAmounts.militia, {normal:1.3, super:1.4, ultra:1.3});
+  assert.equal(settings.goldGameProfile.heroAmounts.militia.super, 1.7);
+  assert.equal(settings.goldGameProfile.heroAmounts.militia.ultra, 1.8);
+  assert.match(app.elements.get('detail-content').innerHTML, /Hero attributes/);
+  assert.equal(settings.accountEnergy.divineChance, 14);
+  assert.equal(settings.accountEnergy.divineAmount, 1.6);
+  assert.equal(settings.accountExperience.divineChance, 13);
+  assert.equal(settings.accountExperience.divineAmount, 1.5);
+  assert.equal(immortal.config.baseDivineChance, 11);
+  assert.equal(immortal.config.baseDivineAmount, 1.3);
+  assert.equal(supportRanking.damageReference.divineChance, 11);
+  assert.equal(supportRanking.xpReference.divineChance, 13);
+  for (const focus of ['damage', 'damageBuffSwap', 'gold']) {
+    assert.equal(settings.chanceReferences[focus].totals.at(-1), focus === 'gold' ? 12 : 11);
+    assert.equal(settings.chanceReferences[focus].divineAmount, focus === 'gold' ? 1.4 : 1.3);
+  }
+  await app.change('account-divineChance', null, 25);
+  await app.change('account-divineAmount', null, 1.75);
+  await app.focus('powerMageEnergy');
+  assert.equal(Number(app.elements.get('account-divineChance').value), 25);
+  assert.match(app.elements.get('wave-energy-report').innerHTML, /Divine Energy chance/);
+  await app.focus('experience');
+  assert.equal(Number(app.elements.get('account-divineChance').value), 13);
+  await app.change('account-divineChance', null, 23);
+  await app.change('xp-reference-mode', null, 'reference');
+  await app.change('xp-reference-divine', null, 85);
+  await app.click('xp-reference-a');
+  await app.focus('gold');
+  assert.match(app.elements.get('gold-mimic-results').innerHTML, /Divine payout index/);
+  await app.change('chance-reference-divine', null, 42);
+  await app.change('chance-divineAmount', null, 2.5);
+  await app.click('chance-reference-apply');
+  await app.focus('damage');
+  assert.equal(Number(app.elements.get('chance-reference-divine').value), 11);
+  await app.change('chance-reference-divine', null, 99);
+  await app.click('chance-reference-apply');
+  const restored = load(await app.export()).state().settings;
+  assert.deepEqual(restored.damageCritAmounts, settings.damageCritAmounts);
+  assert.deepEqual(restored.goldGameProfile.heroAmounts, settings.goldGameProfile.heroAmounts);
+  assert.equal(restored.baseEnergy, settings.baseEnergy);
+  assert.equal(restored.accountEnergy.divineAmount, 1.75);
+  assert.equal(restored.accountEnergy.heroAttributes.militia.superAmount, 8);
+  assert.equal(restored.accountExperience.divineChance, 23);
+  assert.equal(restored.experienceReference.divineChance, 85);
+  assert.equal(restored.chanceReferences.gold.totals.at(-1), 42);
+  assert.equal(restored.chanceReferences.gold.divineAmount, 2.5);
+  assert.equal(restored.chanceReferences.damage.totals.at(-1), 99);
+  assert.equal(restored.chanceReferences.damage.divineAmount, 1.3);
+  assert.equal(restored.chanceReferences.damageBuffSwap.totals.at(-1), 11);
 });
 
 test('a registry import populates Gold A and keeps the recalculated chances across reload and export', async () => {
@@ -2167,12 +2268,12 @@ test('a registry import populates Gold A and keeps the recalculated chances acro
   const ids = ['rogue','hunter','sovereign','rogue','elementalist','rogue','crusader','paladin','sorcerer','paladin'];
   const team = ids.map(id => slot(id, 16000));
   team[6].tile = 'experience';
-  const preset = {name:'GoldPush', team, attackerIndex:6, heroChances:{crusader:[10,10], scout:[0,0]}};
+  const preset = {name:'GoldPush', team, attackerIndex:6, heroChances:{crusader:[10,10], scout:[0,0]}, heroAmounts:{crusader:{super:1.7,ultra:1.8}}};
   const skillPower = {accountFlat:7, runePercent:3, spellLevel:1, heroAttributes:{}};
   const data = {presets:[{name:'Other', team:[], unsupportedReason:'Unsupported style'}, preset],
     accountGold:{superChance:45, ultraChance:48}, heroAscensions:{rogue:{milestoneLevel:5}},
     accountExperience:{superChance:7,ultraChance:0,superAmount:1,ultraAmount:1,heroAttributes:{}},
-    heroChances:{crusader:[3,3]}, experienceSkillPowerProfile:skillPower,
+    heroChances:{crusader:[3,3]}, heroAmounts:{crusader:{super:1.1,ultra:1.3}}, experienceSkillPowerProfile:skillPower,
     heroAscensionCounts:{rogue:2}, heroRanks:{rogue:5000},
     settings:{milestoneScale:1.875}, milestoneTilePercent:20, synergyTilePercent:10, skillTilePercent:20};
   await app.openGameSave(data);
@@ -2189,15 +2290,18 @@ test('a registry import populates Gold A and keeps the recalculated chances acro
   assert.deepEqual(saved.settings.heroAscensionCounts,{rogue:2});
   assert.deepEqual(saved.settings.heroRanks,{rogue:5000});
   assert.deepEqual(saved.focusTeams.gold.teams.b, initial.focusTeams.gold.teams.b);
-  assert.deepEqual(saved.settings.chanceReferences.gold.totals, [45,48]);
+  assert.deepEqual(saved.settings.chanceReferences.gold.totals, [45,48,0]);
   assert.deepEqual(saved.settings.goldGameProfile.heroChances.crusader, [10,10]);
+  assert.equal(saved.settings.goldGameProfile.heroAmounts.crusader.super, 1.7);
+  assert.equal(saved.settings.goldGameProfile.heroAmounts.crusader.ultra, 1.8);
   assert.deepEqual(saved.settings.experienceSkillPowerProfile, skillPower);
   const report = instance => instance.elements.get('chance-reference-report').innerHTML;
-  assert.match(report(app), /data-chance-total-1="a" title="85">85%/);
+  assert.match(report(app), /data-chance-total-1="a" title="82">82%/);
   const reopened = load(saved);
   assert.equal(reopened.state().focusTeams.gold.teams.a[6].tile, 'experience');
-  assert.match(report(reopened), /data-chance-total-1="a" title="85">85%/);
-  await reopened.check('synergy-event', false);
+  assert.match(report(reopened), /data-chance-total-1="a" title="82">82%/);
+  await reopened.change('tournament-milestone', null, 0);
+  await reopened.change('prestige-synergy', null, 0);
   assert.match(report(reopened), /data-chance-total-1="a" title="79">79%/);
 });
 
@@ -2216,22 +2320,22 @@ test('chance inputs keep zero totals, separate caps and reference-specific extra
   await app.change('chance-reference-extra', null, 25);
   await app.click('chance-reference-apply');
   let call = app.evaluationCalls.at(-1);
-  assert.equal(call.result.heroes[0].overflow.gold, 1.25, 'the shared +200% does not add again');
+  assert.ok(Math.abs(call.result.heroes[0].overflow.gold - 1.25) < 1e-10, 'the shared +200% does not add again');
   assert.match(app.elements.get('chance-reference-report').innerHTML, /data-chance-total-0="b" title="0"/);
-  assert.match(app.elements.get('chance-reference-warning').textContent, /below 100%/);
-  assert.deepEqual(app.state().settings.chanceReferences.gold.totals, [0,0]);
+  assert.match(app.elements.get('chance-reference-report').innerHTML, /Expected tier payout/);
+  assert.deepEqual(app.state().settings.chanceReferences.gold.totals, [0,0,0]);
   await app.focus('damage');
   await app.change('chance-reference-mode', null, 'preTeam');
   for (const [id,value] of [['crit',135],['super',109],['ultra',48]]) await app.change('chance-reference-' + id, null, value);
   await app.click('chance-reference-apply');
   call = app.evaluationCalls.at(-1);
-  assert.equal(call.result.heroes[0].overflow.damage, 3.2, '35 + 9 + 0 excess points at five percent');
+  assert.ok(Math.abs(call.result.heroes[0].overflow.damage - 2.75 * 1.45) < 1e-10, 'independent spillover on 35 and 9 excess points');
   assert.match(app.elements.get('chance-reference-report').innerHTML, /data-chance-excess="b" title="44"/);
-  assert.deepEqual(app.state().settings.chanceReferences.gold.totals, [0,0]);
+  assert.deepEqual(app.state().settings.chanceReferences.gold.totals, [0,0,0]);
   assert.equal(app.state().settings.chanceReferences.gold.extraOverflow, 25);
   await app.change('chance-reference-mode', null, 'legacy');
   assert.equal(app.state().settings.chanceReferences.damage, null);
-  assert.match(app.elements.get('chance-reference-context').textContent, /assumes every tier is already at 100%/);
+  assert.match(app.elements.get('chance-reference-context').textContent, /100% through Ultra and 0% Divine/);
   assert.equal(app.evaluationCalls.at(-1).result.heroes[0].overflow.damage, 3);
 });
 
@@ -2240,11 +2344,11 @@ test('recorded chance captures freeze contributions and persist separately for G
   initial.focusTeams.gold.teams.b = ['hunter','rogue','sovereign','crusader'].map(id => slot(id));
   initial.focusTeams.gold.attackers.b = 3;
   const app = load(initial), captures = {};
-  for (const [focus,totals] of [['gold',[600,700]],['damage',[140,160,190]],['damageBuffSwap',[240,260,290]]]) {
+  for (const [focus,totals] of [['gold',[600,700,80]],['damage',[140,160,190,45]],['damageBuffSwap',[240,260,290,70]]]) {
     await app.focus(focus);
     if (focus === 'damage') await app.change('damage-roll-percent', null, 70);
     await app.change('chance-reference-mode', null, 'recorded');
-    const ids = focus === 'gold' ? ['super','ultra'] : ['crit','super','ultra'];
+    const ids = focus === 'gold' ? ['super','ultra','divine'] : ['crit','super','ultra','divine'];
     for (let i=0;i<ids.length;i++) await app.change('chance-reference-' + ids[i], null, totals[i]);
     await app.click('chance-reference-b');
     captures[focus] = app.state().settings.chanceReferences[focus];
@@ -2267,7 +2371,7 @@ test('recorded chance captures freeze contributions and persist separately for G
   const edited = app.state().settings.chanceReferences.gold;
   assert.deepEqual(edited.team, captures.gold.team);
   assert.deepEqual(edited.contributions, captures.gold.contributions);
-  assert.deepEqual(edited.totals, [650,700]);
+  assert.deepEqual(edited.totals, [650,700,80]);
 });
 
 test('chance reference inputs and imports reject missing or malformed captures without changing applied values', async () => {
@@ -2308,13 +2412,13 @@ test('drafting another chance mode keeps the active baseline and best attacker u
   await app.click('chance-reference-b');
   const captured = app.state().settings.chanceReferences.damage;
   assert.equal(captured.mode, 'recorded'); assert.equal(captured.attackerIndex, best);
-  assert.deepEqual(captured.totals, [200,250,300]);
+  assert.deepEqual(captured.totals, [200,250,300,0]);
   await app.change('chance-reference-mode', null, 'preTeam');
   assert.deepEqual(app.state().settings.chanceReferences.damage, captured);
   assert.match(app.elements.get('chance-reference-context').textContent, /Current recorded team reference remains active/);
   await app.click('chance-reference-apply');
   assert.equal(app.state().settings.chanceReferences.damage.mode, 'preTeam');
-  assert.deepEqual(app.state().settings.chanceReferences.damage.contributions, [0,0,0]);
+  assert.deepEqual(app.state().settings.chanceReferences.damage.contributions, [0,0,0,0]);
 });
 
 test('XP can capture all heroes on Grand Master without changing the leveling plan combat style', async () => {
@@ -2451,9 +2555,9 @@ test('grouped comparisons use the current stage, allow payout previews, and appl
   // and Veteran supplies ×17.3 Super XP Amount to either attacker.
   assert.match(text(comparison), /Militia · Slot 1 Leveler attacks Veteran · Slot 2 Via Exp Share/);
   assert.deepEqual(factors['Personal Boss XP'], ['×2 Exp Factory +100%', '×2 Level 1,000 unlock +100%']);
-  assert.deepEqual(factors['Personal EXP chance'], ['Super +10 pp · Ultra +3 pp', 'Super +0 pp · Ultra +0 pp']);
-  assert.deepEqual(factors['Super / Ultra overflow'], ['×6.8 / ×1.15', '×6.3 / ×1']);
-  assert.deepEqual(factors['Normal / Super only / Ultra'], ['0% / 0% / 100%', '0% / 0% / 100%']);
+  assert.deepEqual(factors['Personal EXP chance'], ['Super +10 pp · Ultra +3 pp · Divine +0 pp', 'Super +0 pp · Ultra +0 pp · Divine +0 pp']);
+  assert.deepEqual(factors['Super / Ultra / Divine overflow'], ['×6.8 / ×1.15 / ×1', '×6.3 / ×1 / ×1']);
+  assert.deepEqual(factors['Normal / Super only / Ultra only / Divine'], ['0% / 0% / 100% / 0%', '0% / 0% / 100% / 0%']);
   assert.deepEqual(factors['Expected tier payout'], ['×135.286', '×108.99']);
   assert.deepEqual(factors['XP received per boss'], ['292.22', '235.42'],
     'self and shared XP both receive one complete kill payout with Veteran’s 258% share chance capped at 100%');
@@ -2538,7 +2642,7 @@ test('version 3 Gold migration chooses the strongest Hunter copy for A and best 
   };
   old.focusTeams.gold.attackers = {a: 1, b: 1}; old.focusTeams.gold.chooseAttacker = true;
   const app = load(old), saved = app.state(), gold = saved.focusTeams.gold;
-  assert.equal(saved.version, 21);
+  assert.equal(saved.version, 22);
   assert.equal(saved.settings.baseEnergy, 1, 'version 3 explicit base energy must survive Gold migration');
   assert.equal(gold.attackers.a, 2, 'Hunter is preferred and the copy with unlocked personal Gold milestone wins');
   assert.equal(gold.attackers.b, 0, 'B selects highest Gold index, not its previously unused damage-based slot');
@@ -2676,7 +2780,7 @@ test('Gold attacker selections and automatic search survive focus changes, reloa
   await app.check('choose-attacker', true);
   await app.focus('experience');
   const exported = await app.export();
-  assert.equal(exported.version, 21);
+  assert.equal(exported.version, 22);
   const reloaded = load(exported), imported = load(); await imported.import(exported);
   for (const saved of [reloaded, imported]) {
     assert.deepEqual(saved.state(), exported);
@@ -2703,7 +2807,7 @@ test('Gold comparison explains selected attacker factors and hides outside the G
     const hero = call.result.heroes[call.settings.goldHero], key = index ? 'b' : 'a';
     const expected = (hero.bonuses['Kill Gold'] ?? 1) * (hero.bonuses['Boss Gold'] ?? 1) * (hero.bonuses['Super Gold Amount'] ?? 1)
       * (hero.bonuses['Ultra Gold Amount'] ?? 1) * hero.overflow.gold;
-    assert.equal(call.result.metrics.gold, expected);
+    assert.ok(Math.abs(call.result.metrics.gold - expected) <= 1e-12 * Math.max(1, expected));
     assert.ok(hero.bonuses['Boss Gold'] > 1, 'fixture must activate a genuine global Boss Gold multiplier');
     const payouts = [(hero.bonuses['Kill Gold'] ?? 1) * (hero.bonuses['Boss Gold'] ?? 1)];
     payouts.push(payouts[0] * (hero.bonuses['Super Gold Amount'] ?? 1));
@@ -2765,7 +2869,7 @@ test('version 4 Experience targets become attackers while explicit Gold choices 
   initial.focusTeams.gold.attackers.a = 1;
   initial.focusTeams.gold.chooseAttacker = true;
   const app = load(initial), migrated = app.state();
-  assert.equal(migrated.version, 21);
+  assert.equal(migrated.version, 22);
   assert.deepEqual(migrated.focusTeams.experience.attackers, {a: 2, b: 1});
   assert.deepEqual(migrated.focusTeams.experience.levelingTargets, {a: 2, b: 1});
   assert.equal(migrated.focusTeams.gold.attackers.a, 1, 'v4 Gold selections must not be reset by Hunter migration');
@@ -2832,7 +2936,7 @@ test('new accounts inherit zero ascensions while a legacy build retains its effe
   const old = fixture();
   old.version = 20;
   const savedRanks = {militia:{milestoneLevel:0,synergyLevel:0}, crusader:{synergyLevel:3}};
-  Object.assign(old.settings, {milestoneScale:3, heroSynergyCrusader:15, heroSynergyWarden:0, heroAscensions:savedRanks});
+  Object.assign(old.settings, {milestoneScale:3, synergyEvent:false, heroSynergyCrusader:15, heroSynergyWarden:0, heroAscensions:savedRanks});
   for (const key of ['defaultMilestoneLevel','heroSynergyDefault','requirementReduction']) delete old.settings[key];
   old.focusTeams.energy.ascensionOverrides = {a:{}, b:{militia:{milestoneLevel:2}}};
   const app = load(old), migrated = app.state();
@@ -2854,70 +2958,82 @@ test('new accounts inherit zero ascensions while a legacy build retains its effe
   assert.deepEqual(load(cleared).state(), cleared);
 });
 
-test('event defaults and Crusader upgrade migrate older setups without changing saved teams', async () => {
+test('permanent account upgrades replace the old event in new and migrated setups', async () => {
   const fresh = load();
-  assert.equal(fresh.state().settings.synergyEvent, true);
   assert.equal(fresh.state().settings.heroSynergyCrusader, 0);
-  assert.equal(fresh.elements.get('synergy-event').checked, true);
-  const old = fixture(); old.version = 20; delete old.settings.synergyEvent; old.settings.heroSynergyCrusader = 15;
-  const migrated = load(old).state();
-  assert.equal(migrated.settings.synergyEvent, true);
-  assert.equal(migrated.settings.heroSynergyCrusader, 25);
-  assert.deepEqual(migrated.focusTeams, migratedFocusTeams(old));
-  const custom = clone(old); custom.settings.heroSynergyCrusader = 30;
-  assert.equal(load(custom).state().settings.heroSynergyCrusader, 30);
-  custom.settings.heroSynergyCrusader = 15; custom.settings.synergyEvent = false;
-  assert.equal(load(custom).state().settings.heroSynergyCrusader, 15, 'explicit current overrides remain supported');
-  custom.settings.synergyEvent = 'true';
-  assert.equal(load(custom).state().settings.synergyEvent, false, 'only a boolean true enables imported event');
-});
-
-test('event checkbox recalculates both teams and support rankings and is shared across focuses', async () => {
-  const app = load(fixture()), beforeTeams = clone(app.state().focusTeams);
-  const baseline = app.evaluationCalls.slice(-2).map(call => call.result.metrics);
-  const supportBefore = app.elements.get('support-context').textContent;
-  await app.check('synergy-event', true);
-  assert.equal(app.state().settings.synergyEvent, true);
-  assert.match(app.elements.get('synergy-event-status').textContent, /Event active/);
-  for (const call of app.evaluationCalls.slice(-2)) {
-    assert.equal(call.settings.synergyEvent, true);
-    assert.equal(call.result.style.eventMilestoneScale, 1.25);
-    assert.equal(call.result.style.eventSynergyScale, 1.1);
-    assertSingleAttacker(call, call.settings.damageHero);
-  }
-  assert.notDeepEqual(app.evaluationCalls.slice(-2).map(call => call.result.metrics), baseline);
-  assert.notEqual(app.elements.get('support-context').textContent, supportBefore);
-  for (const focus of focuses) {
-    await app.focus(focus);
-    assert.equal(app.elements.get('synergy-event').checked, true);
-    for (const call of app.evaluationCalls.slice(-2)) assert.equal(call.settings.synergyEvent, true);
-  }
-  assert.deepEqual(app.state().focusTeams, beforeTeams);
-  await app.focus('energy'); await app.check('synergy-event', false);
-  assert.deepEqual(app.evaluationCalls.slice(-2).map(call => call.result.metrics), baseline);
-  assert.equal(app.elements.get('support-context').textContent, supportBefore);
-  assert.match(app.elements.get('synergy-event-status').textContent, /Event off/);
-});
-
-test('event choice survives export import reload and reaches team and tile suggestions', async () => {
-  const app = load(fixture());
+  assert.equal(fresh.elements.has('synergy-event'), false);
+  assert.equal(fresh.elements.has('gold-save-event'), false);
   for (const enabled of [true, false]) {
-    await app.check('synergy-event', enabled);
-    for (const focus of focuses) {
-      await app.focus(focus);
-      if (focus === 'gold' || focus === 'damage') await app.check('choose-attacker', true);
-      await app.click('optimize'); await app.flush();
-      assert.equal(app.optimizationCalls.at(-1).settings.synergyEvent, enabled);
-      await app.click('teams', {suggestTiles: 'b'}); await app.flush();
-      assert.equal(app.optimizationCalls.at(-1).settings.synergyEvent, enabled);
+    const old = fixture(); old.version = 21; old.settings.synergyEvent = enabled;
+    delete old.settings.tournamentMilestoneBonus; delete old.settings.prestigeSynergyBonus;
+    const app = load(old), migrated = app.state();
+    assert.equal(migrated.settings.synergyEvent, undefined);
+    assert.equal(migrated.settings.tournamentMilestoneBonus, 15);
+    assert.equal(migrated.settings.prestigeSynergyBonus, 10);
+    assert.deepEqual(migrated.focusTeams, old.focusTeams);
+    await app.check('account-synergy-boosts', true);
+    for (const call of app.evaluationCalls.slice(-2)) {
+      assert.equal(call.result.style.tournamentScale, 1.15);
+      assert.equal(call.result.style.prestigeScale, 1.1);
+      assertSingleAttacker(call, call.settings.damageHero);
     }
-    const exported = await app.export(), restored = load(exported), imported = load();
-    await imported.import(exported);
-    for (const saved of [restored, imported]) {
-      assert.equal(saved.state().settings.synergyEvent, enabled);
-      assert.equal(saved.elements.get('synergy-event').checked, enabled);
-    }
+    await app.change('prestige-synergy', null, 0);
+    await app.change('tournament-milestone', null, 3);
+    const saved = load(await app.export());
+    assert.equal(saved.state().settings.tournamentMilestoneBonus, 3);
+    assert.equal(saved.state().settings.prestigeSynergyBonus, 0);
   }
+  const old = fixture(); old.version = 20; old.settings.heroSynergyCrusader = 15;
+  assert.equal(load(old).state().settings.heroSynergyCrusader, 25);
+  old.settings.synergyEvent = false;
+  assert.equal(load(old).state().settings.heroSynergyCrusader, 15);
+});
+
+test('milestone presets apply cumulatively to suggestions and rankings without changing locks or XP targets', async () => {
+  const setup = load().state();
+  assert.equal(setup.settings.milestoneRunLevel, 10000);
+  setup.focusTeams.energy.teams.a[0] = slot('militia', 4200, true);
+  setup.focusTeams.experience.teams.a[0] = slot('archer', 4300);
+  setup.focusTeams.experience.teams.a[1] = slot('archer', 4300);
+  setup.focusTeams.experience.levelingTargets.a = 0;
+  const app = load(setup);
+  const controls = instance => [15, 20, 25].map(level => instance.elements.get('milestone-' + level + 'k').checked);
+  assert.deepEqual(controls(app), [false,false,false]);
+  await app.check('milestone-25k', true);
+  assert.deepEqual(controls(app), [true,true,true]);
+  assert.equal(app.optimizationCalls.length, 0);
+  const updated = app.state();
+  assert.equal(updated.focusTeams.energy.teams.a[0].level, 4200);
+  assert.deepEqual(updated.focusTeams.experience.teams.a.slice(0,3).map(slot => slot.level), [4300,4300,25000]);
+  assert.equal(updated.focusTeams.experience.experienceOptions.b.supportLevel,25000);
+  assert.equal(updated.immortal.teams.ranged.teams.b[1].level, 25000);
+  assert.equal(updated.supportRanking.xpClimbSupportLevel,25000);
+  assert.equal(updated.supportRanking.level,25000);
+  assert.match(app.elements.get('support-context').textContent,/25,000/);
+  assert.match(app.elements.get('review-table').innerHTML,/25,000/);
+  await app.click('optimize-a'); await app.flush();
+  assert.deepEqual(app.optimizationCalls.at(-1).team.map(slot => slot.level),[4200,...Array(9).fill(25000)]);
+  await app.check('milestone-20k',false);
+  assert.deepEqual(controls(app), [true,false,false]);
+  await app.focus('gold');
+  await app.check('milestone-20k',true);
+  await app.click('optimize-a'); await app.flush();
+  assert.ok(app.optimizationCalls.at(-1).team.every(slot => slot.level === 20000));
+  const restored = load(await app.export());
+  assert.deepEqual(controls(restored), [true,true,false]);
+  assert.equal(Number(restored.elements.get('all-level').value),20000);
+  await restored.click('milestone-10k');
+  assert.deepEqual(controls(restored), [false,false,false]);
+  assert.ok(restored.state().focusTeams.gold.teams.a.every(slot => slot.level === 10000));
+  assert.equal(restored.state().focusTeams.energy.teams.a[0].level,4200);
+  await restored.check('suggest-on-milestone-change',true);
+  await restored.focus('experience');
+  await restored.check('milestone-25k',true);
+  await restored.flush();
+  const search = restored.optimizationCalls.at(-1);
+  assert.equal(search.focus,'experience');
+  assert.equal(search.settings.experienceSupportLevel,25000);
+  assert.deepEqual(search.team.slice(0,3).map(slot=>slot.level),[4300,4300,25000]);
 });
 
 test('versions 3–5 independently copy Energy A/B into Power Mage focus without changing existing lineups', async () => {
@@ -2931,7 +3047,7 @@ test('versions 3–5 independently copy Energy A/B into Power Mage focus without
     old.focusTeams.energy.names = {a: 'My wave A', b: 'My wave B'};
     old.focusTeams.energy.attackers = {a: 1, b: 0};
     const app = load(old), saved = app.state();
-    assert.equal(saved.version, 21);
+    assert.equal(saved.version, 22);
     assert.deepEqual(saved.focusTeams.powerMageEnergy, saved.focusTeams.energy);
     for (const focus of focuses.filter(key => !['powerMageEnergy', 'damageBuffSwap'].includes(key))) {
       assert.deepEqual(saved.focusTeams[focus].teams, old.focusTeams[focus].teams);
@@ -2965,14 +3081,18 @@ test('wave income shows the factors behind an Energy score and handles an empty 
   const wave = app.elements.get('wave-energy-report').innerHTML;
   const cells = [...wave.matchAll(/data-wave-energy-factor="a:\d+" title="([^"]+)"/g)]
     .map(([, value]) => Number(value.replaceAll(',', '')));
-  const [base, income, incomeFactor, superAmount, ultraAmount, spillover, score] = cells;
-  assert.equal(cells.length, 7);
+  const [base, income, incomeFactor, superChance, superAmount, superSpill, ultraChance, ultraAmount, ultraSpill,
+    divineChance, divineAmount, divineSpill, payout, score] = cells;
+  assert.equal(cells.length, 14);
   assert.equal(base, 250);
-  assert.ok(income > 0 && superAmount > 1 && ultraAmount > 1 && spillover > 1);
+  assert.ok(income > 0 && superAmount > 1 && ultraAmount > 1 && payout > 1);
+  assert.ok(superChance >= 100 && ultraChance >= 100 && divineChance >= 0);
+  const divine = 1 + Math.min(1, divineChance/100) * (3 * divineAmount * divineSpill - 1);
+  assert.ok(Math.abs(payout - 1.2 * superAmount * superSpill * ultraAmount * ultraSpill * divine) < 1e-5 * payout);
   const expected = app.evaluationCalls.at(-2).result.metrics.energy;
   assert.ok(Math.abs(score - expected) < expected * 1e-6);
-  assert.ok(Math.abs((base + income) * incomeFactor * superAmount * ultraAmount * spillover - expected) < expected * 1e-5);
-  assert.match(wave, /data-wave-energy-factor="b:6" title="0"/);
+  assert.ok(Math.abs((base + income) * incomeFactor * payout - expected) < expected * 1e-5);
+  assert.match(wave, /data-wave-energy-factor="b:13" title="0"/);
   assert.match(wave, /empty lineup scores zero/i);
 });
 
@@ -3223,9 +3343,9 @@ test('Experience ranks who to level on the selected team and keeps ranking previ
   assert.match(app.elements.get('support-table').innerHTML, /XP per boss/i);
   assert.equal(app.elements.get('support-xp-settings').hidden, true);
   assert.deepEqual(supportRankingRows(app).map(row => [row.id, row.rank, row.score]),
-    [['wizard',1,45000],['archer',2,30000]]);
+    [['wizard',1,30000],['archer',2,20000]]);
   const first = app.xpRankingCalls.at(-1);
-  assert.equal(first.level, 15000);
+  assert.equal(first.level, 10000);
   assert.deepEqual(first.team.map(s => s.id),lineups.a.map(s => s.id));
   assert.deepEqual(first.allowed.slice().sort(),saved.allowed.slice().sort());
   assert.equal(app.elements.get('support-xp-base').hidden, false);
@@ -3303,7 +3423,7 @@ test('Experience registry imports use the selected preset, permanent rank and bo
   assert.equal(saved.focus,'experience');
   assert.equal(panel.names.a,'XP Team');
   assert.deepEqual(saved.settings.goldGameProfile.heroChances.archer,[3,2]);
-  assert.deepEqual(saved.settings.chanceReferences.gold.totals,[11,8]);
+  assert.deepEqual(saved.settings.chanceReferences.gold.totals,[11,8,0]);
   assert.equal(panel.levelingTargets.a,2);
   assert.equal(panel.experienceOptions.a.supportLevel,14575);
   assert.equal(panel.experienceOptions.a.attacker,'best');
@@ -3464,9 +3584,9 @@ test('whole-climb rankings show lower effort first and explain the selected hero
   assert.match(template,/<option value="climb">[^<]*1,500[^<]*4,500<\/option>/);
   assert.match(app.elements.get('support-context').textContent,/1,500\s*→\s*4,500/);
   assert.equal(app.elements.get('xp-climb-level-mode').value,'suggest');
-  assert.equal(Number(app.elements.get('xp-climb-support-level').value),15000);
+  assert.equal(Number(app.elements.get('xp-climb-support-level').value),10000);
   assert.equal(app.elements.get('support-xp-base').hidden,true);
-  assert.deepEqual(app.xpClimbCalls.at(-1).options,{scope:'account',levelMode:'suggest',addedHeroLevel:15000});
+  assert.deepEqual(app.xpClimbCalls.at(-1).options,{scope:'account',levelMode:'suggest',addedHeroLevel:10000});
   assert.equal(app.elements.get('support-lineup-controls').hidden,true);
   assert.equal(app.elements.get('support-team-field').hidden,true);
   assert.equal(app.elements.get('support-xp-team-level-field').hidden,true);
@@ -3666,7 +3786,7 @@ test('the workerless climb yields between search ranges and cancels queued work 
 });
 
 test('Experience alone shows its saved ranking calibration and the selected hero’s XP factors', async () => {
-  const app = load(), reference = {rankXp: 6.98e12, superChance: 359, ultraChance: 536};
+  const app = load(), reference = {rankXp: 6.98e12, superChance: 359, ultraChance: 536, divineChance: 0};
   const legacy = app.state();
   delete legacy.supportRanking.xpReference;
   assert.deepEqual(load(legacy).state().supportRanking.xpReference, reference);
@@ -3705,7 +3825,7 @@ test('editing the XP reference updates ranking scores and round-trips without al
   await app.change('support-super-xp-chance', null, 0);
   await app.change('support-ultra-xp-chance', null, 50);
   assertSupportRankingValues(app);
-  assert.deepEqual(app.state().supportRanking.xpReference, {rankXp: 2.5e12, superChance: 0, ultraChance: 50});
+  assert.deepEqual(app.state().supportRanking.xpReference, {rankXp: 2.5e12, superChance: 0, ultraChance: 50, divineChance: 0});
   assert.deepEqual(app.state().supportRanking.damageReference, initial.supportRanking.damageReference);
   assert.deepEqual(app.state().settings, initial.settings);
   assert.deepEqual(app.state().focusTeams, initial.focusTeams);
@@ -3762,7 +3882,7 @@ test('the two Damage focuses honor their support skill rules and reflect profile
 test('the Damage reference recalculates the selected damage ranking independently of team and XP inputs', async () => {
   const app = load(fixture());
   await app.focus('damage');
-  const initial = app.state(), reference = {critChance: 241, superChance: 258, ultraChance: 120};
+  const initial = app.state(), reference = {critChance: 241, superChance: 258, ultraChance: 120, divineChance: 0};
   const legacy = app.state();
   delete legacy.supportRanking.damageReference;
   assert.deepEqual(load(legacy).state().supportRanking.damageReference, reference);
@@ -3772,12 +3892,13 @@ test('the Damage reference recalculates the selected damage ranking independentl
   for (const [id, value] of [['support-crit-chance', 400], ['support-super-crit-chance', 500], ['support-ultra-crit-chance', 600]]) {
     const before = score();
     await app.change(id, null, value);
-    assert.notEqual(score(), before);
+    if (id === 'support-super-crit-chance') assert.equal(score(), before, 'Changing only Super chance cannot dilute this hero’s independent Crit and Ultra gains.');
+    else assert.notEqual(score(), before);
     assertSupportRankingValues(app);
   }
-  assert.match(app.elements.get('support-damage-context').textContent, /1,200 .*×61/);
+  assert.match(app.elements.get('support-damage-context').textContent, /1,200 .*×8,736/);
   assert.match(app.elements.get('support-hero-details').innerHTML, /Ultra Crit Chance<\/td><td class="numeric">600%<\/td>/);
-  assert.deepEqual(app.state().supportRanking.damageReference, {critChance: 400, superChance: 500, ultraChance: 600});
+  assert.deepEqual(app.state().supportRanking.damageReference, {critChance: 400, superChance: 500, ultraChance: 600, divineChance: 0});
   assert.deepEqual(app.state().supportRanking.xpReference, initial.supportRanking.xpReference);
   assert.deepEqual(app.state().focusTeams, initial.focusTeams);
   assert.deepEqual(app.state().settings, initial.settings);
@@ -3920,7 +4041,7 @@ test('v18 saves inherit ascensions and both Hunter presets persist through searc
   saved.version = 18;
   delete saved.settings.heroAscensions;
   const app = load(saved);
-  assert.equal(app.state().version,21);
+  assert.equal(app.state().version, 22);
   assert.deepEqual(app.state().settings.heroAscensions,{});
   assert.deepEqual(app.state().focusTeams.gold,saved.focusTeams.gold);
   const hunterScore = () => app.evaluationCalls.at(-1).result.metrics.gold;
@@ -4191,14 +4312,14 @@ test('nine-GM comparison uses the same slot, preserves the lineup, and feeds the
   assert.equal(settings.damageDicemasterCritMax, 927);
   assert.equal(settings.damageDicemasterMaxRollChance, 31);
   assert.equal(settings.grandMaster, true);
-  assert.equal(settings.synergyEvent, false);
+  assert.equal(settings.synergyEvent, undefined);
   assert.equal(settings.snowFort, false);
-  assert.equal(app.elements.get('synergy-event').checked, false);
+  assert.equal(app.elements.has('synergy-event'), false);
   assert.equal(app.elements.get('snow-fort').checked, false);
   assert.deepEqual(app.state().focusTeams, teams);
   assert.match(panel.innerHTML, /236 strikes at 4,660% each/);
   assert.match(panel.innerHTML, /Using the nine measured attacker profiles/);
-  assert.match(panel.innerHTML, /Synergy event off · Snow Fort off · Warden at 3 m/);
+  assert.match(panel.innerHTML, /Snow Fort off · Warden at 3 m/);
   const ids = [...panel.innerHTML.matchAll(/data-compare-attacker="(\w+)"/g)].map(match => match[1]);
   const sample = app.evaluationCalls.at(-2);
   const expected = ['deadeye','champion','gladiator','assassin','militia','warlord','warden','dicemaster','praetorian'].map(id => {
@@ -4219,7 +4340,7 @@ test('nine-GM comparison uses the same slot, preserves the lineup, and feeds the
   await app.click('optimize'); await app.flush();
   assert.equal(app.optimizationCalls.at(-1).settings.damageDeadeyeDamage, settings.damageDeadeyeDamage);
   assert.equal(app.optimizationCalls.at(-1).settings.snowFort, false);
-  assert.equal(app.optimizationCalls.at(-1).settings.synergyEvent, false);
+  assert.equal(app.optimizationCalls.at(-1).settings.synergyEvent, undefined);
 });
 
 test('Buff swap keeps independent personal kill sliders and preserves them on export', async () => {
@@ -4249,7 +4370,7 @@ test('version 7 migration adds Damage skill settings while preserving every save
   initial.focusTeams.damage.teams.a[0].locked = true;
   initial.focusTeams.damage.teams.a[0].level = 4321;
   const app = load(initial), migrated = app.state();
-  assert.equal(migrated.version, 21);
+  assert.equal(migrated.version, 22);
   assert.deepEqual(migrated.focusTeams, migratedFocusTeams(initial));
   assert.equal(migrated.settings.damageSkills, true);
   assert.equal(migrated.settings.damageTile, 2475);
@@ -4380,7 +4501,8 @@ test('Damage skill tile scales both active and mastery bonuses and Warden distan
   const actual = app.evaluationCalls.at(-2).result.metrics.damage / baseline;
   const expected = ((1 + 8616 / 100) / (1 + 7180 / 100))
     * ((1 + 7414.8 / 100) / (1 + 6179 / 100))
-    * ((1 + 5 * (1723.2 + 148.8) / 100) / (1 + 5 * (1436 + 124) / 100));
+    * ((1 + 5 * 1723.2 / 100) / (1 + 5 * 1436 / 100))
+    * ((1 + 5 * 148.8 / 100) / (1 + 5 * 124 / 100));
   assert.ok(Math.abs(actual - expected) < 1e-10);
   const panel = app.elements.get('damage-skill-breakdown');
   assert.equal(panel.hidden, false);
@@ -4464,7 +4586,7 @@ test('version 10 adds independent buff-swap copies of Damage A/B and preserves e
   initial.focusTeams.damage.teams.a[0] = slot('warden', 12000, true, 'damage');
   initial.focusTeams.damage.teams.b[0] = slot('praetorian', 14000, false, 'skill');
   const app = load(initial), migrated = app.state();
-  assert.equal(migrated.version, 21);
+  assert.equal(migrated.version, 22);
   assert.equal(migrated.settings.damageSupportStacks, 37);
   assert.deepEqual(migrated.settings, {...legacySettingsAfterMigration(initial.settings), chanceReferences:clone(app.engine.defaultChanceReferences())});
   assert.deepEqual(migrated.focusTeams, migratedFocusTeams(initial));
@@ -4613,7 +4735,7 @@ test('version 8 migration adds Damage support profiles without changing teams or
   initial.settings.damagePraetorianSuperCritDamage = 9000;
   initial.focusTeams.damage.teams.a[0] = slot('warden', 4321, true, 'damage');
   const app = load(initial), migrated = app.state();
-  assert.equal(migrated.version, 21);
+  assert.equal(migrated.version, 22);
   assert.deepEqual(migrated.focusTeams, migratedFocusTeams(initial));
   for (const [key, value] of Object.entries(legacySettingsAfterMigration(initial.settings))) assert.deepEqual(migrated.settings[key], key === 'chanceReferences' ? clone(app.engine.defaultChanceReferences()) : value, `Existing setting ${key} should survive migration`);
   for (const [key, value] of Object.entries({damageSupportSkills: true, damageSupportSeconds: 20, damageSupportStacks: 0,
@@ -4656,7 +4778,7 @@ test('pre-10 saves adopt zero kill stacks once while keeping time, teleports, pr
     initial.settings.damageSupportTeleports = 5;
     initial.settings.damageSupportSpelldancerCritDamagePerStack = 150;
     const app = load(initial), migrated = app.state();
-    assert.equal(migrated.version, 21);
+    assert.equal(migrated.version, 22);
     assert.equal(migrated.settings.damageSupportStacks, 0);
     assert.deepEqual(migrated.focusTeams, migratedFocusTeams(initial));
     assert.deepEqual(migrated.supportRanking, initial.supportRanking);
@@ -4670,7 +4792,7 @@ test('pre-10 saves adopt zero kill stacks once while keeping time, teleports, pr
     await app.focus('immortal');
     await app.change('damage-support-stacks', null, 25);
     const exported = await app.export();
-    assert.equal(exported.version, 21);
+    assert.equal(exported.version, 22);
     assert.equal(exported.settings.damageSupportStacks, 25);
     const reloaded = load(exported); await imported.import(exported);
     for (const restored of [reloaded, imported]) {
@@ -4930,7 +5052,7 @@ test('current saves receive missing Crusader Gold defaults without changing any 
   initial.focusTeams.gold.teams.a[0] = slot('crusader', 4321, true, 'skill');
   initial.settings.damageWardenDistance = 5.35;
   const app = load(initial), restored = app.state();
-  assert.equal(restored.version, 21);
+  assert.equal(restored.version, 22);
   assert.deepEqual(restored.focusTeams, initial.focusTeams);
   assert.equal(restored.settings.damageWardenDistance, 5.35);
   for (const [id, key, value] of [['gold-crusader-bonus', 'goldCrusaderBonus', 6420], ['gold-crusader-mastery', 'goldCrusaderMastery', 20.6], ['gold-crusader-attacks', 'goldCrusaderAttacks', 1]]) {

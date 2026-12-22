@@ -11,7 +11,7 @@ function load(heroes) {
   return window.HeroEngine;
 }
 const slot = (id,level,locked=false,tile='normal') => ({id,level,locked,tile});
-const neutral = {experienceLeveler:0,grandMaster:false,snowFort:false,accountSynergyBoosts:false,milestoneScale:1};
+const neutral = {experienceLeveler:0,grandMaster:false,snowFort:false,accountSynergyBoosts:false,tournamentMilestoneBonus:0, prestigeSynergyBonus:0, milestoneScale:1};
 const milestone = (type,value,level,global=false) => ({type,value,level,global});
 
 test('the climb covers every level once and splits on XP milestones, tiers and style unlocks', () => {
@@ -65,7 +65,7 @@ test('leveling copies share the protected target level while unlocked copies sti
   const settings={...neutral,experienceLeveler:1};
   const result=E.suggestExperienceRange(team,settings,['veteran'],500);
   assert.deepEqual(Array.from(result.team,s=>s.id),['veteran','target','target','veteran','veteran']);
-  assert.deepEqual(Array.from(result.team,s=>s.level),[15000,500,500,10000,3000]);
+  assert.deepEqual(Array.from(result.team,s=>s.level),[10000,500,500,10000,3000]);
   assert.equal(result.experiencePlan.levelerIndex,1);
   const customSupports=E.suggestExperienceRange(team,{...settings,experienceSupportLevel:6000},['veteran'],500);
   assert.deepEqual(Array.from(customSupports.team,s=>s.level),[6000,500,500,10000,3000]);
@@ -85,7 +85,7 @@ test('team suggestions cannot borrow high-level milestones from an extra copy of
     const settings={...neutral,grandMaster:true,snowFort,experienceStyle:'none',experienceAttacker:'self'};
     const result=E.optimizeTeam(team,settings,'experience',['target','support']);
     assert.deepEqual(Array.from(result.team,s=>s.id),['target','support','support']);
-    assert.deepEqual(Array.from(result.team,s=>s.level),[1,15000,15000]);
+    assert.deepEqual(Array.from(result.team,s=>s.level),[1,10000,15000]);
     const flatPerSupport=Math.round(100*1.1**2*(snowFort?1.2:1));
     assert.ok(Math.abs(result.score-(1+2*flatPerSupport/100)*(snowFort?1.2:1))<1e-10);
     if(snowFort) assert.equal(result.team[0].tile,'experience');

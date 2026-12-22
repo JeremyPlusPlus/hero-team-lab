@@ -16,7 +16,7 @@ const milestone = (type, value, global = true) => ({type, value, global, level: 
 const ids = ['apprentice', 'druid', 'witch', 'wizard', 'battlemage', 'spelldancer', 'skymage', 'templar', 'necromancer', 'titan'];
 const allIds = [...ids, 'praetorian', 'deadeye', 'dicemaster', 'warden', 'warlord', 'other'];
 const E = load(allIds.map(id => ({id})));
-const plain = {milestoneScale: 1, synergyScale: 1, grandMaster: false, accountSynergyBoosts: false,
+const plain = {tournamentMilestoneBonus:0, prestigeSynergyBonus:0, milestoneScale: 1, synergyScale: 1, grandMaster: false, accountSynergyBoosts: false,
   snowFort: true, mapAttackSpeed: 0, mapMastery: 0, damageHero: 0,
   goldSkills: false, damageSkills: false, damageSupportSkills: true};
 const f = value => 1 + value / 100;
@@ -29,12 +29,12 @@ function near(actual, expected, label = '') {
 // Independent screenshot arithmetic: stack/time bonuses sum within their own
 // mastery effect, then that effect multiplies the separate active effect.
 function captured(id, active = 1, mastery = 1, seconds = 20, stacks = 0, teleports = 3, roll = 'midpoint') {
-  let factor = 1, chance = 0;
+  let factor = 1, crit = 0, superCrit = 0, ultraCrit = 0;
   switch (id) {
     case 'apprentice': factor = f(41.2 * seconds * mastery); break;
     case 'druid': case 'witch': factor = f(7180 * active) * f(82.4 * seconds * mastery); break;
     case 'wizard': factor = f(7180 * active) * (1 + 2 * Math.min(1, 206 * mastery / 100)); break;
-    case 'battlemage': chance = 1619 * active + 8.2 * stacks * mastery; break;
+    case 'battlemage': crit = 1619 * active; ultraCrit = 8.2 * stacks * mastery; break;
     case 'spelldancer': factor = f(8070 * active) * f(123.6 * stacks * mastery); break;
     case 'skymage': factor = f(1236 * teleports * mastery); break;
     case 'templar': factor = Math.max(1,(1436 * active + 41.2 * seconds * mastery)/100); break;
@@ -43,12 +43,12 @@ function captured(id, active = 1, mastery = 1, seconds = 20, stacks = 0, telepor
       factor = f(values[0] * active) ** 2 * f(values[1] * mastery) * f(values[2] * mastery) * f(values[3] * mastery);
       break;
     }
-    case 'titan': factor = f(1451 * active) * f(2060 * mastery); chance = 290.2 * active + 82 * mastery; break;
+    case 'titan': factor = f(1451 * active) * f(2060 * mastery); superCrit = 290.2 * active; ultraCrit = 82 * mastery; break;
   }
-  return {factor, chance};
+  return {factor, crit, superCrit, ultraCrit, chance:crit+superCrit+ultraCrit};
 }
 function total(members, options = {}) {
-  let factor = 1, chance = 0;
+  let factor = f(options.baseOverflow ?? 0), crit = 0, superCrit = 0, ultraCrit = 0;
   const seen = new Set();
   for (const member of members) {
     if (seen.has(member.id)) continue;
@@ -58,9 +58,13 @@ function total(members, options = {}) {
     const mastery = tiled ? 1 + (options.damageMasteryTileBoost ?? 20) / 100 : 1;
     const part = captured(member.id, active, mastery, options.damageSupportSeconds ?? 20,
       options.damageSupportStacks ?? 0, options.damageSupportTeleports ?? 3, options.damageNecromancerRoll ?? 'midpoint');
-    factor *= part.factor; chance += part.chance;
+    factor *= part.factor;
+    crit += part.crit;
+    superCrit += part.superCrit;
+    ultraCrit += part.ultraCrit;
   }
-  return factor * (1 + ((options.baseOverflow ?? 0) + (options.overflowRate ?? 5) * chance) / 100);
+  const rate = options.overflowRate ?? 5;
+  return factor * f(crit*rate) * f(superCrit*rate) * f(ultraCrit*rate);
 }
 function parity(engine, members, settings, expected, label = '') {
   const result = engine.evaluate(members, settings);
@@ -106,7 +110,7 @@ test('zero-kill pushing removes kill-earned mastery while retaining active, time
   }
 });
 
-test('all ten global support effects multiply together while chance bonuses share one overflow pool', () => {
+test('all ten global support effects multiply together with independent overflow on each tier', () => {
   const members = ids.map(id => slot(id));
   const config = {...plain, baseOverflow: 125, overflowRate: 3};
   const result = parity(E, members, config, total(members, config));
@@ -212,14 +216,14 @@ test('the Damage roll slider interpolates every Necromancer range in comparisons
 test('attacker skills remain personal and combine with shared support chance exactly once', () => {
   const members = [slot('praetorian', 'damage'), slot('titan', 'skill'), slot('battlemage'), slot('other')];
   const titan = captured('titan', 1.2, 1.2), battlemage = captured('battlemage');
-  const globalFactor = titan.factor;
-  const chance = titan.chance + battlemage.chance;
-  const attackerScore = globalFactor * f(7180) * f(6179) * 25.75 * (1 + (chance + 1436 + 124) * .05);
+  const globalFactor = titan.factor * f(5*battlemage.crit);
+  const attackerScore = globalFactor * f(7180) * f(6179) * 25.75 * f(5*(titan.superCrit+1436)) * f(5*(titan.ultraCrit+124));
+  const supportScore = globalFactor * f(5*titan.superCrit) * f(5*titan.ultraCrit);
   const config = {...plain, damageSkills: true};
   const result = parity(E, members, config, attackerScore);
-  for (const i of [1, 2, 3]) near(result.heroes[i].metrics.damage, globalFactor * (1 + chance * .05));
-  parity(E, members, {...config, damageHero: 3}, globalFactor * (1 + chance * .05));
-  parity(E, members, {...config, damageSupportSkills: false}, f(7180) * f(6179) * 25.75 * (1 + (1436 + 124) * .05));
+  for (const i of [1, 2, 3]) near(result.heroes[i].metrics.damage, supportScore);
+  parity(E, members, {...config, damageHero: 3}, supportScore);
+  parity(E, members, {...config, damageSupportSkills: false}, f(7180) * f(6179) * 25.75 * f(5*1436) * f(5*124));
 });
 
 test('Templar and Warlord pool splash on ordinary single-target attacks before applying the 100% floor', () => {
@@ -242,7 +246,7 @@ test('Templar and Warlord pool splash on ordinary single-target attacks before a
 test('Damage support toggles never alter Gold, XP, Energy or Power Mage Energy', () => {
   const R = load();
   const members = ids.map((id, i) => slot(id, i < 3 ? 'skill' : i < 6 ? 'milestone' : i < 9 ? 'synergy' : 'damage', 10000));
-  const config = {damageHero: 0, goldHero: 0, experienceHero: 0, synergyEvent: true};
+  const config = {damageHero: 0, goldHero: 0, experienceHero: 0};
   const on = R.evaluate(members, config), off = R.evaluate(members, {...config, damageSupportSkills: false});
   for (const focus of ['gold', 'experience', 'energy', 'powerMageEnergy']) {
     near(on.metrics[focus], off.metrics[focus], focus);
@@ -250,12 +254,12 @@ test('Damage support toggles never alter Gold, XP, Energy or Power Mage Energy',
   }
 });
 
-test('captured support values are not amplified again by GM, event, map mastery or raw skill-power stats', () => {
+test('captured support values retain their strength under GM, tournament upgrades, map mastery and raw skill-power stats', () => {
   const S = load(['other', 'druid', 'witch', 'templar'].map(id => ({id,
     milestones: [milestone('Skill Power', 9000), milestone('Mastery Power', 9000)]})));
   const members = [slot('other'), slot('druid', 'skill'), slot('witch'), slot('templar')];
-  for (const grandMaster of [false, true]) for (const synergyEvent of [false, true]) {
-    const config = {...plain, grandMaster, synergyEvent, milestoneScale: 99, mapMastery: 9999};
+  for (const grandMaster of [false, true]) for (const tournamentMilestoneBonus of [0, 15]) {
+    const config = {...plain, grandMaster, tournamentMilestoneBonus, milestoneScale: 99, mapMastery: 9999};
     const on = S.evaluate(members, config), off = S.evaluate(members, {...config, damageSupportSkills: false});
     near(on.metrics.damage / off.metrics.damage, total(members));
   }
@@ -312,7 +316,7 @@ test('detailed and compiled real-team damage agree for fixed, best and legacy-av
     .map((id, i) => slot(id, ['damage', 'milestone', 'normal', 'skill', 'skill', 'synergy', 'skill', 'synergy', 'milestone', 'milestone'][i], 5000 + i * 500));
   for (const damageSupportSkills of [false, true]) for (const damageSkills of [false, true]) for (const snowFort of [false, true]) {
     for (const damageHero of [0, 1, 3, 7, 'best', null]) {
-      const config = {damageSupportSkills, damageSkills, snowFort, damageHero, synergyEvent: true,
+      const config = {damageSupportSkills, damageSkills, snowFort, damageHero,
         damageSupportSeconds: 11.5, damageSupportStacks: 79, damageSupportTeleports: 2, baseOverflow: 125};
       const result = R.evaluate(members, config);
       near(R.makeScorer(config, 'damage', members)(members), result.metrics.damage, JSON.stringify(config));

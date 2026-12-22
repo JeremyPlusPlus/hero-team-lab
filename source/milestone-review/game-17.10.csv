@@ -1,0 +1,841 @@
+hero,level,stat,scope,value,unit
+militia,25,Damage,personal,10,percent
+militia,75,Skill Power,personal,1,flat
+militia,150,Crit Damage,personal,30,percent
+militia,250,Range,personal,10,percent
+militia,500,Rank Exp,global,8,flat
+militia,750,Skill Power,personal,3,flat
+militia,1000,Skill Cooldown,personal,-16,percent
+militia,1500,Attack Speed,global,16,percent
+militia,2000,Super Crit Chance,global,4,percent
+militia,2500,Super Gold Amount,global,30,percent
+militia,3000,Damage,global,36,percent
+militia,3500,Ultra Exp Amount,global,15,percent
+militia,4000,Energy Income,global,5,flat
+militia,5000,Ultra Energy Chance,global,2,percent
+militia,6000,Attack Speed,global,25,percent
+militia,7500,Ultra Crit Damage,personal,300,percent
+militia,10000,Super Crit Damage,personal,350,percent
+militia,15000,Energy Income,global,20,flat
+militia,20000,Divine Energy Amount,global,50,percent
+militia,25000,Divine Energy Chance,global,1.5,percent
+viking,25,Attack Speed,personal,5,percent
+viking,75,Crit Damage,global,6,percent
+viking,150,Kill Gold,global,9,percent
+viking,250,Damage,global,12,percent
+viking,500,Skill Power,personal,3,flat
+viking,750,Crit Chance,personal,13,percent
+viking,1000,Skill Duration,personal,5,flat
+viking,1500,Super Exp Chance,global,2,percent
+viking,2000,Skill Cooldown,personal,-20,percent
+viking,2500,Range,personal,20,percent
+viking,3000,Damage,personal,125,percent
+viking,3500,Ultra Crit Chance,global,2,percent
+viking,4000,Ultra Gold Amount,personal,175,percent
+viking,5000,Super Crit Chance,personal,20,percent
+viking,6000,Skill Power,global,5,flat
+viking,7500,Boss Exp,global,5,percent
+viking,10000,Ultra Crit Damage,personal,350,percent
+viking,15000,Ultra Energy Chance,global,5,percent
+viking,20000,Divine Energy Chance,global,1,percent
+viking,25000,Divine Energy Amount,global,65,percent
+ninja,25,Range,personal,5,percent
+ninja,75,Crit Chance,global,1,percent
+ninja,150,Skill Duration,personal,2,flat
+ninja,250,Attack Speed,personal,20,percent
+ninja,500,Skill Cooldown,global,-5,percent
+ninja,750,Rank Exp,global,12,flat
+ninja,1000,Skill Power,personal,4,flat
+ninja,1500,Super Crit Damage,personal,80,percent
+ninja,2000,Super Gold Chance,personal,12,percent
+ninja,2500,Damage,global,30,percent
+ninja,3000,Energy Income,global,3,flat
+ninja,3500,Ultra Exp Chance,global,2,percent
+ninja,4000,Ultra Gold Amount,global,50,percent
+ninja,5000,Energy Income,global,6,flat
+ninja,6000,Super Gold Amount,global,100,percent
+ninja,7500,Super Energy Amount,global,20,percent
+ninja,10000,Ultra Energy Amount,global,30,percent
+ninja,15000,Divine Energy Chance,global,0.5,percent
+ninja,20000,Divine Gold Amount,global,200,percent
+ninja,25000,Divine Gold Chance,global,3,percent
+assassin,25,Skill Power,personal,1,flat
+assassin,75,Damage,global,6,percent
+assassin,150,Crit Chance,personal,8,percent
+assassin,250,Skill Cooldown,global,-4,percent
+assassin,500,Attack Speed,personal,25,percent
+assassin,750,Range,personal,13,percent
+assassin,1000,Crit Damage,global,21,percent
+assassin,1500,Super Gold Amount,global,24,percent
+assassin,2000,Super Exp Chance,global,4,percent
+assassin,2500,Skill Duration,personal,8,flat
+assassin,3000,Ultra Crit Chance,personal,4,percent
+assassin,3500,Damage,global,42,percent
+assassin,4000,Ultra Exp Amount,global,20,percent
+assassin,5000,Skill Cooldown,personal,-25,percent
+assassin,6000,Damage,personal,250,percent
+assassin,7500,Ultra Crit Damage,global,125,percent
+assassin,10000,Skill Duration,personal,10,flat
+assassin,15000,Divine Crit Damage,global,175,percent
+assassin,20000,Divine Crit Chance,global,2,percent
+assassin,25000,Battle Pass Exp,global,3,flat
+peacekeeper,25,Skill Duration,personal,1,flat
+peacekeeper,75,Crit Damage,personal,20,percent
+peacekeeper,150,Rank Exp,global,3,flat
+peacekeeper,250,Crit Chance,global,2,percent
+peacekeeper,500,Range,personal,12,percent
+peacekeeper,750,Damage,global,18,percent
+peacekeeper,1000,Kill Gold,personal,70,percent
+peacekeeper,1500,Skill Power,personal,5,flat
+peacekeeper,2000,Skill Cooldown,personal,-20,percent
+peacekeeper,2500,Energy Income,global,2,flat
+peacekeeper,3000,Ultra Crit Damage,global,36,percent
+peacekeeper,3500,Ultra Gold Chance,global,2,percent
+peacekeeper,4000,Damage,personal,175,percent
+peacekeeper,5000,Super Gold Amount,global,75,percent
+peacekeeper,6000,Ultra Gold Amount,global,100,percent
+peacekeeper,7500,Battle Pass Exp,global,1,flat
+peacekeeper,10000,Ultra Crit Damage,personal,350,percent
+peacekeeper,15000,Divine Crit Damage,global,175,percent
+peacekeeper,20000,Divine Energy Chance,global,1,percent
+peacekeeper,25000,Instant Power Plant,global,6,percent
+samurai,25,Crit Chance,personal,5,percent
+samurai,75,Skill Cooldown,personal,-6,percent
+samurai,150,Skill Power,personal,2,flat
+samurai,250,Range,personal,10,percent
+samurai,500,Damage,personal,50,percent
+samurai,750,Kill Gold,global,18,percent
+samurai,1000,Attack Speed,global,14,percent
+samurai,1500,Skill Duration,personal,6,flat
+samurai,2000,Super Crit Damage,global,27,percent
+samurai,2500,Super Exp Amount,global,10,percent
+samurai,3000,Ultra Gold Chance,personal,4,percent
+samurai,3500,Damage,personal,150,percent
+samurai,4000,Ultra Exp Chance,global,3,percent
+samurai,5000,Super Crit Chance,personal,20,percent
+samurai,6000,Skill Power,personal,20,flat
+samurai,7500,Ultra Crit Damage,global,125,percent
+samurai,10000,Skill Duration,global,5,flat
+samurai,15000,Divine Exp Chance,global,0.5,percent
+samurai,20000,Instant Trainee,global,6,percent
+samurai,25000,Divine Exp Amount,global,75,percent
+paladin,25,Kill Gold,personal,10,percent
+paladin,75,Skill Duration,personal,1,flat
+paladin,150,Damage,personal,30,percent
+paladin,250,Skill Power,personal,2,flat
+paladin,500,Attack Speed,global,10,percent
+paladin,750,Crit Damage,personal,60,percent
+paladin,1000,Skill Cooldown,global,-7,percent
+paladin,1500,Super Crit Chance,global,2,percent
+paladin,2000,Range,personal,18,percent
+paladin,2500,Super Exp Chance,global,6,percent
+paladin,3000,Energy Income,global,3,flat
+paladin,3500,Ultra Gold Amount,global,42,percent
+paladin,4000,Damage,global,50,percent
+paladin,5000,Attack Speed,global,22,percent
+paladin,6000,Energy Income,global,8,flat
+paladin,7500,Super Gold Amount,global,125,percent
+paladin,10000,Kill Gold,global,150,percent
+paladin,15000,Divine Exp Amount,global,50,percent
+paladin,20000,Skill Power,global,10,flat
+paladin,25000,Divine Exp Chance,global,1.5,percent
+gladiator,25,Crit Damage,global,3,percent
+gladiator,75,Attack Speed,personal,10,percent
+gladiator,150,Range,personal,8,percent
+gladiator,250,Skill Duration,personal,2,flat
+gladiator,500,Kill Gold,global,15,percent
+gladiator,750,Skill Power,personal,3,flat
+gladiator,1000,Crit Chance,personal,15,percent
+gladiator,1500,Damage,global,24,percent
+gladiator,2000,Super Exp Amount,global,7,percent
+gladiator,2500,Energy Income,global,2,flat
+gladiator,3000,Ultra Crit Damage,personal,125,percent
+gladiator,3500,Damage,personal,150,percent
+gladiator,4000,Ultra Gold Chance,personal,8,percent
+gladiator,5000,Super Crit Chance,personal,20,percent
+gladiator,6000,Attack Speed,personal,80,percent
+gladiator,7500,Super Crit Damage,global,125,percent
+gladiator,10000,Ultra Crit Damage,personal,350,percent
+gladiator,15000,Divine Energy Amount,global,30,percent
+gladiator,20000,Divine Energy Chance,global,1,percent
+gladiator,25000,Energy Income,global,25,flat
+berserker,25,Crit Damage,personal,10,percent
+berserker,75,Rank Exp,global,2,flat
+berserker,150,Skill Cooldown,personal,-8,percent
+berserker,250,Crit Chance,global,2,percent
+berserker,500,Skill Duration,personal,3,flat
+berserker,750,Kill Gold,personal,60,percent
+berserker,1000,Damage,personal,70,percent
+berserker,1500,Range,personal,17,percent
+berserker,2000,Attack Speed,global,18,percent
+berserker,2500,Skill Power,personal,8,flat
+berserker,3000,Ultra Gold Amount,personal,125,percent
+berserker,3500,Ultra Crit Chance,global,2,percent
+berserker,4000,Damage,global,50,percent
+berserker,5000,Skill Power,global,4,flat
+berserker,6000,Ultra Gold Amount,global,100,percent
+berserker,7500,Ultra Crit Damage,personal,300,percent
+berserker,10000,Attack Speed,global,35,percent
+berserker,15000,Divine Exp Amount,global,50,percent
+berserker,20000,Skill Power,global,10,flat
+berserker,25000,Attack Speed,global,35,percent
+chieftain,25,Attack Speed,global,2,percent
+chieftain,75,Damage,personal,20,percent
+chieftain,150,Skill Power,personal,2,flat
+chieftain,250,Crit Damage,global,12,percent
+chieftain,500,Rank Exp,global,8,flat
+chieftain,750,Skill Cooldown,personal,-14,percent
+chieftain,1000,Range,personal,15,percent
+chieftain,1500,Super Gold Chance,personal,8,percent
+chieftain,2000,Skill Duration,personal,7,flat
+chieftain,2500,Super Crit Chance,personal,16,percent
+chieftain,3000,Damage,global,36,percent
+chieftain,3500,Ultra Gold Amount,global,42,percent
+chieftain,4000,Ultra Exp Amount,global,20,percent
+chieftain,5000,Super Exp Amount,global,12,percent
+chieftain,6000,Damage,global,100,percent
+chieftain,7500,Energy Income,global,10,flat
+chieftain,10000,Ultra Energy Amount,global,30,percent
+chieftain,15000,Divine Energy Amount,global,30,percent
+chieftain,20000,Divine Energy Chance,global,1,percent
+chieftain,25000,Divine Exp Amount,global,75,percent
+champion,25,Range,personal,5,percent
+champion,75,Skill Power,personal,1,flat
+champion,150,Attack Speed,global,6,percent
+champion,250,Skill Cooldown,global,-4,percent
+champion,500,Crit Damage,personal,50,percent
+champion,750,Kill Gold,personal,60,percent
+champion,1000,Crit Chance,global,5,percent
+champion,1500,Skill Power,personal,5,flat
+champion,2000,Damage,personal,90,percent
+champion,2500,Super Exp Amount,global,10,percent
+champion,3000,Ultra Crit Damage,global,36,percent
+champion,3500,Damage,global,42,percent
+champion,4000,Ultra Gold Chance,personal,8,percent
+champion,5000,Ultra Exp Chance,global,4,percent
+champion,6000,Energy Income,global,8,flat
+champion,7500,Skill Power,personal,25,flat
+champion,10000,Skill Cooldown,personal,-25,percent
+champion,15000,Divine Crit Damage,global,175,percent
+champion,20000,Divine Crit Chance,personal,6,percent
+champion,25000,Attack Speed,personal,150,percent
+warlord,25,Skill Cooldown,global,-1,percent
+warlord,75,Range,personal,7,percent
+warlord,150,Skill Duration,personal,2,flat
+warlord,250,Damage,global,12,percent
+warlord,500,Crit Chance,personal,12,percent
+warlord,750,Attack Speed,personal,30,percent
+warlord,1000,Rank Exp,global,15,flat
+warlord,1500,Skill Power,personal,5,flat
+warlord,2000,Super Gold Amount,global,27,percent
+warlord,2500,Super Crit Damage,global,30,percent
+warlord,3000,Damage,personal,125,percent
+warlord,3500,Energy Income,global,4,flat
+warlord,4000,Ultra Exp Chance,global,3,percent
+warlord,5000,Ultra Exp Amount,global,25,percent
+warlord,6000,Attack Speed,global,25,percent
+warlord,7500,Super Crit Chance,personal,30,percent
+warlord,10000,Ultra Crit Damage,personal,350,percent
+warlord,15000,Ultra Crit Chance,global,10,percent
+warlord,20000,Divine Crit Damage,global,200,percent
+warlord,25000,Divine Crit Chance,personal,9,percent
+apprentice,25,Attack Speed,personal,5,percent
+apprentice,75,Skill Cooldown,global,-2,percent
+apprentice,150,Crit Chance,personal,8,percent
+apprentice,250,Skill Power,personal,2,flat
+apprentice,500,Skill Duration,personal,3,flat
+apprentice,750,Damage,global,18,percent
+apprentice,1000,Crit Damage,global,21,percent
+apprentice,1500,Range,personal,17,percent
+apprentice,2000,Super Gold Amount,personal,90,percent
+apprentice,2500,Super Exp Amount,global,10,percent
+apprentice,3000,Ultra Crit Chance,global,1,percent
+apprentice,3500,Ultra Exp Chance,global,2,percent
+apprentice,4000,Damage,personal,175,percent
+apprentice,5000,Ultra Gold Amount,global,75,percent
+apprentice,6000,Ultra Exp Chance,global,5,percent
+apprentice,7500,Super Crit Damage,global,125,percent
+apprentice,10000,Ultra Crit Damage,global,150,percent
+apprentice,15000,Skill Duration,personal,10,flat
+apprentice,20000,Divine Crit Damage,global,200,percent
+apprentice,25000,Divine Crit Chance,global,3,percent
+druid,25,Skill Duration,personal,1,flat
+druid,75,Damage,personal,20,percent
+druid,150,Kill Gold,global,9,percent
+druid,250,Crit Damage,personal,40,percent
+druid,500,Range,personal,12,percent
+druid,750,Skill Power,personal,3,flat
+druid,1000,Rank Exp,global,15,flat
+druid,1500,Skill Cooldown,global,-8,percent
+druid,2000,Super Crit Chance,global,4,percent
+druid,2500,Attack Speed,global,20,percent
+druid,3000,Ultra Gold Chance,personal,4,percent
+druid,3500,Energy Income,global,4,flat
+druid,4000,Damage,global,50,percent
+druid,5000,Ultra Exp Amount,global,25,percent
+druid,6000,Ultra Gold Amount,global,100,percent
+druid,7500,Skill Power,personal,25,flat
+druid,10000,Super Crit Damage,global,150,percent
+druid,15000,Attack Speed,global,35,percent
+druid,20000,Divine Crit Chance,global,2,percent
+druid,25000,Divine Crit Damage,global,250,percent
+sorcerer,25,Skill Power,personal,1,flat
+sorcerer,75,Crit Damage,global,6,percent
+sorcerer,150,Damage,global,9,percent
+sorcerer,250,Rank Exp,global,5,flat
+sorcerer,500,Kill Gold,global,15,percent
+sorcerer,750,Attack Speed,personal,30,percent
+sorcerer,1000,Skill Cooldown,personal,-16,percent
+sorcerer,1500,Super Crit Chance,personal,8,percent
+sorcerer,2000,Range,personal,18,percent
+sorcerer,2500,Skill Duration,personal,8,flat
+sorcerer,3000,Damage,personal,125,percent
+sorcerer,3500,Ultra Exp Amount,global,15,percent
+sorcerer,4000,Ultra Gold Amount,personal,175,percent
+sorcerer,5000,Ultra Gold Amount,global,75,percent
+sorcerer,6000,Attack Speed,global,25,percent
+sorcerer,7500,Ultra Crit Damage,global,125,percent
+sorcerer,10000,Skill Duration,personal,10,flat
+sorcerer,15000,Divine Gold Amount,global,175,percent
+sorcerer,20000,Divine Crit Chance,global,2,percent
+sorcerer,25000,Skill Power,global,10,flat
+witch,25,Attack Speed,global,2,percent
+witch,75,Crit Chance,global,1,percent
+witch,150,Range,personal,8,percent
+witch,250,Damage,personal,40,percent
+witch,500,Skill Cooldown,personal,-12,percent
+witch,750,Kill Gold,personal,60,percent
+witch,1000,Crit Damage,personal,70,percent
+witch,1500,Skill Duration,personal,6,flat
+witch,2000,Super Exp Chance,global,4,percent
+witch,2500,Skill Power,personal,8,flat
+witch,3000,Ultra Gold Chance,global,1,percent
+witch,3500,Damage,global,42,percent
+witch,4000,Ultra Crit Chance,personal,8,percent
+witch,5000,Skill Power,global,4,flat
+witch,6000,Ultra Gold Amount,global,100,percent
+witch,7500,Super Crit Chance,global,12,percent
+witch,10000,Ultra Crit Damage,global,150,percent
+witch,15000,Attack Speed,global,35,percent
+witch,20000,Divine Crit Chance,global,2,percent
+witch,25000,Skill Power,global,10,flat
+wizard,25,Range,personal,5,percent
+wizard,75,Rank Exp,global,2,flat
+wizard,150,Crit Damage,global,9,percent
+wizard,250,Skill Duration,personal,2,flat
+wizard,500,Crit Chance,personal,12,percent
+wizard,750,Skill Cooldown,global,-6,percent
+wizard,1000,Attack Speed,global,14,percent
+wizard,1500,Skill Power,personal,5,flat
+wizard,2000,Super Gold Chance,global,4,percent
+wizard,2500,Damage,personal,100,percent
+wizard,3000,Energy Income,global,3,flat
+wizard,3500,Ultra Crit Damage,global,42,percent
+wizard,4000,Ultra Exp Amount,global,20,percent
+wizard,5000,Attack Speed,global,22,percent
+wizard,6000,Skill Duration,personal,10,flat
+wizard,7500,Skill Power,global,8,flat
+wizard,10000,Damage,global,150,percent
+wizard,15000,Divine Crit Damage,global,175,percent
+wizard,20000,Divine Exp Chance,global,1,percent
+wizard,25000,Instant Time Warp,global,6,percent
+elementalist,25,Damage,global,3,percent
+elementalist,75,Skill Duration,personal,1,flat
+elementalist,150,Skill Power,personal,2,flat
+elementalist,250,Range,personal,10,percent
+elementalist,500,Attack Speed,personal,25,percent
+elementalist,750,Crit Chance,global,4,percent
+elementalist,1000,Kill Gold,personal,70,percent
+elementalist,1500,Super Crit Damage,personal,80,percent
+elementalist,2000,Super Exp Amount,global,7,percent
+elementalist,2500,Energy Income,global,2,flat
+elementalist,3000,Damage,personal,125,percent
+elementalist,3500,Ultra Exp Chance,global,2,percent
+elementalist,4000,Ultra Gold Amount,global,50,percent
+elementalist,5000,Super Gold Amount,global,75,percent
+elementalist,6000,Super Crit Chance,global,10,percent
+elementalist,7500,Goblin Gold,global,25,percent
+elementalist,10000,Kill Gold,global,150,percent
+elementalist,15000,Divine Gold Chance,global,1,percent
+elementalist,20000,Divine Gold Amount,global,200,percent
+elementalist,25000,Skill Power,global,10,flat
+battlemage,25,Crit Chance,personal,5,percent
+battlemage,75,Skill Power,personal,1,flat
+battlemage,150,Attack Speed,global,6,percent
+battlemage,250,Kill Gold,personal,40,percent
+battlemage,500,Damage,personal,50,percent
+battlemage,750,Rank Exp,global,12,flat
+battlemage,1000,Skill Duration,personal,5,flat
+battlemage,1500,Skill Cooldown,personal,-18,percent
+battlemage,2000,Super Crit Damage,global,27,percent
+battlemage,2500,Range,personal,20,percent
+battlemage,3000,Ultra Gold Chance,global,1,percent
+battlemage,3500,Energy Income,global,4,flat
+battlemage,4000,Damage,global,50,percent
+battlemage,5000,Ultra Gold Amount,global,75,percent
+battlemage,6000,Ultra Exp Amount,global,30,percent
+battlemage,7500,Ultra Crit Chance,global,6,percent
+battlemage,10000,Skill Power,personal,25,flat
+battlemage,15000,Divine Crit Damage,global,175,percent
+battlemage,20000,Skill Power,global,10,flat
+battlemage,25000,Divine Crit Chance,global,3,percent
+spelldancer,25,Skill Cooldown,personal,-5,percent
+spelldancer,75,Range,personal,7,percent
+spelldancer,150,Skill Duration,personal,2,flat
+spelldancer,250,Rank Exp,global,5,flat
+spelldancer,500,Skill Power,personal,3,flat
+spelldancer,750,Crit Damage,personal,60,percent
+spelldancer,1000,Kill Gold,global,21,percent
+spelldancer,1500,Attack Speed,personal,40,percent
+spelldancer,2000,Damage,global,27,percent
+spelldancer,2500,Super Crit Chance,global,6,percent
+spelldancer,3000,Ultra Exp Chance,global,1,percent
+spelldancer,3500,Damage,personal,150,percent
+spelldancer,4000,Ultra Gold Amount,personal,175,percent
+spelldancer,5000,Attack Speed,global,22,percent
+spelldancer,6000,Damage,global,100,percent
+spelldancer,7500,Ultra Crit Damage,global,125,percent
+spelldancer,10000,Skill Power,personal,25,flat
+spelldancer,15000,Skill Power,global,10,flat
+spelldancer,20000,Divine Crit Chance,global,2,percent
+spelldancer,25000,Skill Duration,personal,10,flat
+skymage,25,Crit Damage,global,3,percent
+skymage,75,Rank Exp,global,2,flat
+skymage,150,Skill Power,personal,2,flat
+skymage,250,Crit Chance,personal,10,percent
+skymage,500,Skill Cooldown,global,-5,percent
+skymage,750,Range,personal,13,percent
+skymage,1000,Damage,global,21,percent
+skymage,1500,Skill Power,personal,5,flat
+skymage,2000,Energy Income,global,1,flat
+skymage,2500,Super Gold Chance,personal,16,percent
+skymage,3000,Ultra Crit Damage,personal,125,percent
+skymage,3500,Damage,personal,150,percent
+skymage,4000,Ultra Exp Chance,global,3,percent
+skymage,5000,Super Gold Amount,global,75,percent
+skymage,6000,Attack Speed,global,25,percent
+skymage,7500,Super Crit Damage,global,125,percent
+skymage,10000,Ultra Crit Damage,global,150,percent
+skymage,15000,Divine Crit Damage,global,175,percent
+skymage,20000,Divine Exp Chance,global,1,percent
+skymage,25000,Skill Power,global,10,flat
+warlock,25,Rank Exp,global,1,flat
+warlock,75,Damage,personal,20,percent
+warlock,150,Crit Chance,global,2,percent
+warlock,250,Attack Speed,global,8,percent
+warlock,500,Crit Damage,personal,50,percent
+warlock,750,Skill Duration,personal,4,flat
+warlock,1000,Range,personal,15,percent
+warlock,1500,Skill Cooldown,global,-8,percent
+warlock,2000,Skill Power,personal,6,flat
+warlock,2500,Super Gold Amount,global,30,percent
+warlock,3000,Energy Income,global,3,flat
+warlock,3500,Ultra Crit Chance,personal,6,percent
+warlock,4000,Ultra Energy Chance,global,1,percent
+warlock,5000,Super Crit Chance,global,8,percent
+warlock,6000,Crit Chance,global,15,percent
+warlock,7500,Ultra Energy Amount,global,25,percent
+warlock,10000,Instant Accelerate,global,5,percent
+warlock,15000,Divine Crit Chance,global,1,percent
+warlock,20000,Divine Energy Amount,global,50,percent
+warlock,25000,Divine Energy Chance,global,1.5,percent
+templar,25,Range,personal,5,percent
+templar,75,Attack Speed,personal,10,percent
+templar,150,Skill Cooldown,personal,-8,percent
+templar,250,Skill Power,personal,2,flat
+templar,500,Rank Exp,global,8,flat
+templar,750,Damage,global,18,percent
+templar,1000,Crit Chance,personal,15,percent
+templar,1500,Super Gold Chance,global,2,percent
+templar,2000,Skill Duration,personal,7,flat
+templar,2500,Super Crit Damage,global,30,percent
+templar,3000,Ultra Exp Amount,global,10,percent
+templar,3500,Damage,personal,150,percent
+templar,4000,Energy Income,global,5,flat
+templar,5000,Attack Speed,global,22,percent
+templar,6000,Ultra Gold Amount,global,100,percent
+templar,7500,Range,global,8,percent
+templar,10000,Instant Agility,global,5,percent
+templar,15000,Divine Gold Chance,global,1,percent
+templar,20000,Skill Power,global,10,flat
+templar,25000,Divine Gold Amount,global,250,percent
+necromancer,25,Crit Damage,personal,10,percent
+necromancer,75,Kill Gold,personal,20,percent
+necromancer,150,Range,personal,8,percent
+necromancer,250,Skill Duration,personal,2,flat
+necromancer,500,Attack Speed,global,10,percent
+necromancer,750,Rank Exp,global,12,flat
+necromancer,1000,Skill Power,personal,4,flat
+necromancer,1500,Damage,personal,80,percent
+necromancer,2000,Super Crit Chance,global,4,percent
+necromancer,2500,Skill Cooldown,personal,-22,percent
+necromancer,3000,Damage,global,36,percent
+necromancer,3500,Ultra Gold Chance,global,2,percent
+necromancer,4000,Super Exp Chance,global,7,percent
+necromancer,5000,Ultra Gold Amount,global,75,percent
+necromancer,6000,Ultra Exp Chance,global,5,percent
+necromancer,7500,Skill Power,global,8,flat
+necromancer,10000,Damage,global,150,percent
+necromancer,15000,Divine Crit Chance,global,1,percent
+necromancer,20000,Divine Crit Damage,global,200,percent
+necromancer,25000,Skill Power,personal,25,flat
+scout,25,Kill Gold,global,3,percent
+scout,75,Attack Speed,personal,10,percent
+scout,150,Damage,global,9,percent
+scout,250,Skill Cooldown,personal,-10,percent
+scout,500,Skill Power,personal,3,flat
+scout,750,Skill Power,personal,3,flat
+scout,1000,Crit Chance,global,5,percent
+scout,1500,Super Crit Damage,personal,80,percent
+scout,2000,Energy Income,global,1,flat
+scout,2500,Super Exp Chance,global,6,percent
+scout,3000,Damage,personal,125,percent
+scout,3500,Ultra Gold Chance,global,2,percent
+scout,4000,Ultra Exp Amount,global,20,percent
+scout,5000,Attack Speed,personal,65,percent
+scout,6000,Damage,global,100,percent
+scout,7500,Ultra Gold Amount,global,125,percent
+scout,10000,Super Gold Amount,global,150,percent
+scout,15000,Divine Gold Chance,global,1,percent
+scout,20000,Divine Gold Amount,global,200,percent
+scout,25000,Divine Energy Amount,global,65,percent
+hunter,25,Crit Chance,personal,5,percent
+hunter,75,Crit Damage,global,6,percent
+hunter,150,Attack Speed,global,6,percent
+hunter,250,Skill Power,personal,2,flat
+hunter,500,Range,personal,12,percent
+hunter,750,Rank Exp,global,12,flat
+hunter,1000,Damage,personal,70,percent
+hunter,1500,Super Gold Chance,global,2,percent
+hunter,2000,Skill Cooldown,global,-9,percent
+hunter,2500,Skill Power,personal,8,flat
+hunter,3000,Ultra Crit Chance,global,1,percent
+hunter,3500,Damage,global,42,percent
+hunter,4000,Ultra Exp Chance,global,3,percent
+hunter,5000,Skill Power,personal,15,flat
+hunter,6000,Super Gold Amount,personal,250,percent
+hunter,7500,Instant Skill Chance,personal,10,percent
+hunter,10000,Ultra Gold Amount,global,150,percent
+hunter,15000,Divine Gold Chance,global,1,percent
+hunter,20000,Divine Gold Amount,global,200,percent
+hunter,25000,Skill Power,global,10,flat
+forester,25,Crit Damage,personal,10,percent
+forester,75,Skill Power,personal,1,flat
+forester,150,Kill Gold,personal,30,percent
+forester,250,Damage,global,12,percent
+forester,500,Crit Chance,global,3,percent
+forester,750,Attack Speed,personal,30,percent
+forester,1000,Range,personal,15,percent
+forester,1500,Super Exp Chance,global,2,percent
+forester,2000,Skill Duration,personal,7,flat
+forester,2500,Skill Cooldown,personal,-22,percent
+forester,3000,Ultra Gold Amount,personal,125,percent
+forester,3500,Ultra Crit Damage,global,42,percent
+forester,4000,Energy Income,global,5,flat
+forester,5000,Ultra Exp Chance,global,4,percent
+forester,6000,Super Crit Chance,global,10,percent
+forester,7500,Super Crit Damage,global,125,percent
+forester,10000,Skill Power,personal,25,flat
+forester,15000,Divine Exp Chance,global,0.5,percent
+forester,20000,Divine Energy Amount,global,50,percent
+forester,25000,Divine Exp Amount,global,75,percent
+archer,25,Damage,personal,10,percent
+archer,75,Rank Exp,global,2,flat
+archer,150,Range,personal,8,percent
+archer,250,Kill Gold,personal,40,percent
+archer,500,Skill Power,personal,3,flat
+archer,750,Crit Damage,global,18,percent
+archer,1000,Skill Power,personal,4,flat
+archer,1500,Skill Cooldown,global,-8,percent
+archer,2000,Super Crit Chance,personal,12,percent
+archer,2500,Attack Speed,global,20,percent
+archer,3000,Damage,global,36,percent
+archer,3500,Energy Income,global,4,flat
+archer,4000,Ultra Gold Amount,personal,175,percent
+archer,5000,Skill Power,personal,15,flat
+archer,6000,Super Exp Amount,global,15,percent
+archer,7500,Instant Skill Chance,personal,10,percent
+archer,10000,Ultra Exp Amount,global,40,percent
+archer,15000,Divine Exp Chance,global,0.5,percent
+archer,20000,Divine Exp Amount,global,60,percent
+archer,25000,Skill Power,global,10,flat
+ranger,25,Attack Speed,personal,5,percent
+ranger,75,Crit Chance,global,1,percent
+ranger,150,Skill Power,personal,2,flat
+ranger,250,Crit Damage,personal,40,percent
+ranger,500,Kill Gold,global,15,percent
+ranger,750,Skill Duration,personal,4,flat
+ranger,1000,Skill Cooldown,personal,-16,percent
+ranger,1500,Super Exp Amount,global,5,percent
+ranger,2000,Damage,global,27,percent
+ranger,2500,Range,personal,20,percent
+ranger,3000,Ultra Crit Chance,personal,4,percent
+ranger,3500,Ultra Gold Chance,global,2,percent
+ranger,4000,Damage,personal,175,percent
+ranger,5000,Ultra Exp Amount,global,25,percent
+ranger,6000,Ultra Exp Chance,global,5,percent
+ranger,7500,Super Exp Amount,global,20,percent
+ranger,10000,Skill Power,global,10,flat
+ranger,15000,Divine Gold Amount,global,175,percent
+ranger,20000,Divine Exp Amount,global,60,percent
+ranger,25000,Divine Gold Chance,global,3,percent
+arbalest,25,Skill Cooldown,global,-1,percent
+arbalest,75,Crit Damage,global,6,percent
+arbalest,150,Crit Chance,personal,8,percent
+arbalest,250,Skill Power,personal,2,flat
+arbalest,500,Damage,personal,50,percent
+arbalest,750,Range,personal,13,percent
+arbalest,1000,Attack Speed,global,14,percent
+arbalest,1500,Skill Power,personal,5,flat
+arbalest,2000,Super Exp Chance,global,4,percent
+arbalest,2500,Super Gold Amount,personal,100,percent
+arbalest,3000,Ultra Crit Damage,personal,125,percent
+arbalest,3500,Ultra Exp Amount,global,15,percent
+arbalest,4000,Energy Income,global,5,flat
+arbalest,5000,Super Energy Amount,global,10,percent
+arbalest,6000,Energy Income,global,8,flat
+arbalest,7500,Ultra Energy Amount,global,25,percent
+arbalest,10000,Instant Power Plant,global,5,percent
+arbalest,15000,Ultra Energy Chance,global,5,percent
+arbalest,20000,Divine Energy Chance,global,1,percent
+arbalest,25000,Divine Energy Amount,global,65,percent
+sniper,25,Range,personal,5,percent
+sniper,75,Damage,personal,20,percent
+sniper,150,Skill Power,personal,2,flat
+sniper,250,Attack Speed,global,8,percent
+sniper,500,Rank Exp,global,8,flat
+sniper,750,Skill Power,personal,3,flat
+sniper,1000,Crit Chance,global,5,percent
+sniper,1500,Skill Cooldown,personal,-18,percent
+sniper,2000,Super Gold Amount,global,27,percent
+sniper,2500,Super Crit Damage,personal,100,percent
+sniper,3000,Ultra Exp Chance,global,1,percent
+sniper,3500,Energy Income,global,4,flat
+sniper,4000,Damage,global,50,percent
+sniper,5000,Ultra Exp Chance,global,4,percent
+sniper,6000,Ultra Crit Damage,personal,250,percent
+sniper,7500,Super Crit Chance,personal,30,percent
+sniper,10000,Super Crit Damage,global,150,percent
+sniper,15000,Divine Crit Chance,global,1,percent
+sniper,20000,Divine Crit Damage,personal,450,percent
+sniper,25000,Skill Power,personal,25,flat
+rogue,25,Rank Exp,global,1,flat
+rogue,75,Range,personal,7,percent
+rogue,150,Crit Damage,global,9,percent
+rogue,250,Attack Speed,personal,20,percent
+rogue,500,Kill Gold,personal,50,percent
+rogue,750,Damage,global,18,percent
+rogue,1000,Skill Cooldown,global,-7,percent
+rogue,1500,Super Crit Chance,personal,8,percent
+rogue,2000,Skill Power,personal,6,flat
+rogue,2500,Energy Income,global,2,flat
+rogue,3000,Ultra Gold Chance,global,1,percent
+rogue,3500,Damage,personal,150,percent
+rogue,4000,Ultra Exp Amount,global,20,percent
+rogue,5000,Kill Gold,global,75,percent
+rogue,6000,Skill Power,personal,20,flat
+rogue,7500,Instant Skill Chance,personal,10,percent
+rogue,10000,Ultra Gold Amount,global,150,percent
+rogue,15000,Skill Duration,personal,10,flat
+rogue,20000,Divine Gold Amount,global,200,percent
+rogue,25000,Divine Gold Chance,global,3,percent
+ballista,25,Skill Duration,personal,1,flat
+ballista,75,Crit Damage,personal,20,percent
+ballista,150,Rank Exp,global,3,flat
+ballista,250,Crit Chance,global,2,percent
+ballista,500,Range,personal,12,percent
+ballista,750,Skill Cooldown,personal,-14,percent
+ballista,1000,Kill Gold,personal,70,percent
+ballista,1500,Damage,personal,80,percent
+ballista,2000,Attack Speed,global,18,percent
+ballista,2500,Skill Power,personal,8,flat
+ballista,3000,Energy Income,global,3,flat
+ballista,3500,Ultra Exp Chance,global,2,percent
+ballista,4000,Ultra Crit Damage,global,50,percent
+ballista,5000,Super Exp Amount,global,12,percent
+ballista,6000,Ultra Exp Chance,global,5,percent
+ballista,7500,Instant Skill Chance,personal,10,percent
+ballista,10000,Ultra Exp Amount,global,40,percent
+ballista,15000,Skill Duration,personal,10,flat
+ballista,20000,Divine Exp Amount,global,60,percent
+ballista,25000,Divine Exp Chance,global,1.5,percent
+crusader,25,Damage,global,3,percent
+crusader,75,Skill Power,personal,1,flat
+crusader,150,Skill Cooldown,global,-3,percent
+crusader,250,Range,personal,10,percent
+crusader,500,Crit Chance,personal,12,percent
+crusader,750,Kill Gold,global,18,percent
+crusader,1000,Skill Duration,personal,5,flat
+crusader,1500,Attack Speed,personal,40,percent
+crusader,2000,Super Crit Damage,global,27,percent
+crusader,2500,Super Exp Amount,global,10,percent
+crusader,3000,Damage,personal,125,percent
+crusader,3500,Ultra Gold Amount,global,42,percent
+crusader,4000,Ultra Exp Chance,global,3,percent
+crusader,5000,Super Gold Amount,personal,200,percent
+crusader,6000,Skill Power,personal,20,flat
+crusader,7500,Ultra Gold Amount,personal,300,percent
+crusader,10000,Skill Duration,personal,10,flat
+crusader,15000,Divine Gold Chance,global,1,percent
+crusader,20000,Divine Gold Amount,global,200,percent
+crusader,25000,Instant Agility,global,6,percent
+captain,25,Attack Speed,global,2,percent
+captain,75,Crit Chance,global,1,percent
+captain,150,Damage,personal,30,percent
+captain,250,Kill Gold,global,12,percent
+captain,500,Skill Power,personal,3,flat
+captain,750,Crit Damage,personal,60,percent
+captain,1000,Rank Exp,global,15,flat
+captain,1500,Range,personal,17,percent
+captain,2000,Skill Duration,personal,7,flat
+captain,2500,Skill Cooldown,personal,-22,percent
+captain,3000,Damage,global,36,percent
+captain,3500,Ultra Crit Chance,global,2,percent
+captain,4000,Ultra Gold Amount,personal,175,percent
+captain,5000,Energy Income,global,6,flat
+captain,6000,Ultra Energy Chance,global,3,percent
+captain,7500,Power Mage Energy,global,10,percent
+captain,10000,Instant Time Warp,global,5,percent
+captain,15000,Attack Speed,global,35,percent
+captain,20000,Divine Energy Chance,global,1,percent
+captain,25000,Divine Energy Amount,global,65,percent
+warden,25,Skill Power,personal,1,flat
+warden,75,Skill Duration,personal,1,flat
+warden,150,Crit Damage,global,9,percent
+warden,250,Skill Cooldown,global,-4,percent
+warden,500,Attack Speed,personal,25,percent
+warden,750,Crit Chance,personal,13,percent
+warden,1000,Range,personal,15,percent
+warden,1500,Super Gold Chance,personal,8,percent
+warden,2000,Super Exp Amount,global,7,percent
+warden,2500,Damage,global,30,percent
+warden,3000,Ultra Exp Amount,global,10,percent
+warden,3500,Damage,personal,150,percent
+warden,4000,Ultra Crit Damage,personal,175,percent
+warden,5000,Attack Speed,personal,65,percent
+warden,6000,Super Crit Chance,personal,25,percent
+warden,7500,Super Crit Damage,global,125,percent
+warden,10000,Ultra Crit Chance,personal,20,percent
+warden,15000,Skill Power,global,10,flat
+warden,20000,Attack Speed,global,35,percent
+warden,25000,Divine Crit Damage,personal,500,percent
+praetorian,25,Damage,global,3,percent
+praetorian,75,Kill Gold,global,6,percent
+praetorian,150,Crit Damage,global,9,percent
+praetorian,250,Rank Exp,global,5,flat
+praetorian,500,Range,personal,12,percent
+praetorian,750,Skill Duration,personal,4,flat
+praetorian,1000,Crit Chance,personal,15,percent
+praetorian,1500,Attack Speed,global,16,percent
+praetorian,2000,Skill Power,personal,6,flat
+praetorian,2500,Skill Cooldown,personal,-22,percent
+praetorian,3000,Damage,personal,125,percent
+praetorian,3500,Ultra Crit Chance,personal,6,percent
+praetorian,4000,Energy Income,global,5,flat
+praetorian,5000,Skill Power,personal,15,flat
+praetorian,6000,Ultra Crit Damage,personal,250,percent
+praetorian,7500,Super Crit Chance,personal,30,percent
+praetorian,10000,Damage,personal,350,percent
+praetorian,15000,Divine Crit Chance,global,1,percent
+praetorian,20000,Divine Crit Damage,personal,450,percent
+praetorian,25000,Skill Power,personal,25,flat
+titan,25,Skill Duration,personal,1,flat
+titan,75,Crit Chance,personal,7,percent
+titan,150,Damage,personal,30,percent
+titan,250,Kill Gold,personal,40,percent
+titan,500,Skill Power,personal,3,flat
+titan,750,Crit Damage,global,18,percent
+titan,1000,Skill Cooldown,global,-7,percent
+titan,1500,Range,personal,17,percent
+titan,2000,Super Crit Chance,personal,12,percent
+titan,2500,Attack Speed,personal,50,percent
+titan,3000,Ultra Exp Chance,global,1,percent
+titan,3500,Ultra Gold Chance,global,2,percent
+titan,4000,Damage,global,50,percent
+titan,5000,Damage,global,75,percent
+titan,6000,Skill Power,global,5,flat
+titan,7500,Ultra Crit Damage,global,125,percent
+titan,10000,Ultra Crit Chance,global,8,percent
+titan,15000,Divine Crit Damage,global,175,percent
+titan,20000,Skill Power,global,10,flat
+titan,25000,Divine Crit Chance,global,3,percent
+sovereign,25,Skill Power,personal,1,flat
+sovereign,75,Rank Exp,global,2,flat
+sovereign,150,Crit Damage,global,9,percent
+sovereign,250,Skill Cooldown,personal,-10,percent
+sovereign,500,Range,personal,12,percent
+sovereign,750,Attack Speed,global,12,percent
+sovereign,1000,Kill Gold,global,21,percent
+sovereign,1500,Super Crit Chance,personal,8,percent
+sovereign,2000,Damage,personal,90,percent
+sovereign,2500,Damage,global,30,percent
+sovereign,3000,Ultra Exp Amount,global,10,percent
+sovereign,3500,Energy Income,global,4,flat
+sovereign,4000,Ultra Crit Chance,global,3,percent
+sovereign,5000,Super Gold Amount,global,75,percent
+sovereign,6000,Ultra Gold Amount,global,100,percent
+sovereign,7500,Instant Rags to Riches,global,5,percent
+sovereign,10000,Skill Power,personal,25,flat
+sovereign,15000,Skill Duration,personal,10,flat
+sovereign,20000,Divine Gold Chance,global,2,percent
+sovereign,25000,Divine Gold Amount,global,250,percent
+dicemaster,25,Kill Gold,personal,10,percent
+dicemaster,75,Crit Chance,personal,7,percent
+dicemaster,150,Rank Exp,global,3,flat
+dicemaster,250,Damage,global,12,percent
+dicemaster,500,Skill Duration,personal,3,flat
+dicemaster,750,Crit Damage,personal,60,percent
+dicemaster,1000,Skill Cooldown,global,-7,percent
+dicemaster,1500,Range,personal,17,percent
+dicemaster,2000,Attack Speed,personal,45,percent
+dicemaster,2500,Skill Power,personal,8,flat
+dicemaster,3000,Ultra Crit Damage,global,36,percent
+dicemaster,3500,Ultra Gold Chance,personal,6,percent
+dicemaster,4000,Damage,personal,175,percent
+dicemaster,5000,Super Crit Damage,personal,200,percent
+dicemaster,6000,Ultra Crit Damage,global,100,percent
+dicemaster,7500,Skill Power,global,8,flat
+dicemaster,10000,Super Crit Chance,global,15,percent
+dicemaster,15000,Divine Crit Chance,personal,3,percent
+dicemaster,20000,Divine Crit Damage,personal,450,percent
+dicemaster,25000,Skill Power,global,10,flat
+deadeye,25,Crit Chance,personal,5,percent
+deadeye,75,Attack Speed,global,4,percent
+deadeye,150,Kill Gold,personal,30,percent
+deadeye,250,Skill Duration,personal,2,flat
+deadeye,500,Damage,global,15,percent
+deadeye,750,Skill Cooldown,personal,-14,percent
+deadeye,1000,Skill Power,personal,4,flat
+deadeye,1500,Super Crit Damage,global,24,percent
+deadeye,2000,Range,personal,18,percent
+deadeye,2500,Damage,personal,100,percent
+deadeye,3000,Ultra Gold Chance,personal,4,percent
+deadeye,3500,Ultra Crit Damage,personal,150,percent
+deadeye,4000,Ultra Exp Chance,global,3,percent
+deadeye,5000,Skill Power,personal,15,flat
+deadeye,6000,Ultra Crit Damage,global,100,percent
+deadeye,7500,Super Crit Damage,personal,300,percent
+deadeye,10000,Damage,personal,350,percent
+deadeye,15000,Divine Crit Chance,global,1,percent
+deadeye,20000,Divine Crit Damage,personal,450,percent
+deadeye,25000,Attack Speed,personal,150,percent
+veteran,25,Range,personal,5,percent
+veteran,75,Skill Cooldown,global,-2,percent
+veteran,150,Attack Speed,personal,15,percent
+veteran,250,Crit Chance,global,2,percent
+veteran,500,Crit Damage,personal,50,percent
+veteran,750,Damage,personal,60,percent
+veteran,1000,Skill Duration,personal,5,flat
+veteran,1500,Skill Power,personal,5,flat
+veteran,2000,Damage,global,27,percent
+veteran,2500,Super Crit Chance,global,6,percent
+veteran,3000,Ultra Exp Amount,global,10,percent
+veteran,3500,Energy Income,global,4,flat
+veteran,4000,Ultra Gold Chance,personal,8,percent
+veteran,5000,Skill Power,global,4,flat
+veteran,6000,Super Exp Amount,global,15,percent
+veteran,7500,Instant Trainee,global,5,percent
+veteran,10000,Ultra Exp Chance,global,8,percent
+veteran,15000,Skill Duration,personal,10,flat
+veteran,20000,Divine Exp Chance,global,1,percent
+veteran,25000,Skill Power,global,10,flat

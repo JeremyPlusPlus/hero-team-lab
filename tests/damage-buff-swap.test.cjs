@@ -15,7 +15,7 @@ const slot = (id, tile = 'normal', level = 25, locked = false) => ({id, tile, le
 const milestone = (type, value, global = true) => ({type, value, global, level: 25});
 const supportIds = ['apprentice', 'druid', 'witch', 'wizard', 'battlemage', 'spelldancer', 'skymage', 'templar', 'necromancer', 'titan'];
 const E = load([...supportIds, 'praetorian', 'warden', 'other'].map(id => ({id})));
-const plain = {milestoneScale: 1, synergyScale: 1, synergyEvent: false, grandMaster: false, accountSynergyBoosts: false,
+const plain = {tournamentMilestoneBonus:0, prestigeSynergyBonus:0, milestoneScale: 1, synergyScale: 1, grandMaster: false, accountSynergyBoosts: false,
   snowFort: true, mapAttackSpeed: 0, mapMastery: 0, damageHero: 0,
   goldSkills: false, damageSkills: false, damageSupportSkills: true, damageSupportMode: 'debuffs'};
 const f = value => 1 + value / 100;
@@ -90,7 +90,7 @@ test('first-copy debuffs and their skill tiles apply once; timed mastery remains
 test('the selected attacker retains its personal active skill, mastery and placement with debuffs', () => {
   const team = [slot('praetorian', 'damage'), slot('warden', 'skill'), slot('witch', 'skill'), slot('titan', 'skill')];
   const witch = f(7180 * 1.2) * f(82.4 * 20 * 1.2);
-  const attacker = f(7180) * f(6179) * (1 + .05 * (1436 + 124));
+  const attacker = f(7180) * f(6179) * (1 + .05 * 1436) * (1 + .05 * 124);
   const result = parity(E, team, {...plain, damageSkills: true}, attacker * f(2475) * witch);
   near(result.heroes[0].damageSkill.activeScore, result.metrics.damage);
   assert.ok(result.heroes[1].damageSkill.known);
@@ -102,7 +102,7 @@ test('damage support filtering does not change Gold, Energy, Power Mage Energy o
   const R = load();
   const team = ['warden', 'witch', 'apprentice', 'titan', 'necromancer', 'druid', 'rogue', 'sovereign', 'hunter', 'captain']
     .map((id, i) => slot(id, i < 3 ? 'skill' : 'normal', 15000));
-  const config = {damageHero: 0, damageSupportMode: 'debuffs', synergyEvent: true};
+  const config = {damageHero: 0, damageSupportMode: 'debuffs'};
   const swap = R.evaluate(team, config), regular = R.evaluate(team, {...config, damageSupportMode: 'all'});
   for (const focus of ['gold', 'energy', 'powerMageEnergy', 'experience']) {
     near(swap.metrics[focus], regular.metrics[focus], focus);
@@ -116,7 +116,7 @@ test('real-team evaluated and compiled scores agree for fixed, best and legacy-a
     .map((id, i) => slot(id, ['damage', 'skill', 'normal', 'skill', 'skill', 'milestone', 'synergy', 'milestone', 'synergy', 'milestone'][i], 15000));
   for (const damageSupportMode of ['all', 'debuffs']) for (const damageHero of [0, 1, 2, 5, 'best', null]) {
     for (const damageSkills of [true, false]) for (const snowFort of [true, false]) {
-      const config = {damageSupportMode, damageHero, damageSkills, snowFort, synergyEvent: true,
+      const config = {damageSupportMode, damageHero, damageSkills, snowFort,
         damageSupportSeconds: 12.5, damageSupportStacks: 0, damageSupportTeleports: 3, baseOverflow: 19};
       const result = R.evaluate(team, config);
       near(R.makeScorer(config, 'damage', team)(team), result.metrics.damage, JSON.stringify(config));

@@ -2,7 +2,6 @@
   'use strict';
   const DATA = window.HERO_DATA;
   const REVIEW = window.MILESTONE_REVIEW;
-  const activeMilestoneHeroes = DATA.meta.milestoneReview?.activeHeroes ?? REVIEW?.capturedHeroes ?? 0;
   const ENGINE = window.HeroEngine;
   const byId = new Map(DATA.heroes.map(hero => [hero.id, hero]));
   const byName = new Map(DATA.heroes.map(hero => [hero.name.toLowerCase(), hero]));
@@ -29,6 +28,11 @@
     ['baseCritChance', 'Account Crit Chance bonus (points)', 0, 1e9],
     ['baseSuperChance', 'Pre-team Super Crit Chance (%)', 0, 1e9],
     ['baseUltraChance', 'Pre-team Ultra Crit Chance (%)', 0, 1e9],
+    ['baseDivineChance', 'Pre-team Divine Crit Chance (%)', 0, 1e9],
+    ['baseCritAmount', 'Account Crit Damage factor (×)', 1, 1e100],
+    ['baseSuperAmount', 'Account Super Crit Damage factor (×)', 1, 1e100],
+    ['baseUltraAmount', 'Account Ultra Crit Damage factor (×)', 1, 1e100],
+    ['baseDivineAmount', 'Account Divine Crit Damage factor (×)', 1, 1e100],
     ['championStrikes', 'Lightning strikes before rounding', 1, 1e9],
     ['championDamagePercent', 'Damage per lightning strike (%)', 0, 1e12],
     ['championMasteryPercent', 'Mastery per repeat strike (%)', 0, 1e12],
@@ -41,13 +45,15 @@
   const objectiveFor = focus => focus === 'damageBuffSwap' ? 'damage' : focus;
   const chanceFocuses = ['gold', 'damage', 'damageBuffSwap'];
   const damageSupportModeFor = focus => focus === 'damageBuffSwap' ? 'debuffs' : 'all';
+  const milestoneLevels = [10000, 15000, 20000, 25000];
+  const defaultRunLevel = milestoneLevels[0];
   const supportDefaults = {
     xpMode: 'climb',
     xpClimbCycle: 'current',
     xpClimbLevelMode: 'suggest',
-    xpClimbSupportLevel: 15000,
+    xpClimbSupportLevel: defaultRunLevel,
     xpAssumeReduction: true,
-    level: 15000, grandMasterCount: 10, tile: 'normal', team: 'a', lineupOnly: false, slot: 0, selectedHero: null,
+    level: defaultRunLevel, grandMasterCount: 10, tile: 'normal', team: 'a', lineupOnly: false, slot: 0, selectedHero: null,
     xpReference: ENGINE.xpRankingReference(), damageReference: ENGINE.damageRankingReference()
   };
   const symbols = { energy: 'ϟ', gold: '◉', experience: '✧', damage: '⟐', powerMageEnergy: 'ϟ✦', damageBuffSwap: '⟐↔', archerExperienceTag: '✧', hunterGoldTag: '◉', immortal: '✴' };
@@ -56,7 +62,7 @@
   const focusRequiredHeroes = { gold: ['hunter', 'rogue', 'sovereign'], powerMageEnergy: ['captain'] };
   const requiredHeroesByFocus = Object.fromEntries(Object.keys(focusNames).map(focus =>
     [focus, tagFor(focus) ? [tagFor(focus).heroId] : focus === 'experience' ? [...experienceRequiredHeroes] : [...(focusRequiredHeroes[focus] || [])]]));
-  const xpOptions = (supportLevel = 15000) => ({style: 'auto', attacker: 'best', supportLevel, optimizeSupportStyles: true});
+  const xpOptions = (supportLevel = defaultRunLevel) => ({style: 'auto', attacker: 'best', supportLevel, optimizeSupportStyles: true});
   const supportStyleLevels = {grandMaster:0,tycoon:1250,magnate:4000};
   const supportStyleNames = {grandMaster:'Grand Master',tycoon:'Tycoon',magnate:'Magnate'};
   const experienceSkillFields = [
@@ -74,7 +80,7 @@
   ];
   const capturedXpSkillFields = new Set(['experienceArcherBonus','experienceBallistaBonus','experienceVeteranSuperChance','experienceVeteranShareChance']);
   const styleName = id => ENGINE.experienceStyles.find(style => style.id === id)?.name || 'No style';
-  const scoredStats = new Set(['Damage', 'Attack Speed', 'Crit Damage', 'Super Crit Damage', 'Ultra Crit Damage', 'Crit Chance', 'Super Crit Chance', 'Ultra Crit Chance', 'Kill Gold', 'Boss Gold', 'Super Gold Amount', 'Ultra Gold Amount', 'Super Gold Chance', 'Ultra Gold Chance', 'Rank Exp', 'Super Exp Amount', 'Ultra Exp Amount', 'Super Exp Chance', 'Ultra Exp Chance', 'Exp Reward Multiplier', 'Own Kill Exp Multiplier', 'Energy Income', 'Energy Income Multiplier', 'Power Mage Energy', 'Super Energy Amount', 'Ultra Energy Amount', 'Super Energy Chance', 'Ultra Energy Chance']);
+  const scoredStats = new Set(['Damage', 'Attack Speed', 'Crit Damage', 'Super Crit Damage', 'Ultra Crit Damage', 'Divine Crit Damage', 'Crit Chance', 'Super Crit Chance', 'Ultra Crit Chance', 'Divine Crit Chance', 'Kill Gold', 'Boss Gold', 'Super Gold Amount', 'Ultra Gold Amount', 'Divine Gold Amount', 'Super Gold Chance', 'Ultra Gold Chance', 'Divine Gold Chance', 'Rank Exp', 'Super Exp Amount', 'Ultra Exp Amount', 'Divine Exp Amount', 'Super Exp Chance', 'Ultra Exp Chance', 'Divine Exp Chance', 'Exp Reward Multiplier', 'Own Kill Exp Multiplier', 'Energy Income', 'Energy Income Multiplier', 'Power Mage Energy', 'Super Energy Amount', 'Ultra Energy Amount', 'Divine Energy Amount', 'Super Energy Chance', 'Ultra Energy Chance', 'Divine Energy Chance']);
   const $ = id => document.getElementById(id);
   const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
   const clamp = (value, min, max, fallback) => Number.isFinite(Number(value)) ? Math.min(max, Math.max(min, Number(value))) : fallback;
@@ -82,7 +88,8 @@
   const precise = value => Number.isFinite(value) ? new Intl.NumberFormat('en-US', { maximumSignificantDigits: 7 }).format(value) : '—';
   const statName = type => type.replace(/\bExp\b/g, 'XP');
   const scoreFormat = value => value >= 1e12 ? value.toExponential(2) : number(value);
-  const defaults = { maxTier: 9, milestoneScale: ENGINE.defaults.milestoneScale, defaultMilestoneLevel: ENGINE.defaults.defaultMilestoneLevel, synergyScale: 1, synergyEvent: true, accountSynergyBoosts: true, synergyGlobalBonus1: 5, synergyGlobalBonus2: 5, synergyGlobalBonus3: 5, tier12Scale: 6.25, tier34Scale: 2.5, heroSynergyDefault: ENGINE.defaults.heroSynergyDefault, heroSynergyCrusader: ENGINE.defaults.heroSynergyCrusader, heroSynergyWarden: ENGINE.defaults.heroSynergyWarden, overflowRate: 5, baseOverflow: 0, baseEnergy: 10000, requirementReduction: ENGINE.defaults.requirementReduction, ultraExpMode: 'exclude', grandMaster: true, grandMasterStacking: 'multiply', synergyGrandMasterStacking: 'multiply', snowFort: true, mapT56: 115, mapT7: 77, mapMastery: 33, mapAttackSpeed: -20 };
+  const defaults = { maxTier: 9, milestoneScale: ENGINE.defaults.milestoneScale, defaultMilestoneLevel: ENGINE.defaults.defaultMilestoneLevel, synergyScale: 1, milestoneRunLevel: defaultRunLevel, suggestOnMilestoneChange: false,
+    tournamentMilestoneBonus: ENGINE.defaults.tournamentMilestoneBonus, prestigeSynergyBonus: ENGINE.defaults.prestigeSynergyBonus, accountSynergyBoosts: true, synergyGlobalBonus1: 5, synergyGlobalBonus2: 5, synergyGlobalBonus3: 5, tier12Scale: 6.25, tier34Scale: 2.5, heroSynergyDefault: ENGINE.defaults.heroSynergyDefault, heroSynergyCrusader: ENGINE.defaults.heroSynergyCrusader, heroSynergyWarden: ENGINE.defaults.heroSynergyWarden, overflowRate: 5, baseOverflow: 0, baseEnergy: 10000, requirementReduction: ENGINE.defaults.requirementReduction, ultraExpMode: 'exclude', grandMaster: true, grandMasterStacking: 'multiply', synergyGrandMasterStacking: 'multiply', snowFort: true, mapT56: 115, mapT7: 77, mapMastery: 33, mapAttackSpeed: -20 };
   const inheritedAscensionKeys = ['defaultMilestoneLevel', 'heroSynergyDefault', 'heroSynergyCrusader', 'heroSynergyWarden', 'requirementReduction'];
   const accountSynergyFields = [['account-global-1', 'synergyGlobalBonus1', 10000], ['account-global-2', 'synergyGlobalBonus2', 10000], ['account-global-3', 'synergyGlobalBonus3', 10000], ['account-tier12', 'tier12Scale', 100], ['account-tier34', 'tier34Scale', 100], ['account-hero-default', 'heroSynergyDefault', 10000], ['account-hero-crusader', 'heroSynergyCrusader', 10000], ['account-hero-warden', 'heroSynergyWarden', 10000]];
   Object.assign(defaults, { goldSkills: true, goldKillGoldTile: 2475, goldRogueBonus: 8070, goldHunterBonus: 28720, goldSovereignChance: 325.8, goldSovereignAmount: 1629, goldCrusaderBonus: 6420, goldCrusaderMastery: 20.6, goldCrusaderAttacks: 1 });
@@ -105,8 +112,8 @@
   const tileLimit = tile => ['killGold', 'damage', 'experience'].includes(tile) ? 1 : 3;
   const defaultTile = index => index < 3 ? 'milestone' : index < 6 ? 'synergy' : index < 9 ? 'skill' : 'normal';
   const seedNames = ['Samurai', 'Militia', 'Apprentice', 'Forester', 'Scout', 'Viking', 'Druid', 'Battlemage', 'Captain', 'Warlock'];
-  const seed = seedNames.map(name => byName.get(name.toLowerCase())).filter(Boolean).map(hero => ({ id: hero.id, level: 15000, locked: false }));
-  for (const hero of DATA.heroes) { if (seed.length >= 10) break; if (!seed.some(slot => slot.id === hero.id)) seed.push({ id: hero.id, level: 15000, locked: false }); }
+  const seed = seedNames.map(name => byName.get(name.toLowerCase())).filter(Boolean).map(hero => ({ id: hero.id, level: defaultRunLevel, locked: false }));
+  for (const hero of DATA.heroes) { if (seed.length >= 10) break; if (!seed.some(slot => slot.id === hero.id)) seed.push({ id: hero.id, level: defaultRunLevel, locked: false }); }
   seed.forEach((slot, index) => { slot.tile = defaultTile(index); });
   function bestAttacker(team, settings, focus = 'damage', preferredId = null) {
     const metric = focus === 'gold' ? 'gold' : focus === 'experience' ? 'experience' : 'damage';
@@ -121,7 +128,7 @@
   }
   function newComparison(focus) {
     const ids = [...new Set([...requiredHeroesByFocus[focus], ...seed.map(slot => slot.id)])].slice(0, 10);
-    const base = ids.map((id, index) => ({id,level:15000,locked:false,tile:defaultTile(index)}));
+    const base = ids.map((id, index) => ({id,level:defaultRunLevel,locked:false,tile:defaultTile(index)}));
     const tag = tagFor(focus);
     const skillSlot = tag && base.find(slot => slot.tile === 'skill');
     if (skillSlot) [base[0].tile, skillSlot.tile] = [skillSlot.tile, base[0].tile];
@@ -141,7 +148,7 @@
     const first = mode === 'skill' ? ['champion',...buffTeamIds] : mode === 'melee' ? ['champion'] : [];
     const eligible = mode === 'skill' ? seed.map(slot => slot.id) : DATA.heroes.filter(hero => window.IMMORTAL_HERO_TYPES[hero.id] === mode).map(hero => hero.id);
     const ids = [...new Set([...first, ...eligible])].slice(0, 10);
-    const team = ids.map((id, i) => ({id, level: 15000, locked: false, tile: defaultTile(i)}));
+    const team = ids.map((id, i) => ({id, level: defaultRunLevel, locked: false, tile: defaultTile(i)}));
     return {teams: {a:team, b:team.map(slot => ({...slot}))}, names:{a:'Baseline',b:'Challenger'},
       attackers:{a:null,b:null}, levelingTargets:{a:null,b:null}, teamAReady:false, showTeamB:false, chooseAttacker:false};
   }
@@ -176,7 +183,7 @@
   }
   function damagePreTeamChances() {
     const ref = state.settings.chanceReferences?.damage;
-    return ref?.mode === 'preTeam' && Array.isArray(ref.totals) && ref.totals.length === 3 && ref.totals.every(Number.isFinite) ? ref.totals : null;
+    return ref?.mode === 'preTeam' && Array.isArray(ref.totals) && ref.totals.length === 4 && ref.totals.every(Number.isFinite) ? ref.totals : null;
   }
   defaults.experienceVeteranStacks = 100;
   defaults.experienceTile = ENGINE.defaults.experienceTile ?? 20;
@@ -213,7 +220,7 @@
     const rate = Number(value);
     return Number.isFinite(rate) && rate >= 0 ? rate : null;
   }
-  const setupVersion = 21;
+  const setupVersion = 22;
   let ascensionHero = 'hunter';
   let ascensionScope = 'account';
   const ascensionFields = [
@@ -308,6 +315,11 @@
     for (const tag of Object.values(tagFocuses)) clean.settings[tag.baseSetting] = clamp(s[tag.baseSetting] ?? 0, 0, 1e9, 0);
     clean.settings.heroAscensions = ENGINE.normalizeHeroAscensions(s.heroAscensions);
     if (s.damageCritRanks != null) clean.settings.damageCritRanks = ENGINE.normalizeDamageCritRanks(s.damageCritRanks);
+    if (s.damageCritAmounts != null) clean.settings.damageCritAmounts = ENGINE.normalizeDamageCritAmounts(s.damageCritAmounts);
+    if (s.accountEnergy != null) {
+      clean.settings.accountEnergy = ENGINE.normalizeAccountEnergy(s.accountEnergy);
+      if (!clean.settings.accountEnergy) throw new Error('The saved account Energy bonuses are invalid.');
+    }
     if (s.accountExperience != null) {
       clean.settings.accountExperience = ENGINE.normalizeAccountExperience(s.accountExperience);
       if (!clean.settings.accountExperience) throw new Error('The saved account XP bonuses are invalid.');
@@ -353,7 +365,11 @@
     clean.settings.maxTier = Math.round(clamp(s.maxTier ?? 9, 1, 9, 9));
     Object.assign(clean.settings, savedMilestoneSettings(s, legacyAscensions));
     clean.settings.synergyScale = clamp(s.synergyScale ?? 1, 0, 100, 1);
-    clean.settings.synergyEvent = s.synergyEvent === undefined ? defaults.synergyEvent : s.synergyEvent === true;
+    clean.settings.suggestOnMilestoneChange = s.suggestOnMilestoneChange === true;
+    clean.settings.milestoneRunLevel = milestoneLevels.includes(s.milestoneRunLevel) ? s.milestoneRunLevel : defaultRunLevel;
+    for (const key of ['tournamentMilestoneBonus','prestigeSynergyBonus']) {
+      clean.settings[key] = clamp(s[key] ?? defaults[key], 0, defaults[key], defaults[key]);
+    }
     clean.settings.damageSkills = s.damageSkills !== false;
     for (const [,key] of attackerKillInputs) clean.settings[key] = s[key] ?? defaults[key];
     clean.settings.damageSupportSkills = s.damageSupportSkills !== false;
@@ -374,11 +390,11 @@
       clean.settings[key] = clamp(s[key] ?? fallback, 0, max, fallback);
     }
     // Older setups predate the user's confirmed Crusader upgrade to +25%.
-    // The new event flag also marks setups that can intentionally retain +15%.
+    // An older save marker distinguishes those from deliberate custom +15% settings.
     if (legacyAscensions && s.synergyEvent === undefined && Number(s.heroSynergyCrusader) === 15) clean.settings.heroSynergyCrusader = 25;
     clean.settings.overflowRate = clamp(s.overflowRate ?? 5, 0, 100, 5);
     clean.settings.baseOverflow = clamp(s.baseOverflow ?? 0, 0, 1000000, 0);
-    clean.settings.baseEnergy = previousVersion && (s.baseEnergy == null || Number(s.baseEnergy) === 1) ? defaults.baseEnergy : clamp(s.baseEnergy ?? defaults.baseEnergy, 0.001, 1000000, defaults.baseEnergy);
+    clean.settings.baseEnergy = previousVersion && (s.baseEnergy == null || Number(s.baseEnergy) === 1) ? defaults.baseEnergy : clamp(s.baseEnergy ?? defaults.baseEnergy, 0.001, 1e9, defaults.baseEnergy);
     clean.settings.requirementReduction = (s.requirementReduction ?? legacyAscensions) ? 1 : 0;
     clean.settings.ultraExpMode = ['exclude', 'amount', 'chance'].includes(s.ultraExpMode) ? s.ultraExpMode : 'exclude';
     clean.settings.grandMaster = s.grandMaster !== false;
@@ -425,7 +441,7 @@
       for (const key of ['a', 'b']) {
         if (candidate.version >= 20) setLineupAscensions(panel, key, source.ascensionOverrides?.[key]);
         if (!Array.isArray(source.teams[key]) || source.teams[key].length > 10) throw new Error('Each team must contain at most 10 hero slots.');
-        const team = source.teams[key].map((slot, index) => { if (!slot || !byId.has(slot.id)) throw new Error('The setup contains an unknown hero.'); if (slot.tile !== undefined && !Object.hasOwn(tileNames, slot.tile)) throw new Error('The setup contains an unknown placement tile.'); return { id: slot.id, level: Math.round(clamp(slot.level, 0, 1000000, 15000)), locked: slot.locked === true, tile: slot.tile ?? defaultTile(index), ...(focus === 'experience' && Object.hasOwn(supportStyleLevels, slot.combatStyle) ? {combatStyle:slot.combatStyle} : {}) }; });
+        const team = source.teams[key].map((slot, index) => { if (!slot || !byId.has(slot.id)) throw new Error('The setup contains an unknown hero.'); if (slot.tile !== undefined && !Object.hasOwn(tileNames, slot.tile)) throw new Error('The setup contains an unknown placement tile.'); return { id: slot.id, level: Math.round(clamp(slot.level, 0, 1000000, defaultRunLevel)), locked: slot.locked === true, tile: slot.tile ?? defaultTile(index), ...(focus === 'experience' && Object.hasOwn(supportStyleLevels, slot.combatStyle) ? {combatStyle:slot.combatStyle} : {}) }; });
         if (focus === 'experience') for (const id of new Set(team.map(slot => slot.id))) {
           const styles = new Set(team.filter(slot => slot.id === id && slot.combatStyle).map(slot => slot.combatStyle));
           if (styles.size > 1) throw new Error('Copies of the same Experience hero must share a support combat style.');
@@ -446,7 +462,7 @@
           const slot = team[panel.levelingTargets[key]];
           if (slot) slot.level = Math.max(1, slot.level);
           panel.experienceOptions ??= {};
-          const saved = source.experienceOptions?.[key], options = xpOptions(Math.round(clamp(saved?.supportLevel ?? slot?.level ?? 15000, 0, 1000000, 15000)));
+          const saved = source.experienceOptions?.[key], options = xpOptions(Math.round(clamp(saved?.supportLevel ?? slot?.level ?? defaultRunLevel, 0, 1000000, defaultRunLevel)));
           if (ENGINE.experienceStyles.some(style => style.id === saved?.style && style.level <= slot?.level)) options.style = saved.style;
           if (saved?.attacker === 'self' || Number.isInteger(saved?.attacker) && team[saved.attacker]) options.attacker = saved.attacker;
           if (Number.isInteger(options.attacker) && options.attacker === panel.levelingTargets[key]) options.attacker = 'self';
@@ -484,6 +500,7 @@
   }
   function applySetup(candidate) {
     state = validate(candidate);
+    $('all-level').value = state.settings.milestoneRunLevel;
     ascensionScope = 'account';
     goldRateTeamSignatures = {};
     lastExperienceReference = state.settings.experienceReference || (state.settings.accountExperience ? null : defaults.experienceReference);
@@ -491,7 +508,10 @@
     chanceReferenceDrafts = {};
     const previousVersion = candidate.version !== setupVersion;
     $('migration-notice').hidden = !previousVersion;
-    if (candidate.version === 20) {
+    if (candidate.version === 21) {
+      $('migration-title').textContent = 'Milestones through 25k and Divine rewards';
+      $('migration-description').textContent = 'Your teams keep their saved levels. Choose a milestone preset to update unlocked heroes. Tournament milestones start at +15% and Prestige synergies at +10%. Import a current save for your own permanent upgrades and Divine chances.';
+    } else if (candidate.version === 20) {
       $('migration-title').textContent = 'Your ascension defaults were carried forward';
       $('migration-description').textContent = 'My ascensions keeps your previous bonuses for heroes with empty fields. Choose “Start unentered ascensions at zero” there to use the new defaults and keep your recorded ranks and team builds.';
     } else if (candidate.version === 19) {
@@ -546,7 +566,7 @@
     if (state.focus === 'experience') return /Exp|Experience/.test(type) || xpUsesSkillPower(type);
     return /Damage|Crit|Attack Speed/.test(type);
   }
-  const immortalStats = new Set(['Damage','Damage Taken','Ultra Boss Damage','Attack Speed','Triple Shot Damage','Splash Damage','Crit Damage','Super Crit Damage','Ultra Crit Damage','Crit Chance','Super Crit Chance','Ultra Crit Chance','Skill Power','Mastery Power','Mastery Skill Power','Skill Power (tile)','Skill Duration']);
+  const immortalStats = new Set(['Damage','Damage Taken','Ultra Boss Damage','Attack Speed','Triple Shot Damage','Splash Damage','Crit Damage','Super Crit Damage','Ultra Crit Damage','Divine Crit Damage','Crit Chance','Super Crit Chance','Ultra Crit Chance','Divine Crit Chance','Skill Power','Mastery Power','Mastery Skill Power','Skill Power (tile)','Skill Duration']);
   function xpUsesSkillPower(type) {
     return state.focus === 'experience' && state.settings.experienceSkills && state.settings.experienceSkillPowerMode === 'lineup' && (type === 'Skill Power' || type === 'Skill Power (tile)');
   }
@@ -572,18 +592,19 @@
     const factors = hero.xpFactors;
     const superChance = Math.max(0,reference.superChance + (hero.bonuses['Super Exp Chance'] || 0));
     const ultraChance = Math.max(0,reference.ultraChance + (hero.bonuses['Ultra Exp Chance'] || 0));
+    const divineChance = Math.max(0,reference.divineChance + (hero.bonuses['Divine Exp Chance'] || 0));
     const rows = [
       ['Rank XP', '+' + number(hero.bonuses['Rank Exp'] || 0) + ' on ' + formatRankXp(reference.rankXp), factors.rankXp],
       ...(factors.rankMultiplier > 1 ? [['Global Rank EXP', 'Saved ascension upgrade', factors.rankMultiplier]] : []),
-      ['Expected tier payout', `Super ${number(superChance)}% (amount ×${precise(factors.superAmount)}) · Ultra ${number(ultraChance)}% (amount ×${precise(factors.ultraAmount)})`, factors.tierPayout]
+      ['Expected tier payout', `Super ${number(superChance)}% (amount ×${precise(factors.superAmount)}) · Ultra ${number(ultraChance)}% (amount ×${precise(factors.ultraAmount)}) · Divine ${number(divineChance)}% (amount ×${precise(factors.divineAmount)})`, factors.tierPayout]
     ];
     return `<p class="support-detail-label">Experience gain · ${supportMultiplier(hero.multipliers.experience)}</p><div class="support-effect-scroll"><table><thead><tr><th>Factor</th><th>Applied to</th><th class="numeric">XP gain</th></tr></thead><tbody>${rows.map(([label, basis, factor]) => `<tr><td>${label}</td><td>${basis}</td><td class="numeric">×${precise(factor)}</td></tr>`).join('')}</tbody></table></div>`;
   }
   function renderCritFactors(hero, reference) {
     const bonuses = hero.damageWithSupportBonuses;
     const gain = hero.damageWithSupportSpilloverGain;
-    const rows = [['Crit Chance', reference.critChance], ['Super Crit Chance', reference.superChance], ['Ultra Crit Chance', reference.ultraChance]];
-    return `<p class="support-detail-label">Critical chance contribution · ×${precise(gain)} Damage</p><div class="support-effect-scroll"><table><thead><tr><th>Tier</th><th class="numeric">Current chance</th><th class="numeric">Hero adds</th></tr></thead><tbody>${rows.map(([type, total]) => `<tr><td>${type}</td><td class="numeric">${number(total)}%</td><td class="numeric">+${number(bonuses[type] || 0)} pp</td></tr>`).join('')}</tbody></table></div>`;
+    const rows = [['Crit Chance', reference.critChance], ['Super Crit Chance', reference.superChance], ['Ultra Crit Chance', reference.ultraChance], ['Divine Crit Chance', reference.divineChance]];
+    return `<p class="support-detail-label">Critical chance contribution · ×${precise(gain)} from spillover</p><div class="support-effect-scroll"><table><thead><tr><th>Tier</th><th class="numeric">Current chance</th><th class="numeric">Hero adds</th></tr></thead><tbody>${rows.map(([type, total]) => `<tr><td>${type}</td><td class="numeric">${number(total)}%</td><td class="numeric">+${number(bonuses[type] || 0)} pp</td></tr>`).join('')}</tbody></table></div>`;
   }
   function renderSupportTable(rows, label, formatValue, rosterLabel = 'Full roster', sortDirection = 'descending') {
     const options = state.supportRanking;
@@ -1025,11 +1046,13 @@
     $('support-crit-chance').value = damage.critChance;
     $('support-super-crit-chance').value = damage.superChance;
     $('support-ultra-crit-chance').value = damage.ultraChance;
+    $('support-divine-crit-chance').value = damage.divineChance;
     $('support-damage-context').textContent = `${number(damage.excessPoints)} excess chance points give ×${precise(damage.spilloverFactor)} critical spillover before adding a hero.`;
     $('support-rank-xp').value = formatRankXp(xp.rankXp);
     $('support-super-xp-chance').value = xp.superChance;
     $('support-ultra-xp-chance').value = xp.ultraChance;
-    $('support-xp-context').textContent = `Before adding a hero, Super overflow is ×${precise(xp.superOverflowFactor)} and Ultra overflow is ×${precise(xp.ultraOverflowFactor)}. Ultra rolls on Super kills.`;
+    $('support-divine-xp-chance').value = xp.divineChance;
+    $('support-xp-context').textContent = `Before adding a hero, Super overflow is ×${precise(xp.superOverflowFactor)} · Ultra ×${precise(xp.ultraOverflowFactor)} · Divine ×${precise(xp.divineOverflowFactor)}. Each roll requires the previous tier.`;
     const skillContext = report.damageSupportContext;
     let scenario = '';
     if (isDamageFocus()) scenario = !skillContext.enabled ? ' Support skills are off.'
@@ -1065,6 +1088,11 @@
       <p class="support-detail-label">Global milestones for ${esc(focusNames[state.focus])}</p>${rows ? `<div class="support-effect-scroll"><table><thead><tr><th>Level</th><th>Bonus</th><th class="numeric">Amount</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="support-empty">No contributing global milestones at this level.</p>'}`;
   }
   function synergyAuditSummary() {
+    const update = DATA.meta.gameUpdate;
+    if (update) return {
+      coverage: 'Verified ' + number(update.synergyCount) + ' synergy effects in game version ' + update.version + '.',
+      corrections: '', limitations: 'Owner and tier bonuses apply before rounding.'
+    };
     const review = DATA.meta.synergyReview;
     const sourceEffects = DATA.heroes.reduce((total, hero) => total + hero.synergies.length, 0);
     const complete = review?.uniqueEffects === sourceEffects;
@@ -1149,6 +1177,13 @@
       if (ratios.length) $('ascension-impact').textContent = `Gold index compared with the previous allocation · ${ratios.join(' · ')}.`;
     }
   }
+  const accountTierFields = ['superChance', 'ultraChance', 'divineChance', 'superAmount', 'ultraAmount', 'divineAmount'];
+  const baseTierProfile = {superChance:100, ultraChance:100, divineChance:0, superAmount:1, ultraAmount:1, divineAmount:1, heroAttributes:{}};
+  function accountTierKey() {
+    if (state.focus === 'experience') return 'accountExperience';
+    if (state.focus === 'energy' || state.focus === 'powerMageEnergy') return 'accountEnergy';
+    return null;
+  }
   function renderControls() {
     tileNames.experience = `XP +${number(state.settings.experienceTile)}%`;
     const tag = tagFor(state.focus);
@@ -1174,8 +1209,33 @@
     }
     $('tier').innerHTML = [null, 15, 50, 100, 150, 250, 500, 1000, 1500].map((rank, index) => `<option value="${index + 1}" ${state.settings.maxTier === index + 1 ? 'selected' : ''}>Tier ${index + 1} · ${rank === null ? 'rank not listed' : `rank ≥ ${number(rank)}`}</option>`).join('');
     for (const [id, key] of [['milestone-scale', 'milestoneScale'], ['synergy-scale', 'synergyScale'], ['overflow-rate', 'overflowRate'], ['base-overflow', 'baseOverflow'], ['base-energy', 'baseEnergy']]) $(id).value = state.settings[key];
+    const accountKey = accountTierKey();
+    $('account-tiers').hidden = !accountKey;
+    if (accountKey) {
+      const recorded = state.focus === 'experience' && Boolean(state.settings.experienceReference);
+      $('account-tiers-heading').textContent = state.focus === 'experience' ? 'XP account rewards' : 'Energy account rewards';
+      $('account-tier-note').textContent = recorded ? 'Using recorded XP chances from Leveling plan. Account amounts still apply.' : 'Enter chances before team bonuses. Amount factors exclude the base ×3 reward.';
+      for (const field of accountTierFields) {
+        const input = $('account-' + field);
+        input.value = state.settings[accountKey]?.[field] ?? baseTierProfile[field];
+        input.disabled = recorded && field.endsWith('Chance');
+      }
+    }
     $('account-synergy-boosts').checked = state.settings.accountSynergyBoosts;
-    $('synergy-event').checked = state.settings.synergyEvent;
+    for (const level of milestoneLevels.slice(1)) $('milestone-' + level / 1000 + 'k').checked = level <= state.settings.milestoneRunLevel;
+    $('milestone-10k').setAttribute('aria-pressed', String(state.settings.milestoneRunLevel === defaultRunLevel));
+    $('suggest-on-milestone-change').checked = state.settings.suggestOnMilestoneChange;
+    $('milestone-selection').textContent = number(state.settings.milestoneRunLevel);
+    const customLevels = visibleTeamKeys().some(key => {
+      const panel = comparison(), team = panel.teams[key];
+      const leveler = panel.experienceOptions && team[panel.levelingTargets[key]]?.id;
+      return team.some(slot => !slot.locked && slot.id !== leveler && slot.level !== state.settings.milestoneRunLevel);
+    });
+    $('milestone-custom').hidden = !customLevels;
+    $('tournament-milestone').value = state.settings.tournamentMilestoneBonus;
+    $('prestige-synergy').value = state.settings.prestigeSynergyBonus;
+    $('prestige-synergy').disabled = !state.settings.accountSynergyBoosts;
+    $('permanent-bonuses').textContent = 'Permanent upgrades · +' + number(state.settings.tournamentMilestoneBonus) + '% milestones, +' + number(state.settings.accountSynergyBoosts ? state.settings.prestigeSynergyBonus : 0) + '% synergies';
     renderAscensionControls();
     renderDamageControls();
     renderExperienceSkillControls();
@@ -1195,12 +1255,9 @@
       : state.focus === 'damageBuffSwap' ? 'Buff-swap suggestions compare Damage, milestone, synergy and skill-power tiles using only the attacker’s damage. Personal attacker skills and Witch / Apprentice debuffs count; other deployed support skills are excluded. All team globals still apply. Locks preserve heroes and levels; tiles may move.'
       : state.focus === 'damage' ? 'Damage suggestions compare the attacker’s Damage, milestone, synergy and skill-power tiles, using its captured active and mastery bonuses plus global support buffs. Skill tiles on each support’s first copy are compared jointly; later copies cannot repeat its buff. Locks preserve heroes and levels; tiles may move.'
       : 'Remaining skill tiles favor XP abilities, then Skill Power and Damage; one copy per hero. Skill DPS is not modeled. Locks preserve heroes and levels; tiles may move.';
-    $('synergy-event-status').textContent = state.settings.synergyEvent
-      ? 'Event active: milestone effects ×1.25 and synergy effects ×1.10. Applies to both teams, all focuses and suggestions.'
-      : 'Event off: milestones and synergies use your normal account, Grand Master and map bonuses.';
     for (const [id, key] of accountSynergyFields) { $(id).value = state.settings[key]; $(id).disabled = !state.settings.accountSynergyBoosts; }
-    const globalSynergyScale = ['synergyGlobalBonus1', 'synergyGlobalBonus2', 'synergyGlobalBonus3'].reduce((factor, key) => factor * (1 + state.settings[key] / 100), 1);
-    $('account-synergy-status').textContent = state.settings.accountSynergyBoosts ? `Account bonuses are active. The three global modifiers combine to ×${precise(globalSynergyScale)}; owner and tier bonuses apply separately.` : 'Account global, tier and owner bonuses are off. Grand Master settings still apply independently.';
+    const globalSynergyScale = ['prestigeSynergyBonus', 'synergyGlobalBonus1', 'synergyGlobalBonus2', 'synergyGlobalBonus3'].reduce((factor, key) => factor * (1 + state.settings[key] / 100), 1);
+    $('account-synergy-status').textContent = state.settings.accountSynergyBoosts ? `Account bonuses are active. Global modifiers including Prestige combine to ×${precise(globalSynergyScale)}. Owner and tier bonuses apply separately.` : 'Account global, tier and owner bonuses are off. Grand Master settings still apply independently.';
     const audit = synergyAuditSummary();
     $('synergy-audit-hint').textContent = `${audit.coverage} ${audit.limitations}`;
     $('synergy-method-summary').textContent = `${audit.coverage} ${audit.corrections} ${audit.limitations}`;
@@ -1267,41 +1324,29 @@
   }
   function renderMilestoneReview() {
     const section = $('milestone-review');
-    if (!REVIEW || !Array.isArray(REVIEW.heroes) || !REVIEW.heroes.length) { section.hidden = true; return; }
     section.hidden = false;
-    const active = REVIEW.status === 'active-calibrated';
-    section.classList.toggle('review-active', active);
-    $('review-progress').textContent = `${REVIEW.capturedHeroes} of ${REVIEW.expectedHeroes} heroes · ${REVIEW.capturedMilestones} milestones captured`;
-    const pendingCaptured = Math.max(0, REVIEW.capturedHeroes - activeMilestoneHeroes), pendingCapture = Math.max(0, REVIEW.expectedHeroes - REVIEW.capturedHeroes);
-    $('review-summary').textContent = active ? `Milestones are active for ${activeMilestoneHeroes} heroes through level 10,000. ${pendingCaptured ? `${pendingCaptured} captured ${pendingCaptured === 1 ? 'hero awaits' : 'heroes await'} synergy records.` : pendingCapture ? `${pendingCapture} ${pendingCapture === 1 ? 'hero remains' : 'heroes remain'} to capture.` : 'All planned heroes are captured.'}` : 'Account screenshots captured; base-value scaling unresolved. Scores still use the sheet through 7,500.';
-    $('review-status-message').textContent = active ? `Milestones for ${activeMilestoneHeroes} heroes now use screenshot-derived base values. The confirmed account multiplier is ×2.8125; spreadsheet synergies have not yet been fully verified against screenshots.${pendingCaptured ? ` Captured heroes still awaiting synergy records: ${pendingCaptured}. These heroes remain outside the calculator.` : ''}` : 'Account screenshots captured; original base-value scaling unresolved. Calculations still use spreadsheet data through 7,500.';
-    $('review-context').textContent = active ? 'Captured with zero heroes deployed. Talent ×1.5, global ×1.25 and Ascension ×1.5 explain the account multiplier.' : 'Captured with zero heroes deployed. Account bonuses are included; inferred base values are not active.';
-    const normalizationNotes = Array.isArray(REVIEW.normalizationNotes) ? REVIEW.normalizationNotes.join(' ') : typeof REVIEW.normalizationNotes === 'string' ? REVIEW.normalizationNotes : '';
-    $('review-caption').textContent = active ? `Screenshot signs, units and scopes are preserved. Active integer bases are inferred from the rounded screenshot displays using the confirmed ×2.8125 scale. ${normalizationNotes}`.trim() : 'Screenshot signs, units and scopes are preserved. The sheet stores base magnitudes, including positive cooldown-reduction magnitudes. “Fits provisional scale” means numeric consistency with a candidate multiplier, not confirmation of a base bonus.';
-    const selected = $('review-hero').value || REVIEW.heroes[0].id;
-    $('review-hero').innerHTML = REVIEW.heroes.map(hero => `<option value="${esc(hero.id)}" ${hero.id === selected ? 'selected' : ''}>${esc(hero.name)}</option>`).join('');
-    const hero = REVIEW.heroes.find(item => item.id === selected) || REVIEW.heroes[0];
-    const scope = global => global ? 'Global' : 'Personal';
-    const statusNames = { 'new-level': active ? 'Added milestone' : 'New milestone', 'type-change': active ? 'Effect type corrected' : 'Effect type changed', 'scope-change': active ? 'Scope corrected' : 'Scope changed', 'value-review': active ? 'Value updated' : 'Value needs review', consistent: active ? 'Matches expected scaling' : 'Fits provisional scale' };
-    const changedFields = row => Array.isArray(row.changedFields) ? row.changedFields : ({ 'type-change': ['type'], 'scope-change': ['scope'], 'value-review': ['value'] }[row.comparison] || []);
-    const changes = [];
-    for (const item of REVIEW.heroes) for (const row of item.milestones) {
-      const fields = changedFields(row);
-      if (!row.sheet) continue;
-      if (fields.includes('type')) changes.push(`${item.name} ${number(row.level)}: ${row.sheet.type} → ${row.type} (${fields.includes('scope') ? `${scope(row.sheet.global).toLowerCase()} → ` : ''}${scope(row.global).toLowerCase()}).`);
-      else if (fields.includes('scope')) changes.push(`${item.name} ${number(row.level)}: ${row.type} changes from ${scope(row.sheet.global).toLowerCase()} to ${scope(row.global).toLowerCase()}.`);
-    }
-    $('review-changes').textContent = changes.join(' ');
-    const rows = hero.milestones.map(row => {
-      const signed = Number.isFinite(row.signedValue) ? row.signedValue : row.displayedValue;
-      const observed = `${signed >= 0 ? '+' : ''}${number(signed)}${row.unit === 'percent' ? '%' : ''}`;
-      const fields = changedFields(row);
-      const current = active ? byId.get(hero.id)?.milestones.find(milestone => milestone.level === row.level) : null;
-      const status = active && !current ? 'Captured · not active' : current?.reviewNote ? 'Needs review' : fields.includes('type') && fields.includes('scope') ? 'Effect type and scope changed' : statusNames[row.comparison] || 'Awaiting review';
-      const currentCell = active ? `<td>${current ? `<strong>${current.value >= 0 ? '+' : ''}${number(current.value)}${current.unit === 'percent' ? '%' : ''}</strong> ${esc(current.type)}<span class="subline">${scope(current.global)} · inferred integer base</span>` : '<span class="muted">Not active</span>'}</td>` : '';
-      return `<tr><td class="numeric">${number(row.level)}</td><td><strong>${esc(observed)}</strong> ${esc(row.type)}<span class="subline">${scope(row.global)} · ${esc(row.unit === 'percent' ? 'percent' : row.unit || 'flat')}</span></td><td>${row.sheet ? `${number(row.sheet.value)} ${esc(row.sheet.type)}<span class="subline">${scope(row.sheet.global)} · ${row.sheet.unitCorrection ? `percentage points (Excel stores ${number(row.sheet.storedValue)})` : 'stored base magnitude'}</span>` : '<span class="muted">Not in spreadsheet</span>'}</td>${currentCell}<td class="review-status ${row.comparison === 'consistent' && !current?.reviewNote ? '' : 'review-change'}">${esc(status)}${current?.reviewNote ? `<span class="subline">${esc(current.reviewNote)}</span>` : ''}</td></tr>`;
+    section.classList.add('review-active');
+    const selected = byId.get($('review-hero').value) || DATA.heroes[0];
+    const update = DATA.meta.gameUpdate;
+    $('review-progress').textContent = number(DATA.heroes.length) + ' heroes · ' + number(DATA.heroes.reduce((n, hero) => n + hero.milestones.length, 0)) + ' milestones';
+    $('review-summary').textContent = 'View all base effects through level 25,000.';
+    $('review-status-message').textContent = update ? 'Game version ' + update.version + ' · Steam build ' + update.steamBuild : '';
+    $('review-context').textContent = 'Base values exclude account, ascension, style and tile bonuses.';
+    $('review-caption').textContent = 'For boosted values, see Milestones in the bonus breakdown of a deployed team.';
+    $('review-hero').innerHTML = DATA.heroes.map(hero => '<option value="' + esc(hero.id) + '"' + (hero === selected ? ' selected' : '') + '>' + esc(hero.name) + '</option>').join('');
+    const history = REVIEW?.heroes?.find(hero => hero.id === selected.id)?.milestones || [];
+    const signed = (value, unit) => (value >= 0 ? '+' : '') + number(value) + (unit === 'percent' ? '%' : '');
+    const rows = selected.milestones.map(row => {
+      const previous = history.find(item => item.level === row.level);
+      const change = row.priorValue != null ? 'Was ' + signed(row.priorValue, row.unit) : row.level > 10000 ? 'New' : '';
+      const observed = previous ? signed(previous.signedValue ?? previous.displayedValue, previous.unit)
+        : Number.isFinite(row.displayedSignedValue) ? signed(row.displayedSignedValue, row.unit) : '—';
+      return '<tr><td class="numeric">' + number(row.level) + '</td><td>' + esc(statName(row.type)) + '</td><td>' + (row.global ? 'Global' : 'Personal')
+        + '</td><td class="numeric"><strong>' + signed(row.value, row.unit) + '</strong></td><td class="review-change">' + change
+        + '</td><td class="numeric">' + observed + '</td></tr>';
     }).join('');
-    $('review-table').innerHTML = `<div class="table-scroll"><table><thead><tr><th class="numeric">Level</th><th>Screenshot display</th><th>Original spreadsheet base</th>${active ? '<th>Active base</th>' : ''}<th>${active ? 'Compared with old sheet' : 'Review status'}</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    $('review-changes').textContent = 'New milestones unlock at 15,000, 20,000 and 25,000. Previous screenshots include the bonuses active at capture.';
+    $('review-table').innerHTML = '<div class="table-scroll"><table><thead><tr><th class="numeric">Level</th><th>Effect</th><th>Scope</th><th class="numeric">Current base</th><th>Change</th><th class="numeric">Previous screenshot</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
   }
   function renderLevelingControl(key) {
     const team = comparison().teams[key], target = comparison().levelingTargets[key], slot = team[target];
@@ -1368,7 +1413,7 @@
     }
     restoreLevelingCopies(panel, key);
     if (newId && team[next]?.id !== newId) {
-      const supportLevel = Math.round(clamp($('all-level').value, 1, 1000000, 15000));
+      const supportLevel = Math.round(clamp($('all-level').value, 1, 1000000, defaultRunLevel));
       team[next] = {...(team[next] || {locked: false, tile: 'normal'}), id: newId, level: supportLevel};
       delete team[next].combatStyle;
     }
@@ -1439,25 +1484,25 @@
       ${td('Rank XP factor', row => factor(row.rankFactor))}
       ${td('XP skill reward multiplier', row => factor(row.rewardFactor ?? 1))}
       ${td('Attacker’s XP tile', row => factor(row.attackerTileFactor ?? 1))}
-      ${td('Super / Ultra XP amount', row => `${factor(row.superAmountFactor)} / ${factor(row.ultraAmountFactor)}`)}
-      ${td('Personal EXP chance', row => `Super +${number(row.personalSuperChance)} pp · Ultra +${number(row.personalUltraChance)} pp`)}
-      ${td('Total Super / Ultra EXP chance', row => `${number(row.totalSuperChance)}% / ${number(row.totalUltraChance)}%`)}
-      ${td('Super / Ultra overflow', row => `${factor(row.superOverflowFactor)} / ${factor(row.ultraOverflowFactor)}`)}
-      ${td('Normal / Super only / Ultra', row => [row.normalProbability,row.superProbability,row.ultraProbability].map(p => number(100*p) + '%').join(' / '))}
+      ${td('Super / Ultra / Divine XP amount', row => `${factor(row.superAmountFactor)} / ${factor(row.ultraAmountFactor)} / ${factor(row.divineAmountFactor)}`)}
+      ${td('Personal EXP chance', row => `Super +${number(row.personalSuperChance)} pp · Ultra +${number(row.personalUltraChance)} pp · Divine +${number(row.personalDivineChance)} pp`)}
+      ${td('Total Super / Ultra / Divine EXP chance', row => `${number(row.totalSuperChance)}% / ${number(row.totalUltraChance)}% / ${number(row.totalDivineChance)}%`)}
+      ${td('Super / Ultra / Divine overflow', row => `${factor(row.superOverflowFactor)} / ${factor(row.ultraOverflowFactor)} / ${factor(row.divineOverflowFactor)}`)}
+      ${td('Normal / Super only / Ultra only / Divine', row => [row.normalProbability,row.superProbability,row.ultraProbability,row.divineProbability].map(p => number(100*p) + '%').join(' / '))}
       ${comparison.baseOverflow ? td('Additional XP multiplier', row => factor(row.extraOverflowFactor)) : ''}
       ${td('Expected tier payout', row => factor(row.expectedRollFactor))}
       ${self.recipientCopies > 1 ? td('Awards to the shared rank', row => factor(row.recipientFactor)) : ''}
       ${td('XP received per boss', row => `<strong title="${precise(row.score)}">${scoreFormat(row.score)}</strong>`)}
-      </tbody></table></div><p class="hint">Ultra rolls on Super kills. Each tier pays a base ×3 on success and gains ${number(comparison.overflowRate)}% per chance point above its own 100% cap. The expected tier payout weights all three outcomes and uses an unboosted guaranteed Ultra kill as ×1.${comparison.reference ? ` Rank XP and chances use changes from ${esc(comparison.reference.label || 'the recorded team')}.` : ''}</p>
+      </tbody></table></div><p class="hint">Ultra rolls on Super kills and Divine rolls on Ultra kills. Each tier pays a base ×3 on success and gains ${number(comparison.overflowRate)}% per chance point above its own 100% cap. The expected tier payout weights all four outcomes and uses an unboosted guaranteed Ultra kill as ×1.${comparison.reference ? ` Rank XP and chances use changes from ${esc(comparison.reference.label || 'the recorded team')}.` : ''}</p>
       </div></td></tr>`;
   }
   function renderExperienceReference() {
     const reference = state.settings.experienceReference;
     const recorded = !!reference;
     const account = state.settings.accountExperience;
-    $('xp-baseline-option').textContent = account ? 'Imported account baseline' : 'Manual pre-team baseline';
+    $('xp-baseline-option').textContent = account ? 'Account baseline' : 'Manual pre-team baseline';
     $('xp-imported-baseline').hidden = !account;
-    if (account) $('xp-imported-baseline').textContent = `Game save before team bonuses · Super XP ${number(account.superChance)}% chance, ×${precise(account.superAmount)} amount · Ultra XP ${number(account.ultraChance)}% chance, ×${precise(account.ultraAmount)} amount.`;
+    if (account) $('xp-imported-baseline').textContent = `Account before team bonuses · Super XP ${number(account.superChance)}% chance, ×${precise(account.superAmount)} amount · Ultra XP ${number(account.ultraChance)}% chance, ×${precise(account.ultraAmount)} amount · Divine XP ${number(account.divineChance)}% chance, ×${precise(account.divineAmount)} amount.`;
     $('xp-reference-mode').value = recorded ? 'reference' : 'manual';
     $('xp-reference-fields').hidden = !recorded;
     $('xp-rank-base-field').hidden = recorded;
@@ -1466,14 +1511,15 @@
     $('xp-reference-rank').value = formatRankXp(reference.rankBonus);
     $('xp-reference-super').value = reference.superChance;
     $('xp-reference-ultra').value = reference.ultraChance;
+    $('xp-reference-divine').value = reference.divineChance;
     $('xp-reference-all-gm').checked = experienceCaptureGrandMaster;
-    const roll = ENGINE.experienceRollPayout(reference.superChance,reference.ultraChance,1,1,state.settings.overflowRate,state.settings.baseOverflow,true);
-    $('xp-reference-context').textContent = `${reference.label || 'Recorded team'} · ${reference.styleId === 'grandMaster' ? 'All heroes used Grand Master in this capture' : 'Capture style · ' + styleName(reference.styleId)} · Displayed Rank EXP +${precise(reference.rankBonus)} · Super ${number(reference.superChance)}% (overflow ×${precise(roll.superOverflowFactor)}) · Ultra ${number(reference.ultraChance)}% (overflow ×${precise(roll.ultraOverflowFactor)}).${state.settings.baseOverflow ? ` Additional XP multiplier ×${precise(roll.extraOverflowFactor)}.` : ''} Team changes adjust the recorded chance totals by the difference in contributions.`;
-    const mismatches = [['Super', reference.modeledSuperChance, reference.superChance], ['Ultra', reference.modeledUltraChance, reference.ultraChance]]
+    const roll = ENGINE.experienceRollPayout(reference.superChance,reference.ultraChance,1,1,state.settings.overflowRate,state.settings.baseOverflow,true,reference.divineChance);
+    $('xp-reference-context').textContent = `${reference.label || 'Recorded team'} · ${reference.styleId === 'grandMaster' ? 'All heroes used Grand Master in this capture' : 'Capture style · ' + styleName(reference.styleId)} · Displayed Rank EXP +${precise(reference.rankBonus)} · Super ${number(reference.superChance)}% (overflow ×${precise(roll.superOverflowFactor)}) · Ultra ${number(reference.ultraChance)}% (overflow ×${precise(roll.ultraOverflowFactor)}) · Divine ${number(reference.divineChance)}% (overflow ×${precise(roll.divineOverflowFactor)}).${state.settings.baseOverflow ? ` Additional XP multiplier ×${precise(roll.extraOverflowFactor)}.` : ''} Team changes adjust the recorded chance totals by the difference in contributions.`;
+    const mismatches = [['Super', reference.modeledSuperChance, reference.superChance], ['Ultra', reference.modeledUltraChance, reference.ultraChance], ['Divine', reference.modeledDivineChance, reference.divineChance]]
       .filter(([, modeled, observed]) => modeled > observed + 1e-9)
       .map(([name, modeled, observed]) => `${name}: modeled team +${number(modeled)} pp exceeds the recorded ${number(observed)}% total`);
     $('xp-reference-warning').hidden = !mismatches.length;
-    $('xp-reference-warning').textContent = mismatches.length ? `${mismatches.join('; ')}. Estimates use changes from this reference; check support levels, event and skill settings against your capture.` : '';
+    $('xp-reference-warning').textContent = mismatches.length ? `${mismatches.join('; ')}. Estimates use changes from this reference; check support levels, upgrades and skill settings against your capture.` : '';
     for (const key of ['a', 'b']) $('xp-reference-' + key).disabled = !comparison().teams[key].length || busy;
   }
   function renderRoadmap() {
@@ -1818,12 +1864,12 @@
     $('immortal-priority').value = config.priority;
     const damageChances = damagePreTeamChances();
     $('immortal-use-damage-chances').hidden = !damageChances;
-    const current = [config.baseCritChance,config.baseSuperChance,config.baseUltraChance];
+    const current = [config.baseCritChance,config.baseSuperChance,config.baseUltraChance,config.baseDivineChance];
     const matchesTemplate = defaults.chanceReferences.damage.totals.every((value,i) => value === current[i]);
-    const context = current.every(value => value >= 100) ? ' These inputs already guarantee all three rolls before hero bonuses.'
+    const context = current.slice(0,3).every(value => value >= 100) ? ' These inputs already guarantee all three rolls through Ultra before hero bonuses.'
       : matchesTemplate ? ' These inputs match the recorded pre-team Damage defaults.' : '';
-    $('immortal-ultra-note').textContent = `Suggestions maximize the weakest attacker’s Ultra chance using the Crit, Super and Ultra rolls shown in Hero Stats. At equal coverage, teams compete on ${objective.label}. Boss settings start this comparison at +${number(config.baseCritChance)} Crit Chance points, ${number(config.baseSuperChance)}% Super and ${number(config.baseUltraChance)}% Ultra before hero bonuses.${context}`;
-    if (damageChances) $('immortal-use-damage-chances').title = `Apply the saved Damage reference of ${number(damageChances[0])}% Crit, ${number(damageChances[1])}% Super and ${number(damageChances[2])}% Ultra to all Immortals.`;
+    $('immortal-ultra-note').textContent = `Suggestions maximize the weakest attacker’s Ultra chance using the Crit, Super and Ultra rolls shown in Hero Stats. At equal coverage, teams compete on ${objective.label}. Boss settings start this comparison at +${number(config.baseCritChance)} Crit Chance points, ${number(config.baseSuperChance)}% Super, ${number(config.baseUltraChance)}% Ultra and ${number(config.baseDivineChance)}% Divine before hero bonuses. Divine hits also count toward Ultra coverage.${context}`;
+    if (damageChances) $('immortal-use-damage-chances').title = `Apply the saved Damage reference of ${number(damageChances[0])}% Crit, ${number(damageChances[1])}% Super, ${number(damageChances[2])}% Ultra and ${number(damageChances[3])}% Divine to all Immortals.`;
     $('immortal-preset-note').textContent = config.buffTeam === 'deploy'
       ? 'Team suggestions include all four supports, even when they are outside the optional roster. Warlock supplies the shortened cast interval.'
       : config.buffTeam === 'swap' ? 'The swap assumes attackers received Warlock, Wizard and Titan buffs. Apprentice’s debuff requires a deployed Apprentice who can target the boss.'
@@ -1841,7 +1887,7 @@
           ? `<span class="subline">${number(hero.effectiveSkillPower)} Skill Power · ${number(hero.skillPercent)}% per strike · +${number(hero.masteryPercent)}% per repeat</span>` : '';
         const speedCells = classSpeed ? `<td>${number(hero.attacksPerSecond)}</td><td>${number(hero.aps)} / ${number(hero.speedCap)}<span class="subline">${number(hero.uncappedAttackSpeed)} before cap</span></td>` : '';
         const ultraCell = hero.critEligibleHitsPerSecond > 0
-          ? `<td>${hero.passiveCritChances.map(value => number(value) + '%').join(' / ')}<span class="subline">${ultraPercent(hero.passiveUltraProbability)} effective Ultra</span></td><td>${ultraPercent(hero.ultraProbability)}<span class="subline">${number(hero.ultraHitsPerSecond)} expected Ultra hits/s</span></td>`
+          ? `<td>${hero.passiveCritChances.map(value => number(value) + '%').join(' / ')}<span class="subline">${ultraPercent(hero.passiveUltraProbability)} effective Ultra · ${ultraPercent(hero.passiveDivineProbability)} Divine</span></td><td>${ultraPercent(hero.ultraProbability)} Ultra · ${ultraPercent(hero.divineProbability)} Divine<span class="subline">${number(hero.ultraHitsPerSecond)} expected Ultra hits/s · ${number(hero.divineHitsPerSecond)} Divine hits/s</span></td>`
           : '<td>—</td><td>—</td>';
         breakdown.push(`<tr><td>${key.toUpperCase()} · ${hero.index + 1}</td><th scope="row">${esc(byId.get(hero.id).name)}<span class="subline">${esc(immortalModes[hero.type] || hero.type)}</span></th>
           ${speedCells}<td>${hero.eligible ? number(hero.totalHitRate) : 'Support'}</td>${ultraCell}<td>${skill}${power}</td><td class="numeric">${number(hero.attackDps)}</td><td class="numeric">${number(hero.skillDps)}</td><td class="numeric">${number(hero.score)}</td></tr>`);
@@ -1855,7 +1901,7 @@
         ${(mode === 'skill' || mode === 'melee') && config.priority !== 'strikes' ? `<p class="immortal-strikes">${number(result.championHitsPerSecond)} Champion strikes/s</p>` : ''}
         ${missing.length ? `<p class="immortal-missing">Missing preset supports · ${missing.map(id=>esc(byId.get(id).name)).join(', ')}</p>` : ''}</article>`;
     }).join('');
-    $('immortal-breakdown').innerHTML = `<div class="table-scroll" role="region" tabindex="0" aria-label="Attacks and damage by hero"><table><thead><tr><th>Team / slot</th><th>Hero</th>${classSpeed ? '<th>Boss attacks/s</th><th>Attack speed / cap (per s)</th>' : ''}<th>Scoring hits/s</th><th>Hero Stats<br>Crit / Super / Ultra</th><th>Effective Ultra with buffs</th><th>Damage skill</th><th>Attack DPS</th><th>Skill DPS</th><th>Total DPS</th></tr></thead><tbody>${breakdown.join('')}</tbody></table></div>`;
+    $('immortal-breakdown').innerHTML = `<div class="table-scroll" role="region" tabindex="0" aria-label="Attacks and damage by hero"><table><thead><tr><th>Team / slot</th><th>Hero</th>${classSpeed ? '<th>Boss attacks/s</th><th>Attack speed / cap (per s)</th>' : ''}<th>Scoring hits/s</th><th>Hero Stats<br>Crit / Super / Ultra / Divine</th><th>Effective Ultra and Divine with buffs</th><th>Damage skill</th><th>Attack DPS</th><th>Skill DPS</th><th>Total DPS</th></tr></thead><tbody>${breakdown.join('')}</tbody></table></div>`;
     $('immortal-fields').innerHTML = immortalFields.map(([key,label,min,max]) =>
       `<label class="field">${label}<input type="number" step="any" min="${min}" max="${max}" value="${config[key]}" data-immortal-field="${key}"></label>`).join('');
     $('immortal-account-speed').value = config.accountAttackSpeedBonus;
@@ -1996,16 +2042,18 @@
       return `Team ${key.toUpperCase()} · ${skills.length ? skills.join(' · ') : 'No configured XP skill owners deployed'}`;
     }).join(' | ');
   }
+  const chanceAmountKeys = ['normalAmount', 'superAmount', 'ultraAmount', 'divineAmount'];
   function chanceDraft(focus) {
     const reference = state.settings.chanceReferences[focus];
     return chanceReferenceDrafts[focus] ??= {
       mode: reference?.mode || 'legacy', reference,
-      values: reference ? reference.totals.map(String) : Array(focus === 'gold' ? 2 : 3).fill(''),
+      values: reference ? reference.totals.map(String) : [...Array(focus === 'gold' ? 2 : 3).fill(''), '0'],
+      amounts: Object.fromEntries(chanceAmountKeys.map(key => [key, String(reference?.[key] ?? 1)])),
       extraOverflow: String(reference?.extraOverflow ?? 0)
     };
   }
   function chanceInputIds(focus) {
-    return (focus === 'gold' ? ['super', 'ultra'] : ['crit', 'super', 'ultra']).map(tier => 'chance-reference-' + tier);
+    return (focus === 'gold' ? ['super', 'ultra', 'divine'] : ['crit', 'super', 'ultra', 'divine']).map(tier => 'chance-reference-' + tier);
   }
   function renderChanceReference() {
     const section = $('chance-reference'), focus = state.focus;
@@ -2013,11 +2061,12 @@
     if (section.hidden) return;
     const draft = chanceDraft(focus), reference = state.settings.chanceReferences[focus], gold = focus === 'gold';
     $('chance-reference-title').textContent = `${focusNames[focus]} chance reference`;
-    $('chance-reference-intro').textContent = `Spillover uses only the chance above each 100% cap. ${gold ? 'Super and Ultra Gold' : 'Crit, Super Crit and Ultra Crit'} chance share one pool. This reference is independent of the other focuses and the standalone support rankings.`;
-    if (gold && state.settings.goldMimicFarming) $('chance-reference-intro').textContent = 'Super Gold rolls first. A Super drop can roll Ultra. Chance above 100% increases that tier’s amount. See the Mimic income tab for the payout and probability of each outcome.';
+    $('chance-reference-intro').textContent = (gold ? 'Super Gold rolls first.' : 'Crit rolls first, then Super.') + ' Ultra requires Super and Divine requires Ultra. Each chance point above 100% increases that tier’s amount by ' + number(state.settings.overflowRate) + '%.';
     $('chance-reference-mode').value = draft.mode;
     $('chance-reference-fields').hidden = draft.mode === 'legacy';
-    $('chance-reference-crit-field').hidden = gold;
+    $('chance-reference-crit-field').hidden = $('chance-normal-amount-field').hidden = gold;
+    $('chance-reference-divine-label').textContent = gold ? 'Divine Gold chance (%)' : 'Divine Crit chance (%)';
+    for (const key of chanceAmountKeys) $('chance-' + key).value = draft.amounts[key];
     $('chance-reference-super-label').textContent = gold ? 'Super Gold chance (%)' : 'Super Crit chance (%)';
     $('chance-reference-ultra-label').textContent = gold ? 'Ultra Gold chance (%)' : 'Ultra Crit chance (%)';
     chanceInputIds(focus).forEach((id, index) => { $(id).value = draft.values[index]; });
@@ -2032,10 +2081,10 @@
       $('chance-reference-' + key).disabled = busy || !comparison().teams[key].length;
     }
     let context = reference
-      ? `${reference.label || 'Chance reference'} · ${reference.mode === 'preTeam' ? 'Pre-team totals' : 'Recorded team totals'} · Additional spillover ${number(reference.extraOverflow ?? 0)}%. ${gold && state.settings.goldMimicFarming ? 'Mimic payouts use separate Super and Ultra overflow factors. Additional pooled spillover applies only to the legacy Gold index.' : 'The shared extra-overflow setting is replaced by this reference’s additional spillover.'}`
-      : 'No account chance totals are recorded for this focus. The existing calculation assumes every tier is already at 100%; all modeled added chance points count as excess. The shared extra-overflow setting still applies.';
-    if (gold && state.settings.goldMimicFarming && !reference) context = 'The already-capped assumption starts both Gold tiers at 100%. Additional tier-specific chance increases the corresponding tier payout.';
-    if (gold && state.settings.goldGameProfile) context += ` Gold attributes follow the attacker. Each hero contributes its rounded Gold chance milestones. Synergy event ${state.settings.synergyEvent ? 'on' : 'off'}.`;
+      ? [reference.label || 'Chance reference', reference.mode === 'preTeam' ? 'Pre-team totals' : 'Recorded team totals',
+         gold && state.settings.goldMimicFarming ? 'Mimic payouts exclude additional spillover.' : 'Additional spillover ' + number(reference.extraOverflow ?? 0) + '%'].join(' · ')
+      : 'With no account reference, the model starts at 100% through Ultra and 0% Divine before hero bonuses.';
+    if (gold && state.settings.goldGameProfile) context += ` Gold attributes follow the attacker. Each hero contributes its rounded Gold chance milestones.`;
     if (focus === 'damage' && reference?.mode === 'recorded' && reference.captureSettings?.damageKillStacks != null && reference.captureSettings.damageRollPercent != null) {
       const {damageKillStacks, damageRollPercent, damageSupportSeconds} = reference.captureSettings;
       const timing = damageSupportSeconds == null ? '' : ` after ${number(damageSupportSeconds)} seconds of mastery`;
@@ -2043,25 +2092,24 @@
     }
     if (draft.mode !== 'legacy' && !reference) context += ' Reference pending: enter totals and apply them or capture the team to replace that assumption.';
     if (reference && draft.mode !== reference.mode) context += ` Current ${reference.mode === 'preTeam' ? 'pre-team' : 'recorded team'} reference remains active until you apply or capture the new reference.`;
-    if (reference && (draft.values.some((value, i) => value.trim() === '' || Number(value) !== reference.totals[i]) || Number(draft.extraOverflow) !== (reference.extraOverflow ?? 0))) context += ' Input changes are not applied yet.';
+    if (reference && (draft.values.some((value, i) => value.trim() === '' || Number(value) !== reference.totals[i]) || chanceAmountKeys.some(key => Number(draft.amounts[key]) !== reference[key]) || Number(draft.extraOverflow) !== (reference.extraOverflow ?? 0))) context += ' Input changes are not applied yet.';
     $('chance-reference-context').textContent = context;
     const columns = visibleTeamKeys().map(key => {
       const result = results[key], index = gold ? result.goldIndex : result.attackerIndex, hero = result.heroes[index];
       return {key, hero, details: hero ? ENGINE.chanceDetailsFor(hero.bonuses, teamSettings(key), focus, gold ? null : hero.damageSkill?.chanceRolls) : null};
     });
     const warnings = [];
+    const labels = gold ? ['Super Gold', 'Ultra Gold', 'Divine Gold'] : ['Crit', 'Super Crit', 'Ultra Crit', 'Divine Crit'];
     if (reference?.mode === 'recorded') reference.contributions.forEach((value, i) => {
-      if (value > reference.totals[i] + 1e-9) warnings.push(`Recorded team contribution ${number(value)} pp exceeds the entered ${number(reference.totals[i])}% for ${gold ? ['Super Gold', 'Ultra Gold'][i] : ['Crit', 'Super Crit', 'Ultra Crit'][i]}. Check the captured skill window and setup; candidate changes use this fixed reference.`);
+      if (value > reference.totals[i] + 1e-9) warnings.push(`Recorded team contribution ${number(value)} pp exceeds the entered ${number(reference.totals[i])}% for ${labels[i]}. Check the captured skill window and setup; candidate changes use this fixed reference.`);
     });
-    if (!(gold && state.settings.goldMimicFarming) && columns.some(column => column.details?.belowCap)) warnings.push('At least one chance total is below 100%. Spillover correctly excludes those points; payout tiers remain assumed guaranteed, so proc probabilities are not included in these scores.');
-    if (columns.some(column => column.details?.expectedRolls)) warnings.push('Random skill rolls show expected chances. Excess points and spillover are averaged after applying the caps to each roll.');
+    if (!gold && columns.some(column => column.details?.expectedRolls)) warnings.push('Random skill rolls show expected chances. Excess points and spillover are averaged after applying the caps to each roll.');
     $('chance-reference-warning').hidden = !warnings.length;
     $('chance-reference-warning').textContent = warnings.join(' ');
-    const labels = gold ? ['Super Gold', 'Ultra Gold'] : ['Crit', 'Super Crit', 'Ultra Crit'];
     const row = (label, field, value) => `<tr><th scope="row">${label}</th>${columns.map(column => {
       if (!column.details) return '<td class="numeric">—</td>';
-      const n = value(column.details, column);
-      return `<td class="numeric" data-chance-${field}="${column.key}" title="${precise(n)}">${field === 'factor' ? '×' : ''}${number(n)}${field === 'factor' ? '' : field.startsWith('total') ? '%' : ' pp'}</td>`;
+      const n = value(column.details, column), factor = field === 'factor' || field === 'expected';
+      return `<td class="numeric" data-chance-${field}="${column.key}" title="${precise(n)}">${factor ? '×' : ''}${number(n)}${factor ? '' : field.startsWith('total') ? '%' : ' pp'}</td>`;
     }).join('')}</tr>`;
     let goldSources = '';
     if (gold && state.settings.goldGameProfile && reference?.mode === 'preTeam') {
@@ -2070,14 +2118,17 @@
         + row('Ultra from attacker attributes', 'personal-ultra', (_, c) => c.hero.local.rank?.[ultra] || 0)
         + row('Ultra from milestones', 'milestone-ultra', (_, c) => (results[c.key].global.milestone[ultra] || 0) + (c.hero.local.milestone[ultra] || 0))
         + row('Ultra from synergies', 'synergy-ultra', (_, c) => (results[c.key].global.synergy[ultra] || 0) + (c.hero.local.synergy[ultra] || 0))
+        + row('Divine from account upgrades', 'account-divine', () => reference.totals[2])
+        + row('Divine from milestones', 'milestone-divine', (_, c) => (results[c.key].global.milestone['Divine Gold Chance'] || 0) + (c.hero.local.milestone['Divine Gold Chance'] || 0))
         + row('Super Gold chance on hero sheet', 'total-super-sheet',
         (details, c) => details.totals[0] - (results[c.key].global.skill['Super Gold Chance'] || 0));
     }
     const totals = labels.map((label, i) => row(gold && state.settings.goldGameProfile && i === 0
       ? 'Super Gold chance with configured kill skills' : `${reference ? 'Total' : 'Assumed total'} ${label} chance`,
     'total-' + i, details => details.totals[i])).join('');
-    const projectedOverflow = gold && state.settings.goldMimicFarming ? '' : row('Points above the 100% caps', 'excess', details => details.excessPoints)
-      + row('Shared chance spillover multiplier', 'factor', details => details.factor);
+    const projectedOverflow = row('Points above the 100% caps', 'excess', details => details.excessPoints)
+      + row('Combined effect of spillover', 'factor', details => details.factor)
+      + row('Expected tier payout relative to unboosted Ultra', 'expected', details => details.expectedRollFactor);
     $('chance-reference-report').innerHTML = `<div class="table-scroll"><table><thead><tr><th>Chance calculation</th>${columns.map(column => `<th class="numeric">Team ${column.key.toUpperCase()} · ${esc(column.hero?.name || 'No attacker')}</th>`).join('')}</tr></thead><tbody>${goldSources}${totals}${projectedOverflow}</tbody></table></div>`;
   }
   function renderDamageControls() {
@@ -2209,7 +2260,7 @@
       : 'Using your saved skill values. For the nine-GM comparison, select “Use nine-GM attacker profiles” under Damage skills &amp; attacker tile.';
     const snow = state.settings.snowFort ? `on (+${number(state.settings.mapMastery)}% map mastery)` : 'off';
     const roll = panel.damageRollPercent == null ? '' : ` · Dicemaster ordinary roll ${number(panel.damageRollPercent)}%`;
-    const conditions = `Synergy event ${state.settings.synergyEvent ? 'on' : 'off'} · Snow Fort ${snow} · Warden at ${number(state.settings.damageWardenDistance)} m${roll}.`;
+    const conditions = `Snow Fort ${snow} · Warden at ${number(state.settings.damageWardenDistance)} m${roll}.`;
     const kills = panel.damageKillStacks ?? state.settings.damageAttackerKills;
     const executions = panel.damageKillStacks ?? state.settings.damageAssassinExecutions;
     return `<h3>Attackers compared with Deadeye</h3><p>${profileNote} ${conditions} Each hero takes the selected attacker’s slot, level and tile, and team synergies recalculate. Gladiator has ${number(kills)} ${kills === 1 ? 'kill' : 'kills'} and Assassin has ${number(executions)} ${executions === 1 ? 'execution' : 'executions'}.</p><div class="table-scroll"><table><thead><tr><th>Attacker</th>${keys.map(key => `<th class="numeric">Team ${key.toUpperCase()} damage index</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
@@ -2265,7 +2316,7 @@
       if (!hero || hero.id !== 'crusader') return `<tr><th scope="row">Team ${key.toUpperCase()} · ${esc(hero?.name || 'No attacker')}</th><td colspan="4">Golden Arrows only applies when Crusader is the attacker.</td></tr>`;
       return `<tr><th scope="row">Team ${key.toUpperCase()} · ${esc(hero.name)}<span class="subline">Slot ${hero.index + 1} · ${skill?.enabled ? `skill bonus ×${number(skill.tileBoost)}` : 'Gold skills off'}</span></th><td class="numeric" data-gold-attacker-skill="${key}:attacks">${number(skill?.attacks ?? state.settings.goldCrusaderAttacks)}</td><td class="numeric" data-gold-attacker-skill="${key}:base">×${scoreFormat(skill?.baseKillGold ?? 1)}</td><td class="numeric" data-gold-attacker-skill="${key}:factor">×${number(skill?.attackMultiplier ?? 0)}</td><td class="numeric" data-gold-attacker-skill="${key}:payout" title="${precise(skill?.attackGold ?? 0)}"><strong>${scoreFormat(skill?.attackGold ?? 0)}</strong></td></tr>`;
     }).join('');
-    section.innerHTML = `<h3>Crusader · Golden Arrows</h3><p>Instant gold from the selected Crusader’s attacks is added once to ${state.settings.goldMimicFarming ? 'the expected Mimic drop' : 'the final boss-kill payout'}. One attack on a wave boss is the default: ${number(state.settings.goldCrusaderBonus)}% of Kill Gold × 50% efficiency = ×${number(state.settings.goldCrusaderBonus / 200)} before a skill tile.</p><div class="table-scroll"><table><thead><tr><th>Attacker</th><th class="numeric">Attacks</th><th class="numeric">Passive Kill Gold</th><th class="numeric">Total attack factor</th><th class="numeric">Generated gold index</th></tr></thead><tbody>${rows}</tbody></table></div><p class="gold-formula-note">The first hit has zero previous-hit stacks. Each later hit adds +${number(state.settings.goldCrusaderMastery)}% to its payout, up to 500 stacks. A skill tile boosts both captured bonuses by ${number(goldSkillTilePercent())}%. All hits are assumed to occur on the same wave boss while Golden Arrows is active. The instant payout includes global and personal Kill Gold bonuses and the attacker’s Kill Gold tile, but excludes Boss Gold. Super/Ultra rewards and on-kill support buffs are unconfirmed for generated gold and are excluded from this component. The final kill still receives its full configured bonuses. Support copies of Crusader do not add attacks.</p>`;
+    section.innerHTML = `<h3>Crusader · Golden Arrows</h3><p>Instant gold from the selected Crusader’s attacks is added once to ${state.settings.goldMimicFarming ? 'the expected Mimic drop' : 'the final boss-kill payout'}. One attack on a wave boss is the default: ${number(state.settings.goldCrusaderBonus)}% of Kill Gold × 50% efficiency = ×${number(state.settings.goldCrusaderBonus / 200)} before a skill tile.</p><div class="table-scroll"><table><thead><tr><th>Attacker</th><th class="numeric">Attacks</th><th class="numeric">Passive Kill Gold</th><th class="numeric">Total attack factor</th><th class="numeric">Generated gold index</th></tr></thead><tbody>${rows}</tbody></table></div><p class="gold-formula-note">The first hit has zero previous-hit stacks. Each later hit adds +${number(state.settings.goldCrusaderMastery)}% to its payout, up to 500 stacks. A skill tile boosts both captured bonuses by ${number(goldSkillTilePercent())}%. All hits are assumed to occur on the same wave boss while Golden Arrows is active. The instant payout includes global and personal Kill Gold bonuses and the attacker’s Kill Gold tile, but excludes Boss Gold. Super, Ultra and Divine rewards and on-kill support buffs are unconfirmed for generated gold and are excluded from this component. The final kill still receives its full configured bonuses. Support copies of Crusader do not add attacks.</p>`;
   }
   function renderGoldSkills() {
     const section = $('gold-skill-breakdown');
@@ -2299,17 +2350,22 @@
     const section = $('wave-energy-report');
     section.hidden = state.focus !== 'energy' && state.focus !== 'powerMageEnergy';
     if (section.hidden) return;
+    const rolls = Object.fromEntries(visibleTeamKeys().map(key =>
+      [key, ENGINE.chanceDetailsFor(results[key].global.total, teamSettings(key), 'energy')]));
     const rows = [
       ['Base energy per wave', () => state.settings.baseEnergy],
       ['Team Energy Income', key => results[key].global.total['Energy Income'] ?? 0],
       ['Energy Income multiplier', key => results[key].global.total['Energy Income Multiplier'] ?? 1, true],
-      ['Super Energy Amount', key => results[key].global.total['Super Energy Amount'] ?? 1, true],
-      ['Ultra Energy Amount', key => results[key].global.total['Ultra Energy Amount'] ?? 1, true],
-      ['Energy chance spillover', key => results[key].overflow.energy, true],
+      ...['Super', 'Ultra', 'Divine'].flatMap((tier, index) => [
+        [tier + ' Energy chance (%)', key => rolls[key].totals[index]],
+        [tier + ' Energy Amount', key => rolls[key][tier.toLowerCase() + 'AmountFactor'], true],
+        [tier + ' Energy spillover', key => rolls[key][tier.toLowerCase() + 'OverflowFactor'], true]
+      ]),
+      ['Expected tier payout', key => rolls[key].expectedRollFactor, true],
       ['Wave energy index', key => results[key].metrics.energy]
     ];
     const emptyNote = visibleTeamKeys().some(key => !results[key].heroes.length) ? ' An empty lineup scores zero.' : '';
-    section.innerHTML = `<h3>Wave energy income</h3><p>Add base energy and team Energy Income, then multiply by the income, Super Energy, Ultra Energy and chance spillover factors.${emptyNote}</p>${energyFactorTable(rows, 'data-wave-energy-factor')}`;
+    section.innerHTML = `<h3>Wave energy income</h3><p>Add base energy and team Energy Income, then multiply by the income multiplier and expected tier payout. The payout includes Super, Ultra and Divine rewards with each tier’s chance and spillover. An unboosted guaranteed Ultra counts as ×1.${emptyNote}</p>${energyFactorTable(rows, 'data-wave-energy-factor')}`;
   }
   function renderPowerMageComparison() {
     const section = $('power-mage-comparison');
@@ -2320,7 +2376,7 @@
       ['Power Mage Energy factor', key => results[key].global.total['Power Mage Energy'] ?? 1, true],
       ['Energy per Power Mage kill index', key => results[key].metrics.powerMageEnergy, false]
     ];
-    section.innerHTML = `<h3>Energy per Power Mage kill</h3><p>Wave energy index × Power Mage Energy factor. The wave index already includes Super and Ultra Energy amounts and the shared energy chance spillover.</p>${energyFactorTable(rows, 'data-power-mage-factor')}<p class="power-mage-formula-note">Global Power Mage Energy percentages multiply after the wave-energy calculation. This is a relative index for each Power Mage kill, not an absolute payout or energy per second. Power Mage spawn frequency and kill rate are not included. Ordinary Energy continues to compare wave income.</p>`;
+    section.innerHTML = `<h3>Energy per Power Mage kill</h3><p>Wave energy index × Power Mage Energy factor. The wave index includes Super, Ultra and Divine Energy probabilities, amounts and spillover.</p>${energyFactorTable(rows, 'data-power-mage-factor')}<p class="power-mage-formula-note">Global Power Mage Energy percentages multiply after the wave-energy calculation. This is a relative index for each Power Mage kill, not an absolute payout or energy per second. Power Mage spawn frequency and kill rate are not included. Ordinary Energy continues to compare wave income.</p>`;
   }
   function renderMimicFarming() {
     const section = $('gold-mimic-report');
@@ -2343,14 +2399,17 @@
     const rows = [
       row('normal-chance','Normal Gold', c => c.mimic?.normalProbability, percent),
       row('super-chance','Super Gold only', c => c.mimic?.superProbability, percent),
-      row('ultra-chance','Ultra Gold', c => c.mimic?.ultraProbability, percent),
+      row('ultra-chance','Ultra Gold only', c => c.mimic?.ultraProbability, percent),
+      row('divine-chance','Divine Gold', c => c.mimic?.divineProbability, percent),
       row('wave-boss','Wave Boss factor before team bonuses', c => c.mimic?.waveBossGoldFactor, factor),
       row('mimic-gold','Mimic Gold factor', c => c.mimic?.mimicGoldFactor, factor),
       row('normal-payout','Normal payout index', c => c.mimic?.normalPayout),
       row('super-payout','Super payout index', c => c.mimic?.superPayout),
       row('ultra-payout','Ultra payout index', c => c.mimic?.ultraPayout),
+      row('divine-payout','Divine payout index', c => c.mimic?.divinePayout),
       row('super-overflow','Super Gold excess-chance factor', c => c.mimic?.superOverflowFactor, factor),
       row('ultra-overflow','Ultra Gold excess-chance factor', c => c.mimic?.ultraOverflowFactor, factor),
+      row('divine-overflow','Divine Gold excess-chance factor', c => c.mimic?.divineOverflowFactor, factor),
       row('expected','Expected drop per Mimic', c => c.mimic?.expectedGold),
       row('attacks','Gold from attacks on this Mimic', c => c.skill?.attackGold),
       row('total','Expected Gold index per Mimic · used for suggestions', c => c.skill?.totalScore),
@@ -2367,21 +2426,24 @@
     const keys = visibleTeamKeys();
     const attackers = Object.fromEntries(keys.map(key => [key, results[key].heroes[comparison().attackers[key]]]));
     const personal = Object.fromEntries(keys.map(key => [key, Object.values(attackers[key]?.local || {}).reduce(mergeBuckets, {})]));
+    const rolls = Object.fromEntries(keys.map(key => [key, attackers[key] && ENGINE.chanceDetailsFor(attackers[key].bonuses, teamSettings(key), 'gold')]));
     const cell = (key, type) => {
       const hero = attackers[key];
       if (!hero) return '<td class="numeric">—</td>';
       const overflow = type === 'spillover';
-      const value = overflow ? hero.overflow.gold : hero.bonuses[type] ?? 1;
-      const chance = bucket => (bucket['Super Gold Chance'] || 0) + (bucket['Ultra Gold Chance'] || 0);
-      const detail = overflow ? `Global +${number(chance(results[key].global.total))} pp · personal +${number(chance(personal[key]))} pp` : `Global ×${number(results[key].global.total[type] ?? 1)} · personal ×${number(personal[key][type] ?? 1)}`;
+      const expected = type === 'expected';
+      const value = expected ? rolls[key].expectedRollFactor : overflow ? hero.overflow.gold : hero.bonuses[type] ?? 1;
+      const chance = bucket => (bucket['Super Gold Chance'] || 0) + (bucket['Ultra Gold Chance'] || 0) + (bucket['Divine Gold Chance'] || 0);
+      const detail = expected ? 'Account and hero amounts, chances and spillover' : overflow ? `Global +${number(chance(results[key].global.total))} pp · personal +${number(chance(personal[key]))} pp` : `Global ×${number(results[key].global.total[type] ?? 1)} · personal ×${number(personal[key][type] ?? 1)}`;
       return `<td class="numeric" data-gold-factor="${key}:${esc(type)}" title="${precise(value)}"><strong>×${scoreFormat(value)}</strong><span class="subline">${detail}</span></td>`;
     };
-    const rows = [['Kill Gold', 'Kill Gold'], ['Boss Gold', 'Boss Gold'], ['Super Gold Amount', 'Super Gold Amount'], ['Ultra Gold Amount', 'Ultra Gold Amount'], ['spillover', 'Shared gold chance spillover']].map(([type, label]) => `<tr><th scope="row">${label}</th>${keys.map(key => cell(key, type)).join('')}</tr>`).join('');
-    const payoutRows = ['Boss Gold amount', 'Super Gold amount', 'Ultra Gold amount'].map((label, tier) => `<tr class="gold-payout-row"><th scope="row">${label} index</th>${keys.map(key => {
+    const rows = [['Kill Gold', 'Kill Gold'], ['Boss Gold', 'Boss Gold'], ['Super Gold Amount', 'Super Gold Amount'], ['Ultra Gold Amount', 'Ultra Gold Amount'], ['Divine Gold Amount', 'Divine Gold Amount'], ['spillover', 'Combined effect of spillover'], ['expected', 'Expected tier payout']].map(([type, label]) => `<tr><th scope="row">${label}</th>${keys.map(key => cell(key, type)).join('')}</tr>`).join('');
+    const payoutRows = ['Boss Gold amount', 'Super Gold amount', 'Ultra Gold amount', 'Divine Gold amount'].map((label, tier) => `<tr class="gold-payout-row"><th scope="row">${label} index</th>${keys.map(key => {
       const hero = attackers[key];
       if (!hero) return '<td class="numeric">—</td>';
       const b = hero.bonuses;
-      const value = (b['Kill Gold'] ?? 1) * (b['Boss Gold'] ?? 1) * (tier >= 1 ? b['Super Gold Amount'] ?? 1 : 1) * (tier >= 2 ? b['Ultra Gold Amount'] ?? 1 : 1);
+      const value = (b['Kill Gold'] ?? 1) * (b['Boss Gold'] ?? 1)
+        * (tier >= 1 ? rolls[key].superAmountFactor : 1) * (tier >= 2 ? rolls[key].ultraAmountFactor : 1) * (tier >= 3 ? rolls[key].divineAmountFactor : 1);
       return `<td class="numeric" data-gold-payout="${key}:${tier}" title="${precise(value)}">${scoreFormat(value)}</td>`;
     }).join('')}</tr>`).join('');
     const totalRows = [
@@ -2389,7 +2451,7 @@
       ['attacks', 'Crusader generated gold index · without Boss Gold', key => attackers[key]?.goldSkill?.attackGold ?? 0],
       ['total', 'Combined Gold index · used for suggestions', key => results[key].metrics.gold]
     ].map(([id, label, valueFor]) => `<tr><th scope="row">${label}</th>${keys.map(key => { const value = valueFor(key); return `<td class="numeric" data-gold-total="${key}:${id}" title="${precise(value)}"><strong>${scoreFormat(value)}</strong></td>`; }).join('')}</tr>`).join('');
-    section.innerHTML = `<h3>Gold payout factors</h3><p>Every killed enemy is assumed to be a boss and receives the full Boss Gold multiplier. Final boss-kill index = Kill Gold × Boss Gold × Super Gold Amount × Ultra Gold Amount × shared chance spillover. Golden Arrows adds a separate generated-gold payout when Crusader is the attacker. Each column uses its attacker’s personal bonuses and all team globals. A support’s personal gold bonuses only help when it is the attacker.</p><div class="table-scroll"><table><thead><tr><th>Factor</th>${keys.map(key => `<th class="numeric">Team ${key.toUpperCase()} · ${esc(attackers[key]?.name || 'No attacker')}</th>`).join('')}</tr></thead><tbody>${rows}<tr class="gold-payout-heading"><th colspan="${keys.length + 1}">Payout progression before chance spillover · relative indexes</th></tr>${payoutRows}${totalRows}</tbody></table></div><p class="gold-formula-note">Each kill-payout tier includes the previous tier: Ultra includes Boss Gold and Super Gold. Spillover uses one pool: 1 + (${number(state.settings.chanceReferences.gold?.extraOverflow ?? state.settings.baseOverflow)} + ${number(state.settings.overflowRate)} × ${state.settings.chanceReferences.gold ? 'the sum of Super and Ultra Gold chance above their separate 100% caps' : 'total added gold chance points, assuming both tiers were already capped'}) / 100. See Chance reference for each attacker’s totals and excess points. These are relative bonus indexes on a shared base-gold scale, not the screenshot’s currency amounts. Absolute base payouts, hero-specific support multipliers beyond the configured account bonuses, and kill rate are not modeled. Configured active Gold skill bonuses are included once; their no-tile baselines can be updated in Gold settings. Generated gold and the final kill are shown separately so unconfirmed interactions remain visible.</p>`;
+    section.innerHTML = `<h3>Gold payout factors</h3><p>Every killed enemy is assumed to be a boss and receives the full Boss Gold multiplier. The boss-kill index equals Kill Gold × Boss Gold × expected tier payout. The payout includes the listed tier bonuses and spillover. Golden Arrows adds a separate generated-gold payout when Crusader is the attacker. Each column uses its attacker’s personal bonuses and all team globals. A support’s personal gold bonuses only help when it is the attacker.</p><div class="table-scroll"><table><thead><tr><th>Factor</th>${keys.map(key => `<th class="numeric">Team ${key.toUpperCase()} · ${esc(attackers[key]?.name || 'No attacker')}</th>`).join('')}</tr></thead><tbody>${rows}<tr class="gold-payout-heading"><th colspan="${keys.length + 1}">Payout progression before chance spillover · relative indexes</th></tr>${payoutRows}${totalRows}</tbody></table></div><p class="gold-formula-note">Each tier keeps the previous rewards. The progression above shows cumulative amount bonuses before the built-in ×3 per tier. The expected payout weights Normal, Super, Ultra and Divine outcomes relative to an unboosted Ultra. See Chance reference for each attacker’s totals and excess points. These are relative bonus indexes on a shared base-gold scale, not the screenshot’s currency amounts. Absolute base payouts, hero-specific support multipliers beyond the configured account bonuses, and kill rate are not modeled. Configured active Gold skill bonuses are included once; their no-tile baselines can be updated in Gold settings. Generated gold and the final kill are shown separately so unconfirmed interactions remain visible.</p>`;
   }
   function localBucket(effects, kind, index) {
     const bucket = {};
@@ -2412,7 +2474,7 @@
     $('style-count').textContent = result.counts.styles ?? result.effects.filter(effect => effect.kind === 'style').length;
     $('map-count').textContent = result.effects.filter(effect => effect.kind === 'map' || effect.kind === 'placement').length;
     const style = result.style;
-    $('style-summary').innerHTML = style && state.settings.grandMaster ? `<div><strong>Grand Master on ${number(style.count ?? team.length)} heroes</strong><span>Milestones ${state.settings.grandMasterStacking === 'add' ? 'add +10% per hero' : 'multiply ×1.1 per hero'} · synergies ${state.settings.synergyGrandMasterStacking === 'add' ? 'add +10% per hero' : 'multiply ×1.1 per hero'} · each hero has ×0.1 personal attack speed${state.settings.synergyEvent ? ' · event included: milestones ×1.25 / synergies ×1.10' : ''}</span></div><div class="style-factors"><span>Milestones before ascension and tile <strong>×${precise(style.effectiveMilestoneScale ?? state.settings.milestoneScale * (style.bonusScale ?? 1))}</strong></span><span>Synergies before account / tile <strong>×${precise(style.effectiveSynergyScale ?? 1)}</strong></span></div>` : `<div><strong>No combat style applied</strong><span>Reference milestone strength is ×${precise(style?.effectiveMilestoneScale ?? state.settings.milestoneScale)} before ascension and tiles.${state.settings.synergyEvent ? ' Includes event milestones ×1.25; synergies also receive ×1.10.' : ''} Enable Grand Master in Calculation settings to apply it to every deployed hero.</span></div>`;
+    $('style-summary').innerHTML = style && state.settings.grandMaster ? `<div><strong>Grand Master on ${number(style.count ?? team.length)} heroes</strong><span>Milestones ${state.settings.grandMasterStacking === 'add' ? 'add +10% per hero' : 'multiply ×1.1 per hero'} · synergies ${state.settings.synergyGrandMasterStacking === 'add' ? 'add +10% per hero' : 'multiply ×1.1 per hero'} · each hero has ×0.1 personal attack speed</span></div><div class="style-factors"><span>Milestones before ascension and tile <strong>×${precise(style.effectiveMilestoneScale ?? state.settings.milestoneScale * (style.bonusScale ?? 1))}</strong></span><span>Synergies with Prestige before other account boosts and tile <strong>×${precise(style.effectiveSynergyScale ?? 1)}</strong></span></div>` : `<div><strong>No combat style applied</strong><span>Reference milestone strength is ×${precise(style?.effectiveMilestoneScale ?? state.settings.milestoneScale)} before ascension and tiles. Enable Grand Master in Calculation settings to apply it to every deployed hero.</span></div>`;
     const map = result.map;
     const xpTiles = state.focus === 'experience';
     const milestoneTilePercent = xpTiles ? state.settings.experienceMilestoneTilePercent : map.milestoneTilePercent;
@@ -2426,7 +2488,7 @@
     if (result.experiencePlan) {
       const plan = result.experiencePlan;
       const copies = team.filter(slot => slot.id === team[plan.levelerIndex].id).length;
-      $('style-summary').innerHTML = `<div><strong>${esc(byId.get(team[plan.levelerIndex].id).name)} · ${esc(styleName(plan.styleId))}</strong><span>${number(copies)} leveling ${copies === 1 ? 'copy' : 'copies sharing level and style'} · ${number(style.count)} Grand Masters on other heroes · supports: ${esc(supportStyleSummary(team, plan.levelerIndex))}</span></div><div class="style-factors"><span>Milestones before ascension and tile <strong>×${precise(style.effectiveMilestoneScale)}</strong></span><span>Synergies before account / tile <strong>×${precise(style.effectiveSynergyScale)}</strong></span></div>`;
+      $('style-summary').innerHTML = `<div><strong>${esc(byId.get(team[plan.levelerIndex].id).name)} · ${esc(styleName(plan.styleId))}</strong><span>${number(copies)} leveling ${copies === 1 ? 'copy' : 'copies sharing level and style'} · ${number(style.count)} Grand Masters on other heroes · supports: ${esc(supportStyleSummary(team, plan.levelerIndex))}</span></div><div class="style-factors"><span>Milestones before ascension and tile <strong>×${precise(style.effectiveMilestoneScale)}</strong></span><span>Synergies with Prestige before other account boosts and tile <strong>×${precise(style.effectiveSynergyScale)}</strong></span></div>`;
     }
     const query = $('detail-search').value.trim().toLowerCase(), focusOnly = $('focus-only').checked;
     if (detailTab === 'bonuses') {
@@ -2444,8 +2506,10 @@
       const skills = (global ? result.global.skill : result.heroes[index]?.local?.skill) || {};
       const ascension = (global ? result.global.ascension : result.heroes[index]?.local?.ascension) || {};
       const hasAscension = Object.keys(ascension).length > 0;
-      const types = [...new Set([...Object.keys(ascension), ...Object.keys(milestone), ...Object.keys(synergy), ...Object.keys(combatStyle), ...Object.keys(mapTiles), ...Object.keys(skills)])].filter(type => (!query || `${type} ${statName(type)}`.toLowerCase().includes(query)) && (!focusOnly || related(type))).sort((a, b) => Number(related(b)) - Number(related(a)) || a.localeCompare(b));
-      const rows = types.map(type => { const multi = ENGINE.statMode(type) === 'multiply', m = milestone[type] ?? (multi ? 1 : 0), s = synergy[type] ?? (multi ? 1 : 0), c = combatStyle[type] ?? (multi ? 1 : 0), p = mapTiles[type] ?? (multi ? 1 : 0), a = skills[type] ?? (multi ? 1 : 0), asc = ascension[type] ?? (multi ? 1 : 0), total = multi ? m * s * c * p * a * asc : m + s + c + p + a + asc; const boost = /Milestone Bonus|Synergy Bonus|Synergy.*Tier|Tier.*Synergy/.test(type), tileBoost = !global && (type === 'Milestone Bonus' || type === 'Synergy Bonus') && p !== 1; return `<tr><td>${esc(statName(type))}${tileBoost ? `<span class="subline">${xpTiles ? 'Multiplies the owner’s XP effects before rounding' : 'Adds +' + number((p - 1) * 100) + ' percentage points to Grand Master strength'}</span>` : boost ? '<span class="subline">Already applied to the effect values</span>' : type === 'Skill Power (tile)' ? '<span class="subline">Applies to the occupant’s modeled skills</span>' : !isScoredStat(type) ? '<span class="subline">Not included in focus scores</span>' : ''}</td><td class="numeric">${bonusFormat(type, m)}</td><td class="numeric">${bonusFormat(type, s)}</td><td class="numeric">${bonusFormat(type, c)}</td><td class="numeric">${bonusFormat(type, p)}</td><td class="numeric">${bonusFormat(type, a)}</td>${hasAscension ? `<td class="numeric">${bonusFormat(type, asc)}</td>` : ''}<td class="numeric">${bonusFormat(type, total)}</td><td class="muted">${tileBoost && !xpTiles ? 'Add to GM' : multi ? 'Multiply' : isScoredStat(type) ? 'Add' : 'Raw sum'}</td></tr>`; }).join('');
+      const rank = (global ? result.global.rank : result.heroes[index]?.local?.rank) || {};
+      const hasRank = Object.keys(rank).length > 0;
+      const types = [...new Set([...Object.keys(rank), ...Object.keys(ascension), ...Object.keys(milestone), ...Object.keys(synergy), ...Object.keys(combatStyle), ...Object.keys(mapTiles), ...Object.keys(skills)])].filter(type => (!query || `${type} ${statName(type)}`.toLowerCase().includes(query)) && (!focusOnly || related(type))).sort((a, b) => Number(related(b)) - Number(related(a)) || a.localeCompare(b));
+      const rows = types.map(type => { const multi = ENGINE.statMode(type) === 'multiply', m = milestone[type] ?? (multi ? 1 : 0), s = synergy[type] ?? (multi ? 1 : 0), c = combatStyle[type] ?? (multi ? 1 : 0), p = mapTiles[type] ?? (multi ? 1 : 0), a = skills[type] ?? (multi ? 1 : 0), asc = ascension[type] ?? (multi ? 1 : 0), r = rank[type] ?? (multi ? 1 : 0), total = multi ? m * s * c * p * a * asc * r : m + s + c + p + a + asc + r; const boost = /Milestone Bonus|Synergy Bonus|Synergy.*Tier|Tier.*Synergy/.test(type), tileBoost = !global && (type === 'Milestone Bonus' || type === 'Synergy Bonus') && p !== 1; return `<tr><td>${esc(statName(type))}${tileBoost ? `<span class="subline">Multiplies the owner’s effects before rounding</span>` : boost ? '<span class="subline">Already applied to the effect values</span>' : type === 'Skill Power (tile)' ? '<span class="subline">Applies to the occupant’s modeled skills</span>' : !isScoredStat(type) ? '<span class="subline">Not included in focus scores</span>' : ''}</td><td class="numeric">${bonusFormat(type, m)}</td><td class="numeric">${bonusFormat(type, s)}</td><td class="numeric">${bonusFormat(type, c)}</td><td class="numeric">${bonusFormat(type, p)}</td><td class="numeric">${bonusFormat(type, a)}</td>${hasRank ? `<td class="numeric">${bonusFormat(type, r)}</td>` : ''}${hasAscension ? `<td class="numeric">${bonusFormat(type, asc)}</td>` : ''}<td class="numeric">${bonusFormat(type, total)}</td><td class="muted">${multi ? 'Multiply' : isScoredStat(type) ? 'Add' : 'Raw sum'}</td></tr>`; }).join('');
       const overflow = global ? result.overflow : result.heroes[index]?.overflow;
       const overflowHtml = overflow ? `<div class="overflow-strip"><span>Spillover multipliers</span>${['energy', 'gold', 'experience', 'damage'].filter(key => key !== 'gold' || !state.settings.goldMimicFarming).map(key => `<span>${focusNames[key]}<strong>×${number(overflow[key] ?? 1)}</strong></span>`).join('')}</div>` : '';
       let scales = global ? null : result.heroes[index]?.effectiveScales;
@@ -2455,13 +2519,13 @@
           tier12:synergy * xp.tier12, tier34:synergy * xp.tier34, tier56:synergy * xp.tier56, tier7:synergy * xp.tier7};
       }
       const scalesHtml = scales ? `<p class="detail-caption">This owner’s effect strength: milestones ×${precise(scales.milestone)} · synergies before tier ×${precise(scales.synergy)} · tier 1–2 ×${precise(scales.tier12 ?? scales.synergy)} · tier 3–4 ×${precise(scales.tier34 ?? scales.synergy)} · tier 5–6 ×${number(scales.tier56)} · tier 7 ×${number(scales.tier7)}.</p>` : '';
-      $('detail-content').innerHTML = overflowHtml + scalesHtml + `<p class="detail-caption">${global ? 'Global bonuses from milestones, synergies, combat styles, the map and configured active Gold skills. Personal effects are available in the scope selector.' : 'Personal bonuses only. This hero also receives every global team bonus.'} Milestone values already include the permanent multiplier once. Both milestone and synergy values include the owner’s style, map and tile boosts. Chance totals are percentage points; Energy Income and Rank XP are flat, while their separately named multipliers scale those amounts. Unscored additive stats show raw sums, not modeled in-game effects.</p><div class="table-scroll"><table><thead><tr><th>Bonus</th><th class="numeric">Milestones</th><th class="numeric">Synergies</th><th class="numeric">Combat style</th><th class="numeric">Map / tiles</th><th class="numeric">Active / mastery skills</th>${hasAscension ? `<th class="numeric">${global ? 'Global' : 'Personal'} ascension</th>` : ''}<th class="numeric">Combined</th><th>Stacking</th></tr></thead><tbody>${rows || `<tr><td colspan="${hasAscension ? 9 : 8}" class="table-empty">No matching bonuses in this scope.</td></tr>`}</tbody></table></div>`;
+      $('detail-content').innerHTML = overflowHtml + scalesHtml + `<p class="detail-caption">${global ? 'Global bonuses from milestones, synergies, combat styles, the map and configured active Gold skills. Personal effects are available in the scope selector.' : 'Personal bonuses only. This hero also receives every global team bonus.'} Milestone values already include the permanent multiplier once. Both milestone and synergy values include the owner’s style, map and tile boosts. Chance totals are percentage points; Energy Income and Rank XP are flat, while their separately named multipliers scale those amounts. Unscored additive stats show raw sums, not modeled in-game effects.</p><div class="table-scroll"><table><thead><tr><th>Bonus</th><th class="numeric">Milestones</th><th class="numeric">Synergies</th><th class="numeric">Combat style</th><th class="numeric">Map / tiles</th><th class="numeric">Active / mastery skills</th>${hasRank ? '<th class="numeric">Hero attributes</th>' : ''}${hasAscension ? `<th class="numeric">${global ? 'Global' : 'Personal'} ascension</th>` : ''}<th class="numeric">Combined</th><th>Stacking</th></tr></thead><tbody>${rows || `<tr><td colspan="${8 + Number(hasAscension) + Number(hasRank)}" class="table-empty">No matching bonuses in this scope.</td></tr>`}</tbody></table></div>`;
     } else {
       const kind = detailTab === 'synergies' ? 'synergy' : detailTab === 'styles' ? 'style' : detailTab === 'map' ? 'map' : 'milestone';
       const audit = synergyAuditSummary();
       const effects = result.effects.filter(effect => (effect.kind === kind || kind === 'map' && effect.kind === 'placement') && (!focusOnly || related(effect.type)) && (!query || `${effect.ownerName} ${effect.type} ${statName(effect.type)} ${(effect.requires || []).map(id => byId.get(id)?.name || id).join(' ')}`.toLowerCase().includes(query)));
       const rows = effects.map(effect => `<tr><td>${esc(effect.ownerName || (effect.kind === 'map' ? 'Snow Fort' : 'Tile'))}<span class="subline">${effect.kind === 'map' ? 'Applies once to the team' : `Slot ${Number(effect.ownerIndex ?? 0) + 1}${kind === 'style' ? ' · ' + esc(effect.styleName || 'Grand Master') : effect.kind === 'placement' ? ' · placement' : ''}`}</span></td><td class="muted">${kind === 'synergy' ? 'T' + effect.tier : kind === 'style' || kind === 'map' ? '—' : number(effect.level)}</td>${kind === 'synergy' ? `<td class="muted">${(effect.requires || []).map(id => esc(byId.get(id)?.name || id)).join(' / ')}<span class="subline">${effect.partnersNeeded} of ${(effect.requires || []).length} listed partner copies needed</span></td>` : ''}<td>${esc(statName(effect.type))}${!isScoredStat(effect.type) && effect.type !== 'Skill Power (tile)' && !/Milestone Bonus|Synergy Bonus|Synergy.*Tier|Tier.*Synergy/.test(effect.type) ? '<span class="subline">Not included in focus scores</span>' : ''}</td><td class="numeric">${effectFormat(effect)}</td><td><span class="scope-tag ${effect.global ? 'global' : ''}">${effect.global ? 'Global' : 'Personal'}</span></td></tr>`).join('');
-      $('detail-content').innerHTML = `<p class="detail-caption">${kind === 'synergy' ? `Only active links are shown. Amounts include the event boost when enabled. Listed partners come from the source records. The needed count uses each owner’s Synergy Heroes Required level. An owner cannot fill its own partner requirement. ${esc(audit.coverage)} ${esc(audit.corrections)} ${esc(audit.limitations)}` : kind === 'style' && result.experiencePlan ? 'Every copy of the leveling hero shares its level and selected style. Support heroes use their assigned Grand Master, Tycoon or Magnate style. Each copy contributes its style bonuses before milestones and synergies.' : kind === 'style' ? 'Grand Master effects from your screenshot. Damage and Kill Gold multiply per copy. Milestone and synergy stacking use separate controls, both defaulting to compound (1.1ⁿ). All 17 Militia milestones match the nine-Grand-Master screenshot at ×2.8125 × 1.1⁹. Each owner receives its attack-speed penalty once.' : kind === 'map' && xpTiles ? 'The milestone and synergy tiles multiply the XP effects emitted by their occupant before rounding. A Skill Power tile strengthens the occupant’s active XP ability. The XP tile increases the kill reward before Veteran shares it.' : kind === 'map' ? 'Snow Fort bonuses apply once. The selected tile rule adds 0.2 to the milestone Grand Master factor or 0.1 to the separate synergy factor; off-tile screenshots do not verify this interaction. Milestones use the permanent multiplier and the placed owner’s Milestone Bonus level. The event adds ×1.25 to milestone strength and ×1.10 to synergy strength when enabled. This amplifies effects emitted by the placed owner, including that owner’s global effects; they do not reapply to recipients. Skill tiles boost the configured Gold abilities and eligible Damage skill effects. The map-wide mastery perk applies to personal profiles matching the nine-GM measurements. In Experience, Skill Power strengthens the occupant’s active mark, aura or Veteran chances. Wave and stack mastery scale with account Mastery Power. Kill Gold and Damage tiles multiply only their occupant’s corresponding stat. The XP tile increases its occupant’s kill reward before Veteran shares it. All heroes are assumed in range.' : 'All unlocked screenshot-derived milestones are shown, including every deployed copy of a hero. Amounts include the permanent multiplier, Grand Master, active milestone tile and event boost when enabled. Flat units and signed cooldown changes are preserved; named instant skills remain unscored.'}</p><div class="table-scroll"><table><thead><tr><th>Owner</th><th>${kind === 'synergy' ? 'Tier' : 'Level'}</th>${kind === 'synergy' ? '<th>Source partners</th>' : ''}<th>Bonus</th><th class="numeric">Amount</th><th>Scope</th></tr></thead><tbody>${rows || `<tr><td colspan="${kind === 'synergy' ? 6 : 5}" class="table-empty">No matching ${detailTab}.</td></tr>`}</tbody></table></div>`;
+      $('detail-content').innerHTML = `<p class="detail-caption">${kind === 'synergy' ? `Only active links are shown. Amounts include your permanent upgrades. Listed partners come from the source records. The needed count uses each owner’s Synergy Heroes Required level. An owner cannot fill its own partner requirement. ${esc(audit.coverage)} ${esc(audit.corrections)} ${esc(audit.limitations)}` : kind === 'style' && result.experiencePlan ? 'Every copy of the leveling hero shares its level and selected style. Support heroes use their assigned Grand Master, Tycoon or Magnate style. Each copy contributes its style bonuses before milestones and synergies.' : kind === 'style' ? 'Grand Master effects from your screenshot. Damage and Kill Gold multiply per copy. Milestone and synergy stacking use separate controls, both defaulting to compound (1.1ⁿ). Each owner receives its attack-speed penalty once.' : kind === 'map' && xpTiles ? 'The milestone and synergy tiles multiply the XP effects emitted by their occupant before rounding. A Skill Power tile strengthens the occupant’s active XP ability. The XP tile increases the kill reward before Veteran shares it.' : kind === 'map' ? 'Snow Fort bonuses apply once. The tile multiplies the placed owner’s milestone or synergy strength before rounding. Milestones use the permanent multiplier and the placed owner’s Milestone Bonus level. Tournament and Prestige upgrades strengthen the effects emitted by the placed owner, including global effects. They apply once. Skill tiles boost the configured Gold abilities and eligible Damage skill effects. The map-wide mastery perk applies to personal profiles matching the nine-GM measurements. In Experience, Skill Power strengthens the occupant’s active mark, aura or Veteran chances. Wave and stack mastery scale with account Mastery Power. Kill Gold and Damage tiles multiply only their occupant’s corresponding stat. The XP tile increases its occupant’s kill reward before Veteran shares it. All heroes are assumed in range.' : 'All unlocked milestones are shown, including every deployed copy of a hero. Amounts include the permanent upgrades, Grand Master and any active milestone tile. Flat units and signed cooldown changes are preserved; named instant skills remain unscored.'}</p><div class="table-scroll"><table><thead><tr><th>Owner</th><th>${kind === 'synergy' ? 'Tier' : 'Level'}</th>${kind === 'synergy' ? '<th>Source partners</th>' : ''}<th>Bonus</th><th class="numeric">Amount</th><th>Scope</th></tr></thead><tbody>${rows || `<tr><td colspan="${kind === 'synergy' ? 6 : 5}" class="table-empty">No matching ${detailTab}.</td></tr>`}</tbody></table></div>`;
     }
   }
   function update(renderAll = true) {
@@ -2600,7 +2664,7 @@
       const account = state.settings.accountExperience;
       state.settings.experienceReference = lastExperienceReference || (account ? ENGINE.normalizeExperienceReference({
         rankBonus:Math.max(0, state.settings.experienceBaseRankXp - 100), rankFlat:0, rankMultiplier:1,
-        superChance:account.superChance, ultraChance:account.ultraChance, modeledSuperChance:0, modeledUltraChance:0,
+        superChance:account.superChance, ultraChance:account.ultraChance, divineChance:account.divineChance, modeledSuperChance:0, modeledUltraChance:0, modeledDivineChance:0,
         label:'Imported pre-team chances · enter your team totals to capture a reference'
       }) : ENGINE.defaultExperienceReference());
     } else return;
@@ -2609,12 +2673,12 @@
   $('xp-reference-all-gm').addEventListener('change', event => { experienceCaptureGrandMaster = event.target.checked; });
   function readExperienceObserved() {
     const rankBonus = parseRankXp($('xp-reference-rank').value.replace(/[,+]/g, ''));
-    const superChance = Number($('xp-reference-super').value), ultraChance = Number($('xp-reference-ultra').value);
+    const superChance = Number($('xp-reference-super').value), ultraChance = Number($('xp-reference-ultra').value), divineChance = Number($('xp-reference-divine').value);
     if (!Number.isFinite(rankBonus) || rankBonus < 0 || rankBonus > 1e100) throw new Error('Enter a displayed Rank EXP bonus from 0 to 1e100. K, M, B and T suffixes are supported.');
-    if (![superChance, ultraChance].every(value => Number.isFinite(value) && value >= 0 && value <= 1e9)) throw new Error('Enter Super and Ultra EXP chance totals from 0% to 1,000,000,000%.');
-    return {rankBonus, superChance, ultraChance};
+    if (![superChance, ultraChance, divineChance].every(value => Number.isFinite(value) && value >= 0 && value <= 1e9)) throw new Error('Enter Super, Ultra and Divine EXP chance totals from 0% to 1,000,000,000%.');
+    return {rankBonus, superChance, ultraChance, divineChance};
   }
-  for (const id of ['xp-reference-rank', 'xp-reference-super', 'xp-reference-ultra']) $(id).addEventListener('change', () => {
+  for (const id of ['xp-reference-rank', 'xp-reference-super', 'xp-reference-ultra', 'xp-reference-divine']) $(id).addEventListener('change', () => {
     if (!state.settings.experienceReference) return;
     try {
       state.settings.experienceReference = {...state.settings.experienceReference, ...readExperienceObserved()};
@@ -2641,18 +2705,21 @@
     if (mode === 'legacy') state.settings.chanceReferences = {...state.settings.chanceReferences, [focus]:null};
     edited();
   });
-  for (const id of ['chance-reference-crit', 'chance-reference-super', 'chance-reference-ultra', 'chance-reference-extra']) $(id).addEventListener('change', event => {
+  for (const id of ['chance-reference-crit', 'chance-reference-super', 'chance-reference-ultra', 'chance-reference-divine', 'chance-reference-extra', ...chanceAmountKeys.map(key => 'chance-' + key)]) $(id).addEventListener('change', event => {
     const focus = state.focus;
     if (!chanceFocuses.includes(focus)) return;
     const draft = chanceDraft(focus), index = chanceInputIds(focus).indexOf(id);
     if (id === 'chance-reference-extra') draft.extraOverflow = event.target.value;
     else if (index >= 0) draft.values[index] = event.target.value;
+    else draft.amounts[id.slice('chance-'.length)] = event.target.value;
     renderChanceReference();
   });
   function readChanceObserved(focus) {
     const draft = chanceDraft(focus), raw = [...draft.values, draft.extraOverflow];
     if (raw.some(value => String(value).trim() === '' || !Number.isFinite(Number(value)) || Number(value) < 0 || Number(value) > 1e9)) throw new Error('Enter every chance total and additional spillover between 0 and 1,000,000,000. Zero is valid.');
-    return {totals:draft.values.map(Number), extraOverflow:Number(draft.extraOverflow)};
+    const amounts = Object.fromEntries(chanceAmountKeys.map(key => [key, Number(draft.amounts[key])]));
+    if (Object.values(amounts).some(value => !Number.isFinite(value) || value < 1 || value > 1e100)) throw new Error('Enter account amount factors between 1 and 1e100.');
+    return {totals:draft.values.map(Number), extraOverflow:Number(draft.extraOverflow), ...amounts};
   }
   function applyChanceReference(focus, reference) {
     const normalized = ENGINE.normalizeChanceReference(reference, focus);
@@ -2677,7 +2744,7 @@
     try {
       const panel = comparison(), observed = readChanceObserved(focus);
       const reference = ENGINE.captureChanceReference(panel.teams[key], teamSettings(key), focus, observed, `${focusNames[focus]} · Team ${key.toUpperCase()} · ${panel.names[key]}`);
-      applyChanceReference(focus, reference);
+      applyChanceReference(focus, {...reference, ...observed});
     } catch (error) { alert(`Could not capture the chance reference: ${error.message}`); }
   });
   $('immortal-all').addEventListener('click', () => {
@@ -2744,8 +2811,8 @@
     if (!isImmortal() || busy) return;
     const chances = damagePreTeamChances();
     if (!chances) return;
-    const [baseCritChance,baseSuperChance,baseUltraChance] = chances;
-    state.immortal.config = immortalEngine.normalize({...state.immortal.config,baseCritChance,baseSuperChance,baseUltraChance});
+    const [baseCritChance,baseSuperChance,baseUltraChance,baseDivineChance] = chances;
+    state.immortal.config = immortalEngine.normalize({...state.immortal.config,baseCritChance,baseSuperChance,baseUltraChance,baseDivineChance});
     edited();
   });
   $('immortal-account-speed').addEventListener('change', event => {
@@ -2891,7 +2958,7 @@
       if (!Object.hasOwn(tileNames, tile) || tile !== 'normal' && comparison().teams[key].filter((other, i) => i !== Number(index) && other.tile === tile).length >= tileLimit(tile)) { alert('A team can use one Kill Gold tile, one Damage tile, one XP tile and at most three of each other special tile. Move a hero to Normal first to free a tile.'); renderTeams(); return; }
       slot.tile = tile;
     } else if (state.focus === 'experience' && slot.id === comparison().teams[key][comparison().levelingTargets[key]]?.id) setLevelerLevel(key, event.target.value);
-    else slot.level = Math.round(clamp(event.target.value, 0, 1000000, 15000));
+    else slot.level = Math.round(clamp(event.target.value, 0, 1000000, defaultRunLevel));
     edited();
   });
   $('teams').addEventListener('click', event => {
@@ -2940,7 +3007,7 @@
       }, 35);
       return;
     }
-    if (button.dataset.add) { const team = comparison().teams[button.dataset.add]; const hero = DATA.heroes.find(candidate => team.filter(slot => slot.id === candidate.id).length < 3); if (team.length < 10 && hero) team.push({ id: hero.id, level: Math.round(clamp($('all-level').value, 0, 1000000, 15000)), locked: false, tile: 'normal' }); }
+    if (button.dataset.add) { const team = comparison().teams[button.dataset.add]; const hero = DATA.heroes.find(candidate => team.filter(slot => slot.id === candidate.id).length < 3); if (team.length < 10 && hero) team.push({ id: hero.id, level: Math.round(clamp($('all-level').value, 0, 1000000, defaultRunLevel)), locked: false, tile: 'normal' }); }
     else if (button.dataset.lock || button.dataset.remove) {
       const [key, index] = (button.dataset.lock || button.dataset.remove).split(':'), removed = Number(index);
       if (button.dataset.lock) comparison().teams[key][removed].locked = !comparison().teams[key][removed].locked;
@@ -3013,9 +3080,9 @@
   $('damage-warden-distance').addEventListener('change', event => { state.settings.damageWardenDistance = clamp(event.target.value, 0, 1000000, 10.7); edited(); });
   $('damage-profile-hero').addEventListener('change', event => { if (damageDefinitions.some(def => def.id === event.target.value)) { damageProfileHero = event.target.value; renderDamageControls(); } });
   $('damage-nine-gm-profiles').addEventListener('click', () => {
-    Object.assign(state.settings, nineGmProfiles, {grandMaster:true, synergyEvent:false, snowFort:false});
+    Object.assign(state.settings, nineGmProfiles, {grandMaster:true, snowFort:false});
     edited();
-    $('suggestion-note').textContent = 'Loaded all nine attacker profiles. Grand Master is on, and the synergy event and Snow Fort are off.';
+    $('suggestion-note').textContent = 'Loaded all nine attacker profiles. Grand Master is on and Snow Fort is off.';
   });
   $('damage-profile-fields').addEventListener('change', event => {
     const key = event.target.dataset.damageField;
@@ -3035,11 +3102,54 @@
   });
   $('tier').addEventListener('change', event => { state.settings.maxTier = Number(event.target.value); edited(); });
   $('choose-attacker').addEventListener('change', event => { if (busy) return; comparison().chooseAttacker = event.target.checked; edited(); });
-  $('apply-level').addEventListener('click', () => { const level = Math.round(clamp($('all-level').value, 0, 1000000, 15000)); $('all-level').value = level; for (const key of visibleTeamKeys()) comparison().teams[key].forEach((slot, i) => {
+  function applyMilestoneLevel(level) {
+    state.settings.milestoneRunLevel = level;
+    $('all-level').value = level;
+    state.supportRanking.level = state.supportRanking.xpClimbSupportLevel = level;
+    for (const panel of [...Object.values(state.focusTeams), ...Object.values(state.immortal.teams)]) {
+      for (const key of ['a', 'b']) {
+        const team = panel.teams[key];
+        const leveler = panel.experienceOptions && team[panel.levelingTargets[key]]?.id;
+        if (panel.experienceOptions) panel.experienceOptions[key].supportLevel = level;
+        for (const slot of team) {
+          if (slot.locked || slot.id === leveler || slot.level === level) continue;
+          slot.level = level;
+          // Observed kill rates describe the old lineup even when Gold isn't visible.
+          if (panel === state.focusTeams.gold) for (const [, field] of rateFields) if (panel[field]) panel[field][key] = null;
+        }
+      }
+    }
+    edited();
+    if (state.settings.suggestOnMilestoneChange) suggestTeam($('optimize-a'));
+  }
+  $('suggest-on-milestone-change').addEventListener('change', event => {
+    state.settings.suggestOnMilestoneChange = event.target.checked;
+    save();
+  });
+  $('milestone-10k').addEventListener('click', () => applyMilestoneLevel(defaultRunLevel));
+  milestoneLevels.slice(1).forEach((level, index) => {
+    $('milestone-' + level / 1000 + 'k').addEventListener('change', event => {
+      applyMilestoneLevel(event.target.checked ? level : milestoneLevels[index]);
+    });
+  });
+  $('apply-level').addEventListener('click', () => { const level = Math.round(clamp($('all-level').value, 0, 1000000, defaultRunLevel)); $('all-level').value = level; for (const key of visibleTeamKeys()) comparison().teams[key].forEach((slot, i) => {
     if (state.focus === 'experience' && slot.id === comparison().teams[key][comparison().levelingTargets[key]]?.id) comparison().experienceOptions[key].supportLevel = level;
     else slot.level = level;
   }); edited(); });
-  for (const [id, key, min, max] of [['milestone-scale', 'milestoneScale', 0, 100], ['synergy-scale', 'synergyScale', 0, 100], ['overflow-rate', 'overflowRate', 0, 100], ['base-overflow', 'baseOverflow', 0, 1000000], ['base-energy', 'baseEnergy', .001, 1000000]]) $(id).addEventListener('change', event => { state.settings[key] = clamp(event.target.value, min, max, defaults[key]); edited(); });
+  for (const [id, key, min, max] of [['tournament-milestone', 'tournamentMilestoneBonus', 0, 15], ['prestige-synergy', 'prestigeSynergyBonus', 0, 10], ['milestone-scale', 'milestoneScale', 0, 100], ['synergy-scale', 'synergyScale', 0, 100], ['overflow-rate', 'overflowRate', 0, 100], ['base-overflow', 'baseOverflow', 0, 1000000], ['base-energy', 'baseEnergy', .001, 1e9]]) $(id).addEventListener('change', event => { state.settings[key] = clamp(event.target.value, min, max, defaults[key]); edited(); });
+  for (const field of accountTierFields) $('account-' + field).addEventListener('change', event => {
+    const key = accountTierKey(), value = Number(event.target.value);
+    if (!key || event.target.disabled) return;
+    const profile = {...(state.settings[key] ?? baseTierProfile), [field]:value};
+    const normalized = key === 'accountEnergy' ? ENGINE.normalizeAccountEnergy(profile) : ENGINE.normalizeAccountExperience(profile);
+    if (!normalized || !String(event.target.value).trim()) {
+      event.target.value = state.settings[key]?.[field] ?? baseTierProfile[field];
+      alert('Enter a chance from 0 to 1 billion percent or an amount factor from 1 to 1e100.');
+      return;
+    }
+    state.settings[key] = normalized;
+    edited();
+  });
   $('account-synergy-boosts').addEventListener('change', event => { state.settings.accountSynergyBoosts = event.target.checked; edited(); });
   $('ascension-scope').addEventListener('change', event => {
     if (!['account','a','b'].includes(event.target.value)) return;
@@ -3089,7 +3199,6 @@
       maxAttackSpeedLevel:0, minSkillCooldownLevel:3, freeHeroLevelChanceLevel:0, synergyReductionLevel:1,
       globalKillGoldLevel:1, globalDamageLevel:0, globalRankExpLevel:0, globalEnergyIncomeLevel:0});
   });
-  $('synergy-event').addEventListener('change', event => { state.settings.synergyEvent = event.target.checked; edited(); });
   $('tag-base-power').addEventListener('change', event => {
     const tag = tagFor(state.focus);
     if (tag) { state.settings[tag.baseSetting] = clamp(event.target.value, 0, 1e9, 0); edited(); }
@@ -3189,6 +3298,8 @@
         panel.attackers[key] = attacker;
         if (key === 'a') panel.teamAReady = true;
         $('mobile-editor-' + key).checked = true;
+        // Re-enable the reference controls when rendering the completed search.
+        busy = false;
         update();
         const after = results[key].metrics[objectiveFor(state.focus)], delta = before > 0 ? (after / before - 1) * 100 : 0;
         const baseline = firstChallenger ? 'Team A' : 'previous ' + key.toUpperCase();
@@ -3264,9 +3375,11 @@
     ['support-rank-xp', 'rankXp', 'xpReference', 'support-xp-feedback'],
     ['support-super-xp-chance', 'superChance', 'xpReference', 'support-xp-feedback'],
     ['support-ultra-xp-chance', 'ultraChance', 'xpReference', 'support-xp-feedback'],
+    ['support-divine-xp-chance', 'divineChance', 'xpReference', 'support-xp-feedback'],
     ['support-crit-chance', 'critChance', 'damageReference', 'support-damage-feedback'],
     ['support-super-crit-chance', 'superChance', 'damageReference', 'support-damage-feedback'],
-    ['support-ultra-crit-chance', 'ultraChance', 'damageReference', 'support-damage-feedback']
+    ['support-ultra-crit-chance', 'ultraChance', 'damageReference', 'support-damage-feedback'],
+    ['support-divine-crit-chance', 'divineChance', 'damageReference', 'support-damage-feedback']
   ]) {
     $(id).addEventListener('change', event => {
       const value = key === 'rankXp' ? parseRankXp(event.target.value) : Number(event.target.value);
@@ -3375,7 +3488,7 @@
     pendingGameSave = {...parsed, focus:state.focus, presets};
     $('game-save-result').hidden = true;
     const ranks = Object.keys(parsed.heroRanks || {}).length;
-    $('game-save-description').textContent = `Apply your owned hero copies, ascensions, Snow Fort upgrades, Gold and crit chances, and XP stats across focuses. Found permanent ranks for ${ranks} heroes. Applying account stats keeps your lineups and uses purchased synergy reductions for XP rankings. Set the live event below. Skill tooltips, Tag base Skill Power and combat conditions use your calculator settings.`;
+    $('game-save-description').textContent = `Apply your owned hero copies, ascensions, Snow Fort upgrades, Gold, Energy, crit and XP chances and amounts through Divine across focuses. Found permanent ranks for ${ranks} heroes. Applying account stats keeps your lineups and uses purchased synergy reductions for XP rankings. Skill tooltips, Tag base Skill Power and combat conditions use your calculator settings.`;
     $('game-save-team-fields').hidden = !presets.length;
     $('save-xp-leveler-field').hidden = !xp;
     $('gold-save-apply').textContent = xp ? 'Load XP Team A' : 'Load Gold Team A';
@@ -3384,7 +3497,6 @@
     const preferred = xp ? presets.find(p => !p.unsupportedReason && /xp|exp/i.test(p.name))
       : presets.find(p => !p.unsupportedReason && /gold\s*push/i.test(p.name)) ?? presets.find(p => !p.unsupportedReason && /gold/i.test(p.name));
     picker.value = String(Math.max(0, presets.indexOf(preferred || presets.find(p => !p.unsupportedReason))));
-    $('gold-save-event').checked = state.settings.synergyEvent;
     $('gold-save-import').hidden = false;
     if (presets.length) selectGameSavePreset();
     $('game-save-account-apply').focus();
@@ -3401,24 +3513,27 @@
       const xpPreset = data.focus === 'experience' ? preset : null;
       const goldPreset = data.focus === 'gold' ? preset : null;
       const reference = ENGINE.normalizeChanceReference({
-        mode:'preTeam', totals:[data.accountGold.superChance, data.accountGold.ultraChance],
+        ...data.accountGold, mode:'preTeam', totals:[data.accountGold.superChance, data.accountGold.ultraChance, data.accountGold.divineChance ?? 0],
         label:'Game save · Snow Fort account upgrades'
       }, 'gold');
       const accountMapTiles = ENGINE.normalizeAccountMapTiles(data);
       const chances = {...state.settings.chanceReferences, gold:reference};
       if (data.accountDamage) {
-        const {normalChance, superChance, ultraChance} = data.accountDamage;
+        const {normalChance, superChance, ultraChance, divineChance=0} = data.accountDamage;
         for (const focus of ['damage','damageBuffSwap']) {
-          chances[focus] = ENGINE.normalizeChanceReference({mode:'preTeam', totals:[normalChance,superChance,ultraChance],
+          chances[focus] = ENGINE.normalizeChanceReference({...data.accountDamage, mode:'preTeam', totals:[normalChance,superChance,ultraChance,divineChance],
             label:'Game save · permanent upgrades and equipped automation'}, focus);
           if (!chances[focus]) throw new Error('The save contains invalid crit chances.');
         }
       }
+      const accountEnergy = ENGINE.normalizeAccountEnergy(data.accountEnergy);
+      if (data.accountEnergy && !accountEnergy) throw new Error('The save contains invalid account Energy bonuses.');
       const accountExperience = ENGINE.normalizeAccountExperience(xpPreset?.experienceHeroAttributes
         ? {...data.accountExperience, heroAttributes:xpPreset.experienceHeroAttributes} : data.accountExperience);
       if (data.accountExperience && !accountExperience) throw new Error('The save contains invalid account XP bonuses.');
       const goldGameProfile = ENGINE.normalizeGoldGameProfile({...accountMapTiles,
-        heroChances:goldPreset?.heroChances ?? data.heroChances});
+        heroChances:goldPreset?.heroChances ?? data.heroChances,
+        heroAmounts:goldPreset?.heroAmounts ?? data.heroAmounts});
       if (!reference || !accountMapTiles || !goldGameProfile) throw new Error('The save is missing its tile or Gold chance inputs.');
       const experienceSkillPowerProfile = xpPreset?.experienceSkillPowerIssue ? null
         : xpPreset?.experienceSkillPowerProfile ?? data.experienceSkillPowerProfile;
@@ -3431,9 +3546,9 @@
       Object.assign(state.settings, data.settings, data.experienceSettings, {
         heroAscensions:{...data.heroAscensions}, heroAscensionCounts:{...data.heroAscensionCounts}, heroRanks:{...data.heroRanks},
         heroCopies:{...data.heroCopies},
-        accountMapTiles, accountExperience, goldGameProfile, chanceReferences:chances,
+        accountMapTiles, accountExperience, accountEnergy, goldGameProfile, chanceReferences:chances,
         experienceSkillPowerProfile, experienceSkillPowerMode:xpPreset?.experienceSkillPowerIssue ? 'captured' : 'lineup',
-        accountSynergyBoosts:true, synergyEvent:$('gold-save-event').checked
+        accountSynergyBoosts:true
       });
       for (const key of inheritedAscensionKeys) state.settings[key] = 0;
       if (data.immortalAttributes) {
@@ -3441,8 +3556,8 @@
         state.settings.damageCritRanks = ENGINE.normalizeDamageCritRanks(data.immortalAttributes.heroCritRanks);
       }
       if (data.accountDamage) {
-        const {normalChance, superChance, ultraChance} = data.accountDamage;
-        state.supportRanking.damageReference = ENGINE.damageRankingReference({critChance:normalChance, superChance, ultraChance});
+        const {normalChance, superChance, ultraChance, divineChance=0} = data.accountDamage;
+        state.supportRanking.damageReference = ENGINE.damageRankingReference({critChance:normalChance, superChance, ultraChance, divineChance});
       }
       state.supportRanking.xpAssumeReduction = false;
       if (accountExperience) {
@@ -3450,7 +3565,7 @@
         lastExperienceReference = null;
         experienceCaptureGrandMaster = false;
         state.supportRanking.xpReference = ENGINE.xpRankingReference({
-          rankXp:state.settings.experienceBaseRankXp, superChance:accountExperience.superChance, ultraChance:accountExperience.ultraChance
+          rankXp:state.settings.experienceBaseRankXp, superChance:accountExperience.superChance, ultraChance:accountExperience.ultraChance, divineChance:accountExperience.divineChance
         });
       }
       chanceReferenceDrafts = {};
@@ -3507,9 +3622,10 @@
     catch (error) { if (revision === importRevision) alert(`Could not import setup: ${error.message}`); }
     finally { event.target.value = ''; }
   });
-  $('source-description').textContent = `${DATA.heroes.length} heroes use synergy records from the community spreadsheet by Mana, Osto and devilkk (${DATA.meta.gameVersion}, updated ${DATA.meta.sourceUpdated}; imported ${DATA.meta.importedAt}). These synergy records have not yet been fully verified against current screenshots.${REVIEW?.status === 'active-calibrated' ? ` Milestones for ${activeMilestoneHeroes} of the ${REVIEW.expectedHeroes} planned heroes are active through level 10,000 from your screenshots; ${REVIEW.capturedHeroes} heroes have been captured in total. Base values are inferred from rounded account displays using the confirmed ×2.8125 multiplier; the original sheet remains available for comparison.${activeMilestoneHeroes < REVIEW.expectedHeroes ? ` The remaining ${REVIEW.expectedHeroes - activeMilestoneHeroes} heroes require complete milestone and synergy records before they can enter the comparison.` : ''}` : REVIEW?.heroes?.length ? ` Screenshot review: ${REVIEW.capturedHeroes} of ${REVIEW.expectedHeroes} heroes captured with zero heroes deployed. Base-value scaling remains unresolved; scores use spreadsheet milestones through level 7,500.` : ''}`;
+  $('source-description').textContent = 'Hero milestones and synergy effects were checked against the installed game. The original spreadsheet was compiled by Mana, Osto and devilkk.';
   $('source-link').href = DATA.meta.sourceURL;
-  $('data-badge').textContent = REVIEW?.status === 'active-calibrated' ? `${activeMilestoneHeroes}/${REVIEW.expectedHeroes} heroes · milestones active` : `${DATA.heroes.length} heroes · ${DATA.meta.gameVersion}`;
+  $('data-badge').textContent = DATA.heroes.length + ' heroes · ' + (DATA.meta.gameUpdate?.version || DATA.meta.gameVersion);
+  $('all-level').value = state.settings.milestoneRunLevel;
   renderMilestoneReview(); renderRoster(); update();
 
   // Resolve section links before their destination is scrolled into view on a phone.

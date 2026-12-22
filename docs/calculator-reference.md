@@ -1,6 +1,57 @@
 # Hero Team Lab calculation details and historical notes
 
-This reference preserves the original model notes, capture history and migration details. Dated sections describe the release and account profile under study at that time. Paths to spreadsheets and captures refer to the original development workspace. See the [project guide](../README.md) for the current player workflow and the [contributor guide](../CONTRIBUTING.md) for build instructions.
+## Current calculations for game version 17.10
+
+The Windows installation of **Idle Hero TD 17.10**, Steam build **27529388**, supplies the [840 milestone records](../source/milestone-review/game-17.10.csv). The game’s level list and each hero’s upgrade list determine the stat and scope at each level. The game’s value table supplies the base magnitude before account, combat style, tile and ascension bonuses. All 672 synergy records match the existing reviewed data for partner requirements, stat, scope and base value.
+
+### Choosing the run level
+
+**Milestones reached** starts at **10k** for a new setup. Check **15k**, **20k** or **25k** to include that level and every earlier milestone. Clearing a box takes the selection back to the preceding tier. Choose **10k** to return to the starting level. This control updates unlocked slots in both teams across all focuses, including Immortal, along with support ranking and XP planner levels. Locked slots and copies of the hero being leveled in Experience keep their own levels. Manually entered levels still activate each milestone at its exact threshold.
+
+Scores and rankings update immediately. Enable **Suggest Team A on change** to automatically search for a new Team A in the current focus whenever you select a preset. This option starts off. Choose **Suggest team A** or **Suggest team B** to run a fresh search. The search respects the selected focus, locks, required heroes, roster and available copies. It can find different winners at different levels. It uses a heuristic, so other legal lineups can score higher.
+
+Each of the 42 heroes has 20 milestones. The three new thresholds add 126 effects. Five personal effects at 10,000 also changed from the earlier screenshot data.
+
+| Hero | Stat at 10,000 | Previous base | Current base |
+| --- | --- | ---: | ---: |
+| Gladiator | Ultra Crit Damage | +300% | +350% |
+| Battlemage, Spelldancer, Forester, Sovereign | Skill Power | +30 | +25 |
+
+### Permanent upgrades and rounding
+
+The synergy event has ended. Older setups can still open, and the calculator ignores the old event switch. **Calculation settings** starts with the purchased **+15% Tournament milestone bonus** and **+10% Prestige synergy bonus**. Importing a game save reads the actual ranks. Tournament gives 3% per rank and Prestige gives 2% per rank, each through rank five.
+
+The default milestone strength before the hero’s own bonuses is `1.875 × 1.15 = 2.15625`. Multiply by the combat style factor, the owner’s milestone tile factor and `1 + 0.10 × milestone ascension rank`. A synergy uses the Prestige multiplier with the other enabled account synergy factors, the owner’s synergy ascension, tier strength, combat styles and synergy tile. Each eligible Grand Master multiplies milestone and synergy strength by 1.10 by default. An owner’s tile multiplies that owner’s strength once, including when the effect reaches the whole team.
+
+Keep fractional bases until the final step. Round the magnitude of each scaled effect to the nearest integer, with halves rounding up, then apply the sign. For example, Archer’s 15k milestone adds **0.5 percentage points of Divine Exp Chance** before bonuses. With the default permanent bonuses, ten Grand Masters, a rank-five milestone ascension and a normal tile, it adds `round(0.5 × 2.15625 × 1.1¹⁰ × 1.5) = 4` percentage points. Each deployed copy contributes its own rounded effect.
+
+### Divine rolls
+
+Gold, XP and Energy roll **Super → Ultra → Divine**. Damage rolls **Crit → Super Crit → Ultra Crit → Divine Crit**. Each roll requires every previous roll to succeed. A failed roll leaves the reward at the last successful tier. The first Damage crit has a base factor of 2. Each Super, Ultra and Divine success multiplies the running reward by 3 and by that tier’s amount and spillover factors.
+
+For a tier with total chance `c` in percentage points, its success probability is `min(100, max(0, c)) / 100`. At the default spillover rate its amount gains a factor of `1 + 0.05 × max(0, c − 100)`. Each tier keeps its own excess. For example, 110% Super and 120% Ultra multiply a successful Ultra reward by `1.5 × 2 = 3` before any Divine bonus. If Super, Ultra and Divine chances are 50%, 50% and 20%, the final outcomes are 50% ordinary, 25% Super only, 20% Ultra only and 5% Divine.
+
+Divine Crit Chance and Damage can be personal or global. The new Divine resource milestones are global. An amount bonus affects only outcomes that reach its tier. This makes a hero granting Divine Chance especially valuable alongside a hero granting Divine Amount. For instance, Hunter gives global Divine Gold Chance at 15k and global Divine Gold Amount at 20k.
+
+| Roll | Permanent Divine Chance sources | Permanent Divine Amount sources |
+| --- | --- | --- |
+| Damage | Research | Prestige and Ultimus |
+| Gold | Tech | Tickets and Ultimus |
+| Energy | Ultimus and Mastery | Ultimus |
+| XP | Gems and Tournament | Super Tech |
+
+**Apply account stats** loads these sources from the save, along with permanent flat Energy income and personal Gold and crit amount upgrades. For personal Super and Ultra Gold, the game also applies excess personal chance to that hero’s amount before the combined roll. A recorded chance reference uses the difference between the current lineup’s contribution and the contribution when the reference was captured. Older references missing Divine start with 0% Divine chance and a ×1 amount. Where there is no account or chance reference, the comparison assumes guaranteed rolls through Ultra and 0% Divine before team bonuses. The sample account and support rankings have their own displayed references.
+
+For Immortal bosses, reaching Divine also counts toward the Ultra-or-better chance objective. The calculator splits successful Ultra rolls into Ultra-only and Divine outcomes before weighting the damage of each hit. Only the highest successful tier supplies its Immortal multiplier, ×1.50 for Ultra and ×1.60 for Divine.
+
+See the [player guide](../README.md) for imports and team comparisons and the [contributor guide](../CONTRIBUTING.md) for the data rebuild and test commands.
+
+## Historical notes from earlier releases
+
+The archive below preserves measurements, formula assumptions and setup migrations from previous releases. The 10k milestone ceiling, 15k default, event bonuses, shared spillover and earlier tile calculations described there belong to those releases. The version 17.10 calculations above supersede those assumptions. Some paths refer to the original development workspace.
+
+<details>
+<summary>Earlier model, skill measurements and screenshot reviews</summary>
 
 Open **hero-team-lab.html** in a browser. It is a standalone offline file: no installation, server, Google login, or network connection is required.
 
@@ -344,3 +395,5 @@ Editable sources: `index.template.html`, `styles.css`, `app.js`, `engine.js`, an
 Run `node --test tests/immortal.test.cjs tests/immortal-search.test.cjs` for Immortal damage, class and skill eligibility, support presets and search. Run `node tests/chance-reference.test.cjs` for Gold/Damage caps, frozen references, independent extra overflow, random-roll expectations and scorer/search parity. Run `node tests/experience-combat-styles.test.cjs` for Tycoon/Magnate unlocks, mixed support styles, actual GM counts and search parity. Run `node tests/experience-tile.test.cjs` for the killer’s XP tile, Veteran sharing, placement tradeoffs and search parity. Run `node tests/experience-skills.test.cjs` for captured XP abilities, single-provider duplicates, toggle behavior and search parity. Run `node tests/experience-reference.test.cjs` for recorded XP totals and capture migration. Run `node tests/experience-scoring.test.cjs` for leveling unlocks, styles, shared boss XP and search parity, `node tests/experience-planner.test.cjs` for team, tile and level-range recommendations, `node tests/engine.test.cjs` for general calculations, `node tests/gold-placements.test.cjs` for Gold skill and placement optimization, `node tests/crusader-gold.test.cjs` for Golden Arrows' separate payout and attacker/placement selection, `node tests/damage-skills.test.cjs` for captured Damage skills and tile optimization, `node tests/damage-support-skills.test.cjs` for support formulas, first-copy ownership and joint tile searches, `node tests/damage-buff-swap.test.cjs` for the separate buff-swap score and optimization, `node tests/ranking-damage-support.test.cjs` for combined milestone/support ranking formulas and tile context, `node tests/required-roster.test.cjs` for required-hero constraints, `node tests/app.test.cjs` for focus persistence, migration and attacker controls, and `python -m unittest discover -s tests -p "test_*.py"` for capture-context normalization and a cold source rebuild, then `node build.cjs` to regenerate the standalone HTML. No package installation is needed.
 
 `source/hero-source.xlsx` is the downloaded source snapshot. `source/inspect_workbook.py` extracts its original values and formulas; `source/extract_data.py` creates the normalized hero data. Neither script modifies the spreadsheet.
+
+</details>

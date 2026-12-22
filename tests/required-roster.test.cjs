@@ -15,7 +15,7 @@ function load(heroes) {
 const slot = (id, level=25, locked=false, tile='normal') => ({id, level, locked, tile});
 const milestone = (type, value, global=true, level=25) => ({type,value,global,level});
 const required = ['hunter','rogue','sovereign'];
-const neutral = {milestoneScale:1, accountSynergyBoosts:false, grandMaster:false, snowFort:false, goldSkills:false};
+const neutral = {tournamentMilestoneBonus:0, prestigeSynergyBonus:0, milestoneScale:1, accountSynergyBoosts:false, grandMaster:false, snowFort:false, goldSkills:false};
 const count = (team,id) => team.filter(s=>s.id===id).length;
 function requiredPresent(result, ids=required) {
   for (const id of ids) assert.ok(count(result.team,id)>=1, `Missing required ${id}`);

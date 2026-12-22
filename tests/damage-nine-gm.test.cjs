@@ -12,16 +12,19 @@ for (const file of ['data.js','engine.js']) {
 const E = context.window.HeroEngine;
 const profiles = Object.fromEntries(E.damageSkillDefinitions.flatMap(def => def.fields.map(field => [field.key,field.nineGmValue])));
 const supports = ['wizard','titan','battlemage','templar','druid','witch','apprentice','warlock'];
+// Version 17.10 projections using the original skill captures, permanent
+// tournament/prestige upgrades, rounded owner bonuses and separate crit tiers.
 const expectedPercent = {
-  warden:[1979.42,8302.73], deadeye:[100,100], warlord:[25.1083,25.9928],
-  praetorian:[2.79582,2.85340], gladiator:[1.97658,2.00501], dicemaster:[1.43658,1.94668],
-  champion:[.202317,.205449], militia:[.0158641,.0157927], assassin:[.00000203347,.00000155276]
+  warden:[688.925065,2889.71785], deadeye:[100,100], warlord:[10.3220595,11.8701626],
+  praetorian:[4.95116248,5.85570955], gladiator:[.60960735,.618376929], dicemaster:[3.78100569,5.58959546],
+  champion:[.0533479133,.054173753], militia:[.0050166235,.00499406602], assassin:[6.23887591e-7,4.76401137e-7]
 };
 for (const snowFort of [false,true]) {
   test('nine-GM ordinary boss ranking with additive splash and Snow Fort '+(snowFort?'on':'off'), () => {
-    const settings = {...profiles,grandMaster:true,synergyEvent:false,snowFort,mapMastery:33,
+    const settings = {...profiles,grandMaster:true,snowFort,mapMastery:33,
       damageHero:0,damageWardenDistance:10.7,damageAttackerKills:20,damageAssassinExecutions:0,
-      damageSupportSeconds:20,chanceReferences:E.defaultChanceReferences()};
+      damageSupportSeconds:20,tournamentMilestoneBonus:15,prestigeSynergyBonus:10,
+      chanceReferences:{damage:{mode:'preTeam',totals:[135,109,48,0]}}};
     const scores = {};
     for (const id of Object.keys(expectedPercent)) {
       const team = [id,...supports].map((id,i) => ({id,level:5000,tile:i===0?'damage':'normal'}));

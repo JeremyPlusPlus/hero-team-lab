@@ -18,7 +18,7 @@ const capturedAscensions = {defaultMilestoneLevel:5,heroSynergyDefault:25,heroSy
 const legacyExperienceSkills = {experienceVeteranSuperChance:106.2,experienceVeteranShareChance:258,
   experienceVeteranSuperAmountPerStack:16.3,experienceArcherBonus:0,experienceBallistaBonus:0,experienceBallistaMasteryPerStack:0};
 const neutral = {experienceLeveler: 0, experienceStyle: 'none', experienceAttacker: 'self',
-  milestoneScale: 1, synergyScale: 1, accountSynergyBoosts: false, grandMaster: false, snowFort: false,
+  tournamentMilestoneBonus:0, prestigeSynergyBonus:0, milestoneScale: 1, synergyScale: 1, accountSynergyBoosts: false, grandMaster: false, snowFort: false,
   damageSkills: false, damageSupportSkills: false, goldSkills: false, experienceVeteranStacks: 0,
   experienceBaseRankXp: 100, baseOverflow: 0, overflowRate: 5,...legacyExperienceSkills};
 const observed = {rankBonus: 66000000, superChance: 300, ultraChance: 300};
@@ -340,21 +340,21 @@ test('the confirmed default XP reference captures Archer at 5000 with all ten Gr
   assert.equal(reference.team[1].id,'archer');
   assert.equal(reference.team[1].level,5000);
   assert.ok(reference.team.every((hero,index)=>index===1||hero.level===15000));
-  const normal=E.evaluate(reference.team,{...capturedAscensions,synergyEvent:true,grandMaster:true});
+  const normal=E.evaluate(reference.team,{...capturedAscensions,milestoneScale:1.875*1.25,tournamentMilestoneBonus:0,grandMaster:true});
   assert.equal(normal.style.count,10);
   const bonuses=normal.heroes[1].bonuses;
   near(reference.rankFlat,bonuses['Rank Exp']||0,'normal ten-GM flat Rank XP');
   near(reference.rankMultiplier,bonuses['Rank Exp Multiplier']??1,'normal ten-GM Rank XP multiplier');
   near(reference.modeledSuperChance,bonuses['Super Exp Chance']||0,'ordinary team XP includes the same Veteran skill once');
-  const skillsOff=E.evaluate(reference.team,{...capturedAscensions,synergyEvent:true,grandMaster:true,experienceSkills:false});
+  const skillsOff=E.evaluate(reference.team,{...capturedAscensions,milestoneScale:1.875*1.25,tournamentMilestoneBonus:0,grandMaster:true,experienceSkills:false});
   near(reference.modeledSuperChance-(skillsOff.heroes[1].bonuses['Super Exp Chance']||0),178,
     'Veteran contributes the rounded chance from 865 Skill Power');
   near(reference.modeledUltraChance,bonuses['Ultra Exp Chance']||0,'GM reference has no Factory personal Ultra chance');
   const captured=E.captureExperienceReference(reference.team,
-    {...capturedAscensions,synergyEvent:true,experienceLeveler:1,experienceAttacker:'self',experienceCaptureGrandMaster:true},
+    {...capturedAscensions,milestoneScale:1.875*1.25,tournamentMilestoneBonus:0,experienceLeveler:1,experienceAttacker:'self',experienceCaptureGrandMaster:true},
     {rankBonus:66000000,superChance:260,ultraChance:450},reference.label);
   assert.equal(JSON.stringify(captured),JSON.stringify(reference));
-  const current=E.evaluate(reference.team,{synergyEvent:true,experienceLeveler:1,experienceStyle:'expFactory',
+  const current=E.evaluate(reference.team,{milestoneScale:1.875*1.25,tournamentMilestoneBonus:0,experienceLeveler:1,experienceStyle:'expFactory',
     experienceAttacker:'self',experienceCaptureGrandMaster:true});
   assert.equal(current.style.count,9,'capture-only GM flag does not change ordinary leveling play');
   assert.equal(current.experiencePlan.styleId,'expFactory');
@@ -365,7 +365,7 @@ test('only the exact old built-in XP reference upgrades to the confirmed ten-GM 
   const oldLabel='Archer 1,500 + Wizard/Viking · supports 15,000 · Exp Factory · event on · Veteran 100 stacks';
   // Replay the stored measurement from the previous release.
   const old={...E.captureExperienceReference(previous,
-    {...capturedAscensions,...legacyExperienceSkills,experienceLeveler:1,experienceStyle:'expFactory',experienceAttacker:'self',synergyEvent:true},observed,oldLabel),
+    {...capturedAscensions,...legacyExperienceSkills,experienceLeveler:1,experienceStyle:'expFactory',experienceAttacker:'self',milestoneScale:1.875*1.25,tournamentMilestoneBonus:0},observed,oldLabel),
     rankFlat:153.4326273210939,modeledSuperChance:220.01931970234375,modeledUltraChance:448.81474860039094};
   const upgraded=E.upgradeExperienceReference(old);
   assert.equal(JSON.stringify(upgraded),JSON.stringify(E.defaultExperienceReference()));
@@ -399,7 +399,9 @@ test('the earlier ten-GM built-in reference upgrades Veteran contributions witho
 
 test('the earlier level-1500 Archer comparison remains reproducible with its explicitly captured reference', () => {
   const E = load(), {previous,suggested} = archerTeams();
-  const config = {...capturedAscensions,...legacyExperienceSkills,experienceLeveler:1,experienceStyle:'auto',experienceAttacker:'best',synergyEvent:true};
+  // That capture predates the new 15k unlocks. Replay the old 10k milestone ceiling.
+  for (const slot of [...previous,...suggested]) slot.level=Math.min(10000,slot.level);
+  const config = {...capturedAscensions,...legacyExperienceSkills,experienceLeveler:1,experienceStyle:'auto',experienceAttacker:'best',milestoneScale:1.875*1.25,tournamentMilestoneBonus:0};
   const reference = E.captureExperienceReference(previous,config,observed,'Previous Archer team');
   const settings = {...config,experienceReference:reference};
   const before = E.evaluate(previous,settings), after = E.evaluate(suggested,settings);

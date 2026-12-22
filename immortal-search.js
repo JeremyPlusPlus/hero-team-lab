@@ -244,7 +244,7 @@
     const dealers=allowed.filter(id=>engine.immortal.canDamage(id,config));
     const supportIds=allowed.filter(id=>!dealers.includes(id));
     const dealerOrder=[...dealers,...supportIds];
-    const critChances=new Set(['Crit Chance','Super Crit Chance','Ultra Crit Chance']);
+    const critChances=new Set(['Crit Chance','Super Crit Chance','Ultra Crit Chance','Divine Crit Chance']);
     const addsCrit=effect=>critChances.has(engine.canonicalType(effect.type,settings));
     for (const id of new Set([...allowed,...fixed.map(slot=>slot.id)])) {
       const hero=heroById.get(id);

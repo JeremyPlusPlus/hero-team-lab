@@ -17,7 +17,7 @@ function load(heroes, immortal = false) {
 }
 const slot = (id,tile='normal',level=25,locked=false)=>({id,tile,level,locked});
 const milestone = (type,value,global=true)=>({type,value,global,level:1});
-const plain = {milestoneScale:1,synergyScale:1,grandMaster:false,accountSynergyBoosts:false,snowFort:false,
+const plain = {tournamentMilestoneBonus:0, prestigeSynergyBonus:0, milestoneScale:1,synergyScale:1,grandMaster:false,accountSynergyBoosts:false,snowFort:false,
   mapAttackSpeed:0,mapMastery:0,goldHero:0,damageHero:0,goldSkills:false,damageSkills:false,damageSupportSkills:false,
   baseOverflow:0,overflowRate:5};
 const reference = (totals,contributions=totals.map(()=>0),mode='preTeam',extraOverflow=0)=>({
@@ -26,12 +26,80 @@ function near(actual,expected,label='') {
   assert.ok(Number.isFinite(actual),`${label}: nonfinite ${actual}`);
   assert.ok(Math.abs(actual-expected)<=1e-10*Math.max(1,Math.abs(expected)),`${label}: ${actual} vs ${expected}`);
 }
+// Independent forward expansion of every exclusive outcome through Ultra.
+function expectedDamage(crit,superChance,ultra) {
+  const p=[crit,superChance,ultra].map(v=>Math.min(v/100,1));
+  const [c,s,u]=[crit,superChance,ultra].map((v,i)=>(i===0?2:3)*(1+.05*Math.max(0,v-100)));
+  return ((1-p[0])+p[0]*c*(1-p[1])+p[0]*p[1]*c*s*(1-p[2])+p[0]*p[1]*p[2]*c*s*u)/18;
+}
 function check(E,team,settings,focus,expected) {
   const result=E.evaluate(team,settings);
   near(result.metrics[focus],expected,`${focus} detailed`);
   near(E.makeScorer(settings,focus,team)(team),expected,`${focus} compiled`);
   return result;
 }
+
+test('Divine branches retain earlier tiers, and only successful Ultra payouts can roll Divine',()=>{
+  const E=load([{id:'a'}]), team=[slot('a')];
+  const amounts={superAmount:2,ultraAmount:3,divineAmount:4};
+  const account={...amounts,superChance:50,ultraChance:40,divineChance:25};
+  const gold={...reference([50,40,25]),...amounts};
+  const damage={...reference([80,50,40,25]),...amounts};
+  const s={...plain,baseEnergy:1,accountExperience:account,accountEnergy:account,chanceReferences:{gold,damage}};
+  // Exclusive payouts are 1, 6, 54 and 648. Only 5% of kills reach Divine.
+  const mean=.5+.3*6+.15*54+.05*648;
+  for(const focus of ['experience','energy','powerMageEnergy','gold']) check(E,team,s,focus,mean/9);
+  check(E,team,s,'damage',(.2+.8*2*mean)/18);
+  const mimic=check(E,team,{...s,goldMimicFarming:true,goldMimicGoldBonus:0},'gold',30*mean).heroes[0].goldSkill.mimic;
+  near(mimic.ultraProbability,.15);
+  near(mimic.divineProbability,.05);
+  near(mimic.divinePayout,30*648);
+  const xp={...s,experienceLeveler:0,experienceStyle:'none',experienceAttacker:'self',experienceSkills:false};
+  const result=check(E,team,xp,'experience',mean/9);
+  const row=E.compareExperienceAttackers(result).rows[0];
+  near(row.divineProbability,.05);
+  near(row.divineAmountFactor,4);
+  for(const tier of [0,1,2]) {
+    const totals=[100,100,100,400]; totals[tier]=0;
+    const noDivine={...s,chanceReferences:{damage:reference(totals)}};
+    check(E,team,noDivine,'damage',[1,2,6][tier]/18);
+  }
+});
+
+test('Divine overflow applies once per tier and personal amounts follow the selected killer',()=>{
+  const E=load([{id:'a'},{id:'b'}]),team=[slot('a'),slot('b')];
+  const account={superChance:110,ultraChance:120,divineChance:130,superAmount:1,ultraAmount:1,divineAmount:2};
+  const s={...plain,baseEnergy:1,accountEnergy:account,accountExperience:account,
+    chanceReferences:{gold:{...reference([110,120,130]),divineAmount:2},damage:{...reference([100,110,120,130]),divineAmount:2}},
+    goldGameProfile:{heroChances:{},heroAmounts:{b:{super:2,ultra:3}},milestoneTilePercent:20,synergyTilePercent:10},
+    damageCritAmounts:{b:{normal:4,super:2,ultra:3}}};
+  const payout=1.5*2*2.5*3*2;
+  for (const focus of ['energy','powerMageEnergy','experience','gold','damage']) check(E,team,s,focus,payout);
+  for (const [focus,key,scale] of [['gold','goldHero',6],['damage','damageHero',24]]) {
+    const config={...s,[key]:'best',snowFort:true};
+    check(E,team,config,focus,payout*scale);
+    const placed=E.optimizePlacements(team,config,focus);
+    assert.equal(placed.team[1].tile,focus==='gold'?'killGold':'damage');
+    check(E,placed.team,config,focus,payout*scale*25.75);
+  }
+});
+
+test('a captured Divine chance subtracts the original team once in the optimizer and receipt',()=>{
+  const E=load([{id:'a'},{id:'b',milestones:['Gold','Crit','Exp'].map(label=>milestone('Divine '+label+' Chance',10))}]);
+  const team=[slot('a'),slot('b')], baseline=[slot('a')];
+  for (const [focus,totals] of [['damage',[100,100,100,25]],['gold',[100,100,25]]]) {
+    const ref=E.captureChanceReference(team,plain,focus,totals);
+    assert.equal(ref.contributions.at(-1),10);
+    const s={...plain,chanceReferences:{[focus]:ref}};
+    check(E,team,s,focus,1.5);
+    check(E,baseline,s,focus,1.3);
+  }
+  const xp={...plain,experienceLeveler:0,experienceStyle:'none',experienceAttacker:'self',experienceSkills:false};
+  xp.experienceReference=E.captureExperienceReference(team,xp,{rankBonus:0,superChance:100,ultraChance:100,divineChance:25});
+  assert.equal(xp.experienceReference.modeledDivineChance,10);
+  check(E,team,xp,'experience',1.5);
+  check(E,baseline,xp,'experience',1.3);
+});
 function brutePlacements(E,team,settings,focus) {
   const tiles=['normal','milestone','synergy','skill',focus==='gold'?'killGold':'damage'];
   let best=-Infinity;
@@ -52,14 +120,14 @@ test('Damage and Buff swap use the selected hero’s innate crit and saved ranks
   const pre=reference([95,98,99]),damageCritRanks={assassin:{normal:4,super:3,ultra:5}};
   for (const [focus,damageSupportMode] of [['damage','all'],['damageBuffSwap','debuffs']]) {
     const s={...plain,damageSupportMode,damageCritRanks,chanceReferences:{[focus]:pre}};
-    check(E,team,s,'damage',1.45);
-    check(E,team,{...s,damageHero:1},'damage',1);
+    check(E,team,s,'damage',1.2*1.05*1.2);
+    check(E,team,{...s,damageHero:1},'damage',expectedDamage(96,98,99));
     const captured=E.captureChanceReference(team,s,focus,[104,101,104]);
-    assert.deepEqual(Array.from(captured.contributions),[9,3,5]);
+    assert.deepEqual(Array.from(captured.contributions),[9,3,5,0]);
     assert.equal(captured.captureSettings.damageCritRanks.assassin.ultra,5);
     const replay={...s,chanceReferences:{[focus]:captured}};
-    check(E,team,replay,'damage',1.45);
-    check(E,team,{...replay,damageHero:1},'damage',1);
+    check(E,team,replay,'damage',1.2*1.05*1.2);
+    check(E,team,{...replay,damageHero:1},'damage',expectedDamage(96,98,99));
     const tiles=E.optimizePlacements(team,{...s,snowFort:true},'damage');
     near(tiles.score,E.evaluate(tiles.team,{...s,snowFort:true}).metrics.damage,'fixed-team tile scorer');
   }
@@ -69,13 +137,13 @@ test('Gold and Damage count only the excess above each separate tier cap',()=>{
   const E=load([{id:'a',milestones:[milestone('Super Gold Chance',30),milestone('Ultra Gold Chance',10),
     milestone('Crit Chance',30),milestone('Super Crit Chance',20),milestone('Ultra Crit Chance',15)]}]);
   const team=[slot('a')],settings={...plain,chanceReferences:{gold:reference([90,300]),damage:reference([50,150,90])}};
-  check(E,team,settings,'gold',1+(20+210)*.05);
-  check(E,team,settings,'damage',1+(0+70+5)*.05);
+  check(E,team,settings,'gold',2*11.5);
+  check(E,team,settings,'damage',expectedDamage(80,170,105));
   const gold=E.chanceDetailsFor(E.evaluate(team,settings).heroes[0].bonuses,E.settingsFor(settings),'gold');
-  assert.deepEqual(Array.from(gold.totals),[120,310]);
-  assert.deepEqual(Array.from(gold.excess),[20,210]);
+  assert.deepEqual(Array.from(gold.totals),[120,310,0]);
+  assert.deepEqual(Array.from(gold.excess),[20,210,0]);
   const damage=E.chanceDetailsFor(E.evaluate(team,settings).heroes[0].bonuses,E.settingsFor(settings),'damage');
-  assert.deepEqual(Array.from(damage.totals),[80,170,105]);
+  assert.deepEqual(Array.from(damage.totals),[80,170,105,0]);
   assert.equal(damage.belowCap,true);
 });
 
@@ -84,25 +152,25 @@ test('confirmed undeployed Gold and Damage totals retain their exact cap headroo
     {id:'cap',milestones:[milestone('Super Gold Chance',50),milestone('Ultra Gold Chance',50),milestone('Ultra Crit Chance',52)]},
     {id:'excess',milestones:[milestone('Super Gold Chance',51),milestone('Ultra Gold Chance',51),milestone('Ultra Crit Chance',53)]}]);
   const references=E.defaultChanceReferences();
-  assert.deepEqual(Array.from(references.gold.totals),[50,50]);
-  assert.deepEqual(Array.from(references.damage.totals),[135,109,48]);
-  assert.deepEqual(Array.from(references.damageBuffSwap.totals),[135,109,48]);
+  assert.deepEqual(Array.from(references.gold.totals),[50,50,0]);
+  assert.deepEqual(Array.from(references.damage.totals),[135,109,48,0]);
+  assert.deepEqual(Array.from(references.damageBuffSwap.totals),[135,109,48,0]);
   const settings={...plain,chanceReferences:references};
-  check(E,[slot('empty')],settings,'gold',1);
-  check(E,[slot('empty')],settings,'damage',3.2);
+  check(E,[slot('empty')],settings,'gold',(.5+.25*3+.25*9)/9);
+  check(E,[slot('empty')],settings,'damage',expectedDamage(135,109,48));
   check(E,[slot('cap')],settings,'gold',1);
-  check(E,[slot('cap')],settings,'damage',3.2);
-  check(E,[slot('excess')],settings,'gold',1.1);
-  check(E,[slot('excess')],settings,'damage',3.25);
+  check(E,[slot('cap')],settings,'damage',2.75*1.45);
+  check(E,[slot('excess')],settings,'gold',1.05**2);
+  check(E,[slot('excess')],settings,'damage',2.75*1.45*1.05);
 });
 
 test('explicit chance contexts replace the legacy overflow pool and include only their own extra overflow',()=>{
   const E=load([{id:'a'}]),team=[slot('a')];
   for(const [focus,totals] of [['gold',[300,300]],['damage',[300,300,300]]]) {
-    const excess=totals.length*200;
+    const multiplier=5**totals.length;
     const settings={...plain,baseOverflow:100000,overflowRate:2,chanceReferences:{[focus]:reference(totals)}};
-    check(E,team,settings,focus,1+excess*.02);
-    check(E,team,{...settings,chanceReferences:{[focus]:reference(totals,undefined,'preTeam',80)}},focus,1+.8+excess*.02);
+    check(E,team,settings,focus,multiplier);
+    check(E,team,{...settings,chanceReferences:{[focus]:reference(totals,undefined,'preTeam',80)}},focus,1.8*multiplier);
   }
 });
 
@@ -115,11 +183,11 @@ test('a recorded deployed lineup reproduces its displayed totals and candidate c
     ['gold',[300,300],[30,40],[45,69]],['damage',[300,300,300],[20,30,40],[35,59,50]]]) {
     const captured=E.captureChanceReference(team,plain,focus,{totals,extraOverflow:0},'Observed team');
     assert.equal(captured.mode,'recorded');
-    assert.deepEqual(Array.from(captured.contributions),oldAdded);
+    assert.deepEqual(Array.from(captured.contributions),[...oldAdded,0]);
     const snapshot=JSON.stringify(captured),settings={...plain,chanceReferences:{[focus]:captured}};
-    const baseline=1+totals.length*200*.05;
+    const baseline=11**totals.length;
     check(E,team,settings,focus,baseline);
-    check(E,candidate,settings,focus,baseline+newAdded.reduce((sum,value,index)=>sum+value-oldAdded[index],0)*.05);
+    check(E,candidate,settings,focus,newAdded.reduce((product,value,index)=>product*(11+.05*(value-oldAdded[index])),1));
     const score=E.makeScorer(settings,focus,team);
     for(const roster of [team,candidate,team,candidate]) near(score(roster),E.evaluate(roster,settings).metrics[focus],'reused frozen reference');
     assert.equal(JSON.stringify(captured),snapshot);
@@ -135,13 +203,13 @@ test('personal and support damage skills retain their separate Crit, Super and U
     damageSupportTitanSuperCritChance:7,damageSupportTitanUltraCritChance:18,damageSupportTitanSuperCritDamage:0,damageSupportTitanUltraCritDamage:0,
     damageSupportBattlemageCritChance:6,damageSupportBattlemageUltraCritChancePerStack:5,
     chanceReferences:{damage:reference([90,80,70])}};
-  const normal=check(E,team,settings,'damage',1.3);
+  const normal=check(E,team,settings,'damage',expectedDamage(99,96,106));
   const stats=E.chanceDetailsFor(normal.heroes[0].bonuses,E.settingsFor(settings),'damage');
-  assert.deepEqual(Array.from(stats.totals),[99,96,106]);
+  assert.deepEqual(Array.from(stats.totals),[99,96,106,0]);
   const tiled=team.map(hero=>({...hero,tile:'skill'}));
-  check(E,tiled,settings,'damage',1.7);
+  check(E,tiled,settings,'damage',expectedDamage(100.8,99.2,113.2));
   // The first Titan supplies the support skill; another copy does not add it again.
-  check(E,[...team,slot('titan','skill')],settings,'damage',1.3);
+  check(E,[...team,slot('titan','skill')],settings,'damage',expectedDamage(99,96,106));
 });
 
 test('Dicemaster averages excess after each roll crosses the cap, including the maximum-roll probability',()=>{
@@ -151,10 +219,14 @@ test('Dicemaster averages excess after each roll crosses the cap, including the 
     damageDicemasterUltraCritMin:0,damageDicemasterUltraCritMax:104,damageDicemasterMaxRollChance:25,
     chanceReferences:{damage:reference([135,109,48])}};
   const expectedExcess=(high,p)=>p*Math.max(0,high-52)+(1-p)*Math.max(0,high-52)**2/(2*high);
-  const normal=check(E,team,settings,'damage',1+(44+expectedExcess(104,.25))*.05);
-  near(normal.metrics.damage,4.3375,'expected overflow differs from overflow of the average roll');
+  const weighted=(high,p)=>{
+    const excess=expectedExcess(high,p), proc=(48+high*(p+(1-p)/2)-excess)/100;
+    return 2.75*1.45*((1-proc)/3+proc+excess*.05);
+  };
+  const normal=check(E,team,settings,'damage',weighted(104,.25));
+  near(normal.heroes[0].overflow.damage,weighted(104,.25)/((.0975/3)+.9025),'conditional overflow multiplier');
   const skillTeam=[slot('dicemaster','skill')];
-  const skillExpected=1+(44+expectedExcess(124.8,.3))*.05;
+  const skillExpected=weighted(124.8,.3);
   check(E,skillTeam,settings,'damage',skillExpected);
   const optimized=E.optimizePlacements(team,settings,'damage');
   assert.equal(optimized.team[0].tile,'skill');
@@ -173,10 +245,9 @@ test('the Damage roll slider sets all three ordinary Dice rolls and applies each
     const scale = tile === 'skill' ? 1.2 : 1, mastery = .25 * scale;
     const normal = ranges.map(([low, high]) => scale * (low + (high - low) * percent / 100));
     const maximum = ranges.map(([, high]) => high * scale);
-    const excess = normal.reduce((sum, value, index) => sum
-      + (1 - mastery) * Math.max(0, background[index] + value - 100)
-      + mastery * Math.max(0, background[index] + maximum[index] - 100), 0);
-    const result = check(E, [slot('dicemaster', tile)], {...settings, damageRollPercent:percent}, 'damage', 1 + .05 * excess);
+    const branch = values=>expectedDamage(...values.map((value,i)=>value+background[i]));
+    const expected=(1-mastery)*branch(normal)+mastery*branch(maximum);
+    const result = check(E, [slot('dicemaster', tile)], {...settings, damageRollPercent:percent}, 'damage', expected);
     const types = ['Crit Chance', 'Super Crit Chance', 'Ultra Crit Chance'];
     types.forEach((type, i) => near(result.heroes[0].damageSkill.chanceByType[type], (1 - mastery) * normal[i] + mastery * maximum[i], type));
   }
@@ -186,11 +257,11 @@ test('Sovereign skill chance is capped separately and never enters Crusader gene
   const E=load([{id:'crusader'},{id:'sovereign'}]),team=[slot('crusader'),slot('sovereign')];
   const settings={...plain,snowFort:true,goldSkills:true,goldSovereignChance:20,goldSovereignAmount:25,
     goldCrusaderBonus:200,goldCrusaderMastery:0,goldCrusaderAttacks:1,chanceReferences:{gold:reference([70,300])}};
-  const normal=check(E,team,settings,'gold',1.25*11+1);
+  const normal=check(E,team,settings,'gold',(.1/9+.9*1.25*11)+1);
   near(normal.heroes[0].goldSkill.attackGold,1,'generated payout');
-  const tiled=check(E,[team[0],{...team[1],tile:'skill'}],settings,'gold',1.3*11+1);
+  const tiled=check(E,[team[0],{...team[1],tile:'skill'}],settings,'gold',(.06/9+.94*1.3*11)+1);
   near(tiled.heroes[0].goldSkill.attackGold,1,'generated payout unaffected by chance context');
-  const other=check(E,team,{...settings,chanceReferences:{gold:reference([300,300])}},'gold',1.25*22+1);
+  const other=check(E,team,{...settings,chanceReferences:{gold:reference([300,300])}},'gold',1.25*12*11+1);
   near(other.heroes[0].goldSkill.attackGold,1,'only kill payout uses Gold spillover');
 });
 
@@ -224,7 +295,7 @@ test('team search prefers multiplicative rewards over chance already diluted by 
     const team=[slot('attacker'),slot('chance')],settings={...plain,chanceReferences:{[focus]:reference(totals)}};
     const optimized=E.optimizeTeam(team,settings,focus,['chance','amount']);
     assert.deepEqual(Array.from(optimized.team,hero=>hero.id),['attacker','amount']);
-    check(E,optimized.team,settings,focus,1.2*(1+totals.length*200*.05));
+    check(E,optimized.team,settings,focus,1.2*(11**totals.length));
   }
 });
 
@@ -237,7 +308,7 @@ test('capture uses the currently selected best attacker under the active chance 
     const settings={...legacy,chanceReferences:{[focus]:reference(totals)}};
     const captured=E.captureChanceReference(team,settings,focus,totals,'Best current attacker');
     assert.equal(captured.attackerIndex,1);
-    assert.deepEqual(Array.from(captured.contributions),totals.map(()=>0));
+    assert.deepEqual(Array.from(captured.contributions),[...totals,0].map(()=>0));
   }
 });
 
@@ -246,13 +317,13 @@ test('regular Damage and buff-swap Damage keep independent chance contexts',()=>
   const settings={...plain,damageSupportSkills:true,damageSupportTitanSuperCritChance:20,damageSupportTitanUltraCritChance:10,
     damageSupportTitanSuperCritDamage:0,damageSupportTitanUltraCritDamage:0,
     chanceReferences:{damage:reference([300,300,300]),damageBuffSwap:reference([90,90,90])}};
-  check(E,team,settings,'damage',31+30*.05);
-  check(E,team,{...settings,damageSupportMode:'debuffs'},'damage',1);
+  check(E,team,settings,'damage',11*12*11.5);
+  check(E,team,{...settings,damageSupportMode:'debuffs'},'damage',expectedDamage(90,90,90));
   const captured=E.captureChanceReference(team,settings,'damageBuffSwap',[90,90,90],'Buff swap');
-  assert.deepEqual(Array.from(captured.contributions),[0,0,0],'capture excludes timed support skills removed in buff swap');
+  assert.deepEqual(Array.from(captured.contributions),[0,0,0,0],'capture excludes timed support skills removed in buff swap');
 });
 
-test('Gold and Damage references do not affect XP, Energy, rankings or Immortal scoring',()=>{
+test('Gold and Damage references affect their own focus and Gold support ranks only',()=>{
   const E=load(undefined,true),team=[slot('archer','normal',1500),slot('veteran','skill',15000),slot('titan','normal',15000)];
   const settings={...plain,snowFort:true,experienceLeveler:0,experienceAttacker:'self',experienceStyle:'expFactory'};
   const references={gold:reference([300,400]),damage:reference([500,600,700]),damageBuffSwap:reference([200,300,400])};
@@ -260,7 +331,8 @@ test('Gold and Damage references do not affect XP, Energy, rankings or Immortal 
   for(const focus of ['experience','energy','powerMageEnergy']) near(withReferences.metrics[focus],baseline.metrics[focus],`${focus} isolation`);
   const rankings=E.rankMilestoneSupport(settings,{level:15000,grandMasterCount:0});
   const calibratedRankings=E.rankMilestoneSupport({...settings,chanceReferences:references},{level:15000,grandMasterCount:0});
-  assert.equal(JSON.stringify(calibratedRankings),JSON.stringify(rankings),'rankings retain their separate comparison references');
+  assert.notEqual(calibratedRankings.baseline.gold,rankings.baseline.gold);
+  for(const focus of ['experience','energy','damage']) near(calibratedRankings.baseline[focus],rankings.baseline[focus]);
   const config={mode:'ranged',baseCritChance:50,baseSuperChance:70,baseUltraChance:90};
   const before=E.immortal.evaluate(team,plain,config),after=E.immortal.evaluate(team,{...plain,chanceReferences:references},config);
   near(after.score,before.score,'Immortal damage');
@@ -278,6 +350,6 @@ test('invalid chance references fall back to legacy and pre-team contexts cannot
       check(E,team,settings,focus,2.5);
     }
     const normalized=E.normalizeChanceReference({...valid,contributions:totals.map(()=>999)},focus);
-    assert.deepEqual(Array.from(normalized.contributions),totals.map(()=>0));
+    assert.deepEqual(Array.from(normalized.contributions),[...totals,0].map(()=>0));
   }
 });

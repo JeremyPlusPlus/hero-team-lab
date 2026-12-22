@@ -120,7 +120,7 @@ test('suggestions for real heroes agree with the full Immortal evaluator in ever
   for (const file of ['data.js','engine.js','immortal-data.js','immortal.js','immortal-search.js']) {
     vm.runInContext(fs.readFileSync(path.join(root,file),'utf8'),context);
   }
-  const E = window.HeroEngine, settings = {synergyEvent:true};
+  const E = window.HeroEngine, settings = {};
   const team = ['wizard','champion','ranger','witch','champion','ranger','druid']
     .map((id,i)=>slot(id,10000+i*50,i===0,i<3?'milestone':i<6?'synergy':'skill'));
   const allowed = ['champion','wizard','witch','druid','ranger','deadeye'];
@@ -228,7 +228,7 @@ test('real Immortal scorers honor an explicit custom XP trio and evaluator parit
     vm.runInContext(fs.readFileSync(path.join(root,file),'utf8'),context);
   }
   const E=window.HeroEngine,team=['archer','wizard','ranger','champion'].map((id,i)=>slot(id,15000,i===0));
-  const settings={snowFort:false,synergyEvent:true,requiredHeroes:xpHeroes};
+  const settings={snowFort:false,requiredHeroes:xpHeroes};
   for (const mode of modes) {
     const config=damageConfig(mode),result=E.optimizeImmortalTeam(team,settings,config,['champion','wizard','ranger']);
     for (const id of xpHeroes) assert.ok(result.team.some(hero=>hero.id===id),mode+' requires '+id);
@@ -270,7 +270,7 @@ test('Ranged and Mage team and tile searches prefer attack frequency and use DPS
   for(const file of ['engine.js','immortal-data.js','immortal.js','immortal-search.js']) {
     vm.runInContext(fs.readFileSync(path.join(root,file),'utf8'),ctx);
   }
-  const E=window.HeroEngine, s={grandMaster:false,synergyEvent:false,mapAttackSpeed:0,snowFort:true,
+  const E=window.HeroEngine, s={grandMaster:false,tournamentMilestoneBonus:0,mapAttackSpeed:0,snowFort:true,
     milestoneScale:1,damageTile:1e7,damageSkills:false,damageSupportSkills:false};
   for(const [mode,slow,fast,betterFast] of [['ranged','hunter','ballista','archer'],['mage','witch','apprentice','battlemage']]) {
     const cfg={mode,buffTeam:'warlock',priority:'attacks'},team=[slot(slow,1)],allowed=[slow,fast,betterFast];
@@ -313,6 +313,28 @@ test('a Wizard can win the Ranged hit-rate search even when its slot costs attac
   assert.equal(E.immortal.evaluate(hits.team,s,cfg).totalHitRate,hits.totalHitRate);
 });
 
+test('an unlocked Divine milestone can change the best Immortal attacker without sacrificing Ultra coverage',()=>{
+  const window={HERO_DATA:{meta:{statAliases:{}},heroes:['hunter','archer'].map(id=>({
+    id,name:id,synergies:[],observedBaseStats:{damage:id==='hunter'?200:100,attackSpeed:1},
+    milestones:id==='archer'?[{level:20000,type:'Divine Crit Chance',value:10,global:false}]:[]
+  }))}};
+  const ctx=vm.createContext({window});
+  for (const file of ['engine.js','immortal-data.js','immortal.js','immortal-search.js']) {
+    vm.runInContext(fs.readFileSync(path.join(root,file),'utf8'),ctx);
+  }
+  const E=window.HeroEngine,settings={snowFort:false,grandMaster:false,milestoneScale:1,
+    tournamentMilestoneBonus:15,damageSkills:false,damageSupportSkills:false};
+  const config={...damageConfig('ranged'),baseCritChance:100,baseSuperChance:100,baseUltraChance:100,baseDivineChance:0};
+  for (const level of [10000,15000,19999,20000,25000]) {
+    const result=E.optimizeImmortalTeam([slot('hunter',level)],settings,config);
+    const replay=E.immortal.evaluate(result.team,settings,config);
+    assert.equal(result.team[0].id,level<20000?'hunter':'archer');
+    assert.equal(result.divineHitsPerSecond,level<20000?0:.12);
+    assert.equal(result.lowestPassiveUltraProbability,1);
+    assert.equal(result.score,replay.score);
+  }
+});
+
 test('each Ranged priority seeks guaranteed passive Ultra, then its chosen objective, with a best-chance fallback',()=>{
   const window={HERO_DATA:{meta:{statAliases:{}},heroes:[
     ['hunter',2,1,100],['archer',2,1e10,80],['ballista',3,100,0]
@@ -323,7 +345,7 @@ test('each Ranged priority seeks guaranteed passive Ultra, then its chosen objec
     vm.runInContext(fs.readFileSync(path.join(root,file),'utf8'),ctx);
   }
   const E=window.HeroEngine, team=[slot('archer',1)], s={grandMaster:false,snowFort:false,
-    synergyEvent:false,milestoneScale:1,damageSkills:false,damageSupportSkills:false};
+    tournamentMilestoneBonus:0,milestoneScale:1,damageSkills:false,damageSupportSkills:false};
   const cfg={mode:'ranged',buffTeam:'warlock',baseCritChance:100,baseSuperChance:100,baseUltraChance:0};
   for (const priority of ['hits','attacks','damage']) {
     const all=E.optimizeImmortalTeam(team,s,{...cfg,priority});
@@ -379,7 +401,7 @@ test('Skill, Melee and Mage suggestions preserve a locked attacker and seek its 
   for (const file of ['engine.js','immortal-data.js','immortal.js','immortal-search.js']) {
     vm.runInContext(fs.readFileSync(path.join(root,file),'utf8'),ctx);
   }
-  const E=window.HeroEngine,settings={snowFort:false,grandMaster:false,milestoneScale:1,damageSupportSkills:false,damageSkills:false};
+  const E=window.HeroEngine,settings={snowFort:false,grandMaster:false,milestoneScale:1,tournamentMilestoneBonus:0,damageSupportSkills:false,damageSkills:false};
   for (const [mode,attacker,priorities] of [
     ['skill','champion',['damage']],['melee','champion',['strikes','damage']],['mage','wizard',['attacks','hits','damage']]
   ]) {
@@ -401,7 +423,7 @@ test('Ranged search keeps nine scoring attackers when class milestones can cover
   for (const file of ['data.js','engine.js','immortal-data.js','immortal.js','immortal-search.js']) {
     vm.runInContext(fs.readFileSync(path.join(root,file),'utf8'),ctx);
   }
-  const E=window.HeroEngine,settings={synergyEvent:true},cfg={mode:'ranged',buffTeam:'warlock',priority:'hits'};
+  const E=window.HeroEngine,settings={},cfg={mode:'ranged',buffTeam:'warlock',priority:'hits'};
   const team=['sniper','sniper','sniper','forester','forester','warden','wizard','warden','warden','forester']
     .map((id,i)=>slot(id,15000,false,i<3?'milestone':i<6?'synergy':i<9?'skill':'damage'));
   const before=E.immortal.evaluate(team,settings,cfg);

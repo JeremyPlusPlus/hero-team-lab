@@ -8,12 +8,12 @@ const vm = require('node:vm');
 
 const root = path.resolve(__dirname, '..');
 const reviewDir = path.join(__dirname, 'synergy-review');
-const outputDir = path.join(root, 'outputs', 'synergy-audit-2026-11-04');
 const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8'));
 const calibration = readJson(path.join(reviewDir, 'calibration.json'));
 const context = vm.createContext({window: {}});
 for (const file of ['data.js', 'engine.js']) vm.runInContext(fs.readFileSync(path.join(root, file), 'utf8'), context);
 const E = context.window.HeroEngine, D = context.window.HERO_DATA;
+const outputDir = path.join(root, 'outputs', 'synergy-audit-' + D.meta.gameUpdate.version);
 const heroMap = new Map(D.heroes.map(hero => [hero.id, hero]));
 const batches = fs.readdirSync(reviewDir).filter(name => /^batch-\d+\.json$/.test(name)).sort()
   .map(name => ({name, data: readJson(path.join(reviewDir, name))}));
@@ -44,8 +44,10 @@ function teamFor(required, count, ownerTiles = null) {
 function captureSettings(capture) {
   const c = capture.meta.context, m = c.otherSynergyModifiers || calibration;
   const owners = m.ownerSynergyBonusPercent, globals = m.globalSynergyBonusesPercent;
-  return {requirementReduction: 0, maxTier: 9, synergyScale: 1,
-    synergyEvent: c.synergyEvent?.enabled === true, grandMaster: true,
+  // Reproduce each capture with its historical strength and no later upgrades.
+  return {requirementReduction: 0, maxTier: 9, grandMaster: true,
+    tournamentMilestoneBonus: 0, prestigeSynergyBonus: 0,
+    synergyScale: c.synergyEvent?.enabled ? 1 + c.synergyEvent.synergyBonusPercent / 100 : 1,
     synergyGrandMasterStacking: c.grandMasterStacking || calibration.grandMasterStacking,
     snowFort: c.map.name === 'Snow Fort', mapT56: c.map.tier5And6SynergyBonusPercent,
     mapT7: c.map.tier7SynergyBonusPercent, accountSynergyBoosts: true,
@@ -87,7 +89,7 @@ for (const {name, data: capture} of batches) {
         source: `source/synergy-review/${name}`, image: `source/synergy-review/${image.archivePath}`,
         observedSignedValue: observed.signedValue, predictedInCaptureContext: actual.value,
         observedType: observed.type, observedScope: observed.global ? 'Global' : 'Personal', unit: observed.unit,
-        match, differences, grandMasterCount: count, synergyEvent: settings.synergyEvent,
+        match, differences, grandMasterCount: count, synergyEvent: c.synergyEvent?.enabled === true,
         captureSettings: settings, captureContextNotes: capture.meta.contextNotes};
       const key = keyFor(observed.ownerId, record.index);
       if (!evidenceByEffect.has(key)) evidenceByEffect.set(key, []);
@@ -110,8 +112,8 @@ function unitFor(record, evidence) {
 }
 
 const auditSettings = E.settingsFor({...E.defaults, maxTier: 9, requirementReduction: 0,
-  synergyEvent: true, grandMaster: true, grandMasterStacking: 'multiply', synergyGrandMasterStacking: 'multiply',
-  synergyScale: 1, milestoneScale: 2.8125, accountSynergyBoosts: true,
+  prestigeSynergyBonus: 10, grandMaster: true, grandMasterStacking: 'multiply', synergyGrandMasterStacking: 'multiply',
+  synergyScale: 1, accountSynergyBoosts: true,
   tier12Scale: 6.25, tier34Scale: 2.5, heroSynergyDefault: 25, heroSynergyCrusader: 25, heroSynergyWarden: 0,
   synergyGlobalBonus1: 5, synergyGlobalBonus2: 5, synergyGlobalBonus3: 5,
   snowFort: true, mapT56: 115, mapT7: 77});
@@ -168,30 +170,29 @@ for (const [id, index, expected] of [['hunter', 14, 14615], ['rogue', 15, 3303],
 const statusCounts = Object.fromEntries(['Screenshot-consistent', 'Unreviewed', 'Unresolved mismatch']
   .map(status => [status, rows.filter(row => row.reviewStatus === status).length]));
 const output = {
-  metadata: {title: 'Expected Synergy Values — 10 Grand Masters + Synergy Event', asOf: '2026-11-04',
+  metadata: {title: 'Expected Synergy Values — 10 Grand Masters and +10% Prestige', gameVersion: D.meta.gameUpdate.version,
     generatedAt: new Date().toISOString(), generator: 'source/export_synergy_audit.cjs',
-    heroCount: 42, expectedRosterHeroes: 60, missingRosterHeroes: 18, rows: rows.length, effectsPerHero: 16,
+    heroCount: D.heroes.length, rows: rows.length, effectsPerHero: 16,
     captureBatches: batches.length, captureObservations, captureMatches, capturedUniqueEffects: evidenceByEffect.size,
     statusCounts, inferredBaseRows: rows.filter(row => row.baseInferred).length,
     inferredUnitRows: rows.filter(row => row.unitInferred).length,
-    assumptions: {grandMasterCount: 10, synergyEvent: true, eventMilestoneBonusPercent: 25, eventSynergyBonusPercent: 10,
+    assumptions: {grandMasterCount: 10, prestigeSynergyBonusPercent: auditSettings.prestigeSynergyBonus,
       tiles: 'All owners on normal tiles; no synergy tile bonus', map: 'Snow Fort',
       snowFortTier5And6BonusPercent: 115, snowFortTier7BonusPercent: 77,
       globalSynergyBonusesPercent: [5, 5, 5], ownerSynergyBonusPercent: {default: 25, crusader: 25, warden: 0},
-      tier1And2Scale: 6.25, tier3And4Scale: 2.5, permanentMilestoneScale: 2.8125,
+      tier1And2Scale: 6.25, tier3And4Scale: 2.5,
       activation: 'Each row assumes its full owner + prerequisite group is present, preserving repeated hero copies. Filler heroes bring the team to ten Grand Masters.',
       heroLevel: 'Level 0 is used for export evaluation so milestones do not contribute. The listed rank gate describes synergy unlocks, not run level.'},
-    formula: 'Expected = Math.round(base × 1.1^10 × 1.10 event × 1.05^3 × owner factor × tier factor). Owner factor: 1.25 normally and Crusader, 1.00 Warden. Tier factor: I/II 6.25; III/IV 2.5; V/VI 2.15; VII 1.77; VIII/IX 1.',
-    milestoneEventNote: 'The event also boosts milestones by ×1.25 in team scoring; that factor does not multiply synergy values in this audit.',
+    formula: 'Round the magnitude of base × 1.1^10 × 1.10 Prestige × 1.05^3 × owner factor × tier factor, then apply its sign. The owner factor is 1.25 except for Warden at 1.00. Tiers I/II use 6.25, III/IV use 2.5, V/VI use 2.15, VII uses 1.77 and VIII/IX use 1.',
     statusDefinitions: {
       'Screenshot-consistent': 'The active effect matches all archived observations for this owner/group under each capture’s recorded or inferred modifiers; this does not directly verify its unboosted base or every current account assumption.',
       'Unreviewed': 'No screenshot of this owner/group is archived. This is a prediction from the current spreadsheet-derived record.',
       'Unresolved mismatch': 'At least one archived observation still differs under its capture context. The existing record is retained and should be checked.'},
-    caveats: ['Coverage is the 42 heroes available in the app. Eighteen of the stated 60-hero roster are not yet included.',
+    caveats: ['The audit covers all 42 heroes in the reviewed game build.',
       'Each row shows one owner’s emitted synergy value, not the combined team bonus. Personal effects affect that owner only.',
       'Source captures with unspecified owner tiles use the documented off-synergy-tile assumption.',
       'Inferred bases and inferred units are separately flagged. Matching recorded captures does not independently verify unboosted bases or predictions under other modifiers.',
-      'Arbalest Power Mage Energy uses conditional base 12 under the common owner multiplier. Base 15 exempt from that owner multiplier gives the same displays; the captures do not distinguish those mechanisms. The effect contributes to the user-defined Energy + Power Mages objective without resolving the base interpretation.'],
+      'The game data confirms Arbalest’s Power Mage Energy base of 12 with the common owner multiplier.'],
     engineSettings: auditSettings},
   heroes: D.heroes.map(hero => ({id: hero.id, name: hero.name})),
   unresolvedEffects: unresolved.map(row => ({hero: row.hero, heroId: row.heroId, index: row.index, tier: row.tier,

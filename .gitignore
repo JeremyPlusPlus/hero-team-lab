@@ -14,3 +14,4 @@ source/synergy-review/build_*_capture.py
 IdleHeroTD.reg
 IdleHeroTD-*.reg
 /*.plist
+/outputs/my-teams-*/

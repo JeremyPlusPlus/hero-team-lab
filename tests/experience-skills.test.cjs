@@ -11,7 +11,7 @@ function load(heroes=['trainee','archer','ballista','veteran','other'].map(id=>(
 }
 const slot=(id,tile='normal',level=1)=>({id,tile,level});
 const plain={experienceLeveler:0,experienceStyle:'none',experienceAttacker:'self',experienceSkills:true,
-  milestoneScale:1,synergyScale:1,grandMaster:false,accountSynergyBoosts:false,snowFort:false,
+  tournamentMilestoneBonus:0, prestigeSynergyBonus:0, milestoneScale:1,synergyScale:1,grandMaster:false,accountSynergyBoosts:false,snowFort:false,
   goldSkills:false,damageSkills:false,damageSupportSkills:false,baseOverflow:0,overflowRate:5};
 // +13,240% on the reference Archer corresponds to 652 Skill Power.
 const archer=(wave=75000,skillPower=652,coverage=100)=>

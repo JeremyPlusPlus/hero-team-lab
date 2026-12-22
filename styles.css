@@ -262,7 +262,24 @@
 .progression-column .check-label input { width: auto; flex: 0 0 auto; margin-top: 3px; }
 .progression-column .setting-check { margin-bottom: 5px; }
 .progression-column .progression-fields select,
-.progression-column .progression-fields input { min-height: 36px; }
+.progression-column .progression-fields input:not([type=checkbox]) { min-height: 36px; }
+.account-tier-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 0 8px; margin-top: 10px; }
+.milestone-levels { border: 0; min-width: 0; padding: 0; margin: 0 0 14px; }
+.milestone-levels legend { width: 100%; padding: 0; font-size: 12px; }
+.milestone-levels strong { float: right; color: var(--accent); font-variant-numeric: tabular-nums; }
+.milestone-levels > div { display: grid; grid-template-columns: .85fr repeat(3, 1fr); gap: 4px; margin: 7px 0; }
+.milestone-levels > div > label, .milestone-levels .button.small {
+  display: flex; align-items: center; justify-content: center; padding: 0; min-height: 36px; gap: 4px;
+  border: 1px solid var(--border); border-radius: 7px; font-size: 12px; cursor: pointer;
+}
+.milestone-levels > div > label:has(:checked), .milestone-levels .button[aria-pressed=true] {
+  color: var(--accent); background: #263322; border-color: #709347;
+}
+.milestone-levels input[type=checkbox] { margin: 0; width: auto; cursor: pointer; }
+.milestone-levels .setting-check { margin-top: 8px; cursor: pointer; }
+#milestone-custom { color: var(--warning); margin-top: 5px; }
+#permanent-bonuses { color: var(--teal); margin: 8px 0; }
+@media (pointer: coarse) { .milestone-levels > div > label, .milestone-levels .button.small { min-height: 44px; } }
 .progression-column details.sidebar-section { margin-top: 0; padding: 0; }
 .progression-column > section + details { margin-top: 16px; }
 .progression-column details.sidebar-section > summary { padding: 12px 0; font-size: 12px; }

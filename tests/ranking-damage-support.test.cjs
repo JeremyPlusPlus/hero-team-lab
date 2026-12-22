@@ -14,7 +14,7 @@ function load(heroes) {
 const milestone = (type, value, global = true, level = 25) => ({type, value, global, level});
 const supportIds = ['apprentice', 'druid', 'witch', 'wizard', 'battlemage', 'spelldancer', 'skymage', 'templar', 'necromancer', 'titan'];
 const originalColumns = ['damage', 'gold', 'experience', 'energy', 'powerMageEnergy'];
-const plain = {milestoneScale: 1, baseOverflow: 0, overflowRate: 5, synergyEvent: false, damageSupportSkills: true};
+const plain = {tournamentMilestoneBonus:0, prestigeSynergyBonus:0, milestoneScale: 1, baseOverflow: 0, overflowRate: 5, damageSupportSkills: true};
 const context = {level: 15000, grandMasterCount: 0, tile: 'normal',
   damageReference: {critChance: 100, superChance: 100, ultraChance: 100}};
 const f = percent => 1 + percent / 100;
@@ -38,7 +38,7 @@ test('all ten captured global support profiles have independently calculated ran
   const E = load(supportIds.map(id => ({id})));
   const result = E.rankMilestoneSupport(plain, context);
   // Screenshot values at 20 seconds, zero kill stacks and three teleports. Each
-  // active/mastery percentage is a separate multiplier; chance is one pool.
+  // active/mastery percentage and each tier's overflow multiply separately.
   const expected = {
     apprentice: f(41.2 * 20),
     druid: f(7180) * f(82.4 * 20),
@@ -49,7 +49,7 @@ test('all ten captured global support profiles have independently calculated ran
     skymage: f(1236 * 3),
     templar: (1436 + 41.2 * 20) / 100,
     necromancer: f(4047.5) ** 2 * f(517.5) * f(310.5) * f(103.5),
-    titan: f(1451) * f(2060) * (1 + (290.2 + 82) * .05)
+    titan: f(1451) * f(2060) * (1 + 290.2 * .05) * (1 + 82 * .05)
   };
   near(result.baseline.damageWithSupport, 1);
   assert.equal(result.damageSupportContext.seconds, 20);
@@ -102,24 +102,24 @@ test('zero-kill support rankings match team and compiled scoring and still allow
       near(withKills.metrics.damageWithSupport, h.metrics.damageWithSupport, `${h.id} unaffected by kills`);
     }
   }
-  near(hero(stacked, 'battlemage').metrics.damageWithSupport, 1 + (1619 + 820) * .05);
+  near(hero(stacked, 'battlemage').metrics.damageWithSupport, (1 + 1619 * .05) * (1 + 820 * .05));
   near(hero(stacked, 'spelldancer').metrics.damageWithSupport, f(8070) * f(12360));
 });
 
-test('Battlemage skill chances and global milestone chances share a single normalized overflow pool', () => {
+test('Battlemage stacks skill and milestone chance within each tier before calculating overflow', () => {
   const E = load([{id: 'battlemage', milestones: [milestone('Crit Chance', 20),
     milestone('Super Crit Chance', 30), milestone('Ultra Crit Chance', 50), milestone('Damage', 50)]}]);
   const reference = {critChance: 120, superChance: 100, ultraChance: 100};
   const result = E.rankMilestoneSupport(plain, {...context, damageReference: reference}), h = result.heroes[0];
-  const overflow = 1 + (100 + 5 * (20 + 30 + 50 + 1619)) / 100;
+  const overflow = f(5*(20+20+1619)) * f(5*30) * f(5*50);
   near(h.damageWithSupportOverflow.damage, overflow);
   near(h.metrics.damageWithSupport, 1.5 * overflow);
   near(h.multipliers.damageWithSupport, 1.5 * overflow / 2);
-  near(h.metrics.damage, 1.5 * 7);
+  near(h.metrics.damage, 1.5 * f(5*40) * f(5*30) * f(5*50));
   assert.notEqual(h.metrics.damageWithSupport, h.metrics.damage * (1 + 1619 * .05));
 });
 
-test('both Damage columns use one captured chance pool for milestones and Titan or Battlemage buffs', () => {
+test('both Damage columns use the same per-tier chance reference for milestones and Titan or Battlemage buffs', () => {
   const globals = [milestone('Damage', 50), milestone('Crit Chance', 20),
     milestone('Super Crit Chance', 7), milestone('Ultra Crit Chance', 3)];
   const E = load([{id: 'titan', milestones: globals}, {id: 'battlemage', milestones: globals}]);
@@ -129,18 +129,18 @@ test('both Damage columns use one captured chance pool for milestones and Titan 
     assert.equal(r.damageReference.superChance, 258);
     assert.equal(r.damageReference.ultraChance, 120);
     assert.equal(r.damageReference.excessPoints, (241 - 100) + (258 - 100) + (120 - 100));
-    const before = 1 + 319 * overflowRate / 100;
-    const milestoneOverflow = 1 + (319 + 30) * overflowRate / 100;
+    const spill=(crit,strong,ultra)=>f(crit*overflowRate)*f(strong*overflowRate)*f(ultra*overflowRate);
+    const before = spill(141,158,20);
+    const milestoneOverflow = spill(161,165,23);
     near(r.damageReference.spilloverFactor, before);
     near(r.baseline.damage, before);
     near(r.baseline.damageWithSupport, before);
-    for (const [id, skillChance, skillAmount] of [['titan', 290.2 + 82, f(1451) * f(2060)],
-      ['battlemage', 1619, 1]]) {
+    for (const [id, combinedOverflow, skillAmount] of [['titan', spill(161,165+290.2,23+82), f(1451) * f(2060)],
+      ['battlemage', spill(161+1619,165,23), 1]]) {
       const h = hero(r, id);
-      const combinedOverflow = 1 + (319 + 30 + skillChance) * overflowRate / 100;
-      near(h.overflow.damage, milestoneOverflow, `${id} milestone pool`);
+      near(h.overflow.damage, milestoneOverflow, `${id} milestone overflow`);
       near(h.damageSpilloverGain, milestoneOverflow / before);
-      near(h.damageWithSupportOverflow.damage, combinedOverflow, `${id} combined pool`);
+      near(h.damageWithSupportOverflow.damage, combinedOverflow, `${id} combined overflow`);
       near(h.damageWithSupportSpilloverGain, combinedOverflow / before);
       near(h.metrics.damage, 1.5 * milestoneOverflow);
       near(h.multipliers.damage, 1.5 * milestoneOverflow / before);
@@ -150,7 +150,7 @@ test('both Damage columns use one captured chance pool for milestones and Titan 
   }
 });
 
-test('editing any of the three Damage chances changes the relative value of added chance against amount bonuses', () => {
+test('each Damage chance above cap changes the relative return of additional points only in its own tier', () => {
   const E = load([{id: 'chance', milestones: [milestone('Ultra Crit Chance', 40)]},
     {id: 'amount', milestones: [milestone('Damage', 50), milestone('Rank Exp', 30)]}]);
   const settings = {...plain, baseOverflow: 2400};
@@ -161,10 +161,10 @@ test('editing any of the three Damage chances changes the relative value of adde
     near(largePool.baseline.damage, 21);
     for (const column of ['damage', 'damageWithSupport']) {
       near(hero(emptyPool, 'chance').multipliers[column], 3);
-      near(hero(largePool, 'chance').multipliers[column], 23 / 21);
+      near(hero(largePool, 'chance').multipliers[column], key==='ultraChance'?23/21:3);
       near(hero(largePool, 'amount').multipliers[column], 1.5);
       assert.equal(hero(emptyPool, 'chance').ranks[column], 1);
-      assert.equal(hero(largePool, 'amount').ranks[column], 1);
+      assert.equal(hero(largePool, 'amount').ranks[column], key==='ultraChance'?1:2);
     }
     for (const column of ['experience', 'energy', 'powerMageEnergy', 'gold']) {
       assert.equal(largePool.baseline[column], emptyPool.baseline[column]);
@@ -175,8 +175,26 @@ test('editing any of the three Damage chances changes the relative value of adde
   }
   const members = [{id: 'chance', level: 25, tile: 'normal'}];
   const teamSettings = {...settings, damageHero: 0, snowFort: false, grandMaster: false};
-  near(E.evaluate(members, teamSettings).metrics.damage, 27, 'generic baseOverflow still drives team damage');
-  near(E.makeScorer(teamSettings, 'damage', members)(members), 27);
+  near(E.evaluate(members, teamSettings).metrics.damage, 25*3, 'generic baseOverflow multiplies team damage once');
+  near(E.makeScorer(teamSettings, 'damage', members)(members), 25*3);
+});
+
+test('Divine support ranks depend on Ultra coverage, Divine chance and account Divine damage',()=>{
+  const E=load([{id:'chance',milestones:[milestone('Divine Crit Chance',25,true,15000)]},
+    {id:'amount',milestones:[milestone('Divine Crit Damage',100,true,15000)]}]);
+  const settings={...plain,chanceReferences:{damage:{mode:'preTeam',totals:[100,100,100,0],divineAmount:2}}};
+  const run=(ultraChance,divineChance,level=15000)=>E.rankMilestoneSupport(settings,{...context,level,
+    damageReference:{...context.damageReference,ultraChance,divineChance}});
+  const zero=run(100,0),blocked=run(0,100),capped=run(100,100);
+  for (const column of ['damage','damageWithSupport']) {
+    near(hero(run(100,0,14999),'chance').multipliers[column],1);
+    near(hero(zero,'chance').multipliers[column],.75+.25*3*2);
+    near(hero(zero,'amount').multipliers[column],1);
+    near(hero(blocked,'chance').multipliers[column],1);
+    near(hero(blocked,'amount').multipliers[column],1);
+    near(hero(capped,'chance').multipliers[column],1+25*.05);
+    near(hero(capped,'amount').multipliers[column],2);
+  }
 });
 
 test('Damage reference inputs clamp each supported tier independently and preserve partial edits', () => {
@@ -187,9 +205,10 @@ test('Damage reference inputs clamp each supported tier independently and preser
   assert.equal(partial.damageReference.superChance, 120.5);
   assert.equal(partial.damageReference.ultraChance, 120);
   near(partial.damageReference.excessPoints, 40.5);
-  near(partial.heroes[0].multipliers.damage, 1, 'adding 20 to 25 gives no Crit overflow');
+  const cappedHit=2*3*f(5*20.5)*3*f(5*20);
+  near(partial.heroes[0].multipliers.damage, (.55+.45*cappedHit)/(.75+.25*cappedHit), 'more hits reach Super and Ultra');
   const crossing = run({critChance:90,superChance:0,ultraChance:0});
-  near(crossing.heroes[0].multipliers.damage, 1.5, 'only the ten points above the cap count');
+  near(crossing.heroes[0].multipliers.damage, 2*1.5/(.1+.9*2), 'crossing the cap adds ten points of overflow');
   const invalid = run({critChance: Infinity, superChance: ' ', ultraChance: null}).damageReference;
   assert.equal(invalid.critChance, 241);
   assert.equal(invalid.superChance, 258);
@@ -239,7 +258,7 @@ test('support ranking uses configured time, capped stack and teleport scenarios'
       damageSupportStacks: stacksInput, damageSupportTeleports: teleportsInput}, context);
     near(hero(result, 'druid').metrics.damageWithSupport, f(7180) * f(82.4 * seconds));
     near(hero(result, 'spelldancer').metrics.damageWithSupport, f(8070) * f(123.6 * stacks));
-    near(hero(result, 'battlemage').metrics.damageWithSupport, 1 + (1619 + 8.2 * stacks) * .05);
+    near(hero(result, 'battlemage').metrics.damageWithSupport, (1 + 1619 * .05) * (1 + 8.2 * stacks * .05));
     near(hero(result, 'skymage').metrics.damageWithSupport, f(1236 * teleports));
     assert.equal(result.damageSupportContext.stacks, stacks);
     assert.equal(result.damageSupportContext.teleports, teleports);
@@ -249,17 +268,17 @@ test('support ranking uses configured time, capped stack and teleport scenarios'
 test('explicit ranking skill tiles work with Snow Fort off and boost active and mastery exactly once', () => {
   const E = load([{id: 'druid', milestones: [milestone('Damage', 10), milestone('Skill Power', 9000),
     milestone('Mastery Skill Power', 9000)]}]);
-  const settings = {...plain, milestoneScale: 2, synergyEvent: true, grandMaster: false,
+  const settings = {...plain, milestoneScale: 2, grandMaster: false,
     snowFort: false, mapMastery: 9999, mapAttackSpeed: -99,
     damageSkillTileBoost: 30, damageMasteryTileBoost: 50};
   for (const tile of ['normal', 'milestone', 'skill']) {
     const options = {...context, grandMasterCount: 9, tile};
     const result = E.rankMilestoneSupport(settings, options), h = result.heroes[0];
-    const scale = 2 * 1.25 * (1.1 ** 9 + (tile === 'milestone' ? .2 : 0));
+    const scale = 2 * 1.1 ** 9 * (tile === 'milestone' ? 1.2 : 1);
     const active = tile === 'skill' ? 1.3 : 1, mastery = tile === 'skill' ? 1.5 : 1;
     near(result.milestoneScale, scale);
-    near(h.metrics.damage, f(10 * scale));
-    near(h.metrics.damageWithSupport, f(10 * scale) * f(7180 * active) * f(82.4 * 20 * mastery));
+    near(h.metrics.damage, f(Math.round(10 * scale)));
+    near(h.metrics.damageWithSupport, f(Math.round(10 * scale)) * f(7180 * active) * f(82.4 * 20 * mastery));
     near(h.damageSupportSkill.tileBoost, active);
     near(h.damageSupportSkill.masteryTileBoost, mastery);
     near(result.damageSupportContext.tileBoost, active);
@@ -286,7 +305,7 @@ test('personal attacker abilities, personal milestones and synergies never enter
 test('the real roster retains all five original columns and disabling support makes the new column match damage', () => {
   const E = load();
   for (const tile of ['normal', 'milestone', 'skill']) {
-    const settings = {...plain, milestoneScale: 2.8125, baseOverflow: 100, synergyEvent: true};
+    const settings = {...plain, milestoneScale: 2.8125, baseOverflow: 100};
     const options = {...context, grandMasterCount: 9, tile};
     const on = E.rankMilestoneSupport(settings, options);
     const off = E.rankMilestoneSupport({...settings, damageSupportSkills: false}, options);

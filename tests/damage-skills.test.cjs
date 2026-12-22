@@ -13,7 +13,7 @@ function load(heroes) {
 }
 const slot = (id, tile = 'normal', level = 25, locked = false) => ({id, tile, level, locked});
 const milestone = (type, value, global = true) => ({type, value, global, level: 25});
-const plain = {milestoneScale: 1, synergyScale: 1, grandMaster: false, accountSynergyBoosts: false,
+const plain = {tournamentMilestoneBonus:0, prestigeSynergyBonus:0, milestoneScale: 1, synergyScale: 1, grandMaster: false, accountSynergyBoosts: false,
   snowFort: true, mapAttackSpeed: 0, mapMastery: 0, damageHero: 0, goldSkills: false, damageSkills: true, damageSupportSkills: false};
 const ids = ['praetorian', 'deadeye', 'dicemaster', 'warden', 'warlord', 'other'];
 const E = load(ids.map(id => ({id})));
@@ -25,8 +25,8 @@ function near(actual, expected, label = '') {
 }
 const factor = value => 1 + value / 100;
 function expected(id, boost = 1, distance = 10.7, rate = 5, baseOverflow = 0) {
-  const overflow = chance => 1 + (baseOverflow + rate * chance) / 100;
-  if (id === 'praetorian') return factor(7180 * boost) * factor(6179 * boost) * overflow((1436 + 124) * boost);
+  const overflow = (...points) => points.reduce((product,chance)=>product * (1 + rate * chance / 100),factor(baseOverflow));
+  if (id === 'praetorian') return factor(7180 * boost) * factor(6179 * boost) * overflow(1436 * boost, 124 * boost);
   if (id === 'deadeye') {
     const power = Math.round(1604 * boost);
     return factor(150 + 15 * power) * factor(75 + 10 * power) * factor(2060 * boost) * overflow(3 + 0.3 * power);
@@ -38,8 +38,10 @@ function expected(id, boost = 1, distance = 10.7, rate = 5, baseOverflow = 0) {
   if (id === 'warden') return factor(8070 * boost) * factor(16140 * boost) * factor(180249 * distance / 10.7 * boost) * overflow(0);
   if (id === 'dicemaster') {
     const probability = Math.min(1, .412 * boost);
-    const mean = [[5, 2867], [3, 1436], [1, 718]].reduce((sum, [min, max]) => sum + (probability * max + (1 - probability) * (min + max) / 2) * boost, 0);
-    return overflow(mean);
+    const ranges = [[5, 2867], [3, 1436], [1, 718]];
+    const ordinary = overflow(...ranges.map(([min,max]) => (min+max)/2*boost));
+    const maximum = overflow(...ranges.map(([,max]) => max*boost));
+    return probability * maximum + (1-probability) * ordinary;
   }
   return overflow(0);
 }
@@ -110,9 +112,9 @@ test('Warden mastery uses the observed 180249 percent at 10.7m with proportional
   near(E.evaluate([slot('warden', 'skill')], calibrated).metrics.damage, factor(8070 * 1.2) * factor(16140 * 1.2) * factor(600));
 });
 
-test('nine-GM off-event and off-map tooltips reproduce the observed attacker bonuses', () => {
+test('nine-GM off-map tooltips reproduce the observed attacker bonuses', () => {
   const nineGm = Object.fromEntries(E.damageSkillDefinitions.flatMap(d => d.fields.map(f => [f.key,f.nineGmValue])));
-  const config = {...plain,...nineGm,grandMaster:true,synergyEvent:false,snowFort:false,damageWardenDistance:.5};
+  const config = {...plain,...nineGm,grandMaster:true,snowFort:false,damageWardenDistance:.5};
   const profile = id => E.evaluate([slot(id,'skill')],config).heroes[0].damageSkill;
   const bonuses = skill => [...skill.activeEffects,...skill.masteryEffects].map(e=>e.value).join(',');
   const deadeye = profile('deadeye');
@@ -134,7 +136,7 @@ test('nine-GM off-event and off-map tooltips reproduce the observed attacker bon
   assert.match(warden.notes.join(' '), /937% range/);
 });
 
-test('Dicemaster averages the non-max rolls and mastery max-roll branch before linear chance spillover', () => {
+test('Dicemaster averages the independent ordinary rolls and the shared mastery maximum after per-tier spillover', () => {
   for (const tile of ['normal', 'skill']) for (const rate of [0, 3, 5]) {
     const boost = tile === 'skill' ? 1.2 : 1;
     const config = {...plain, overflowRate: rate, baseOverflow: 125};
@@ -147,23 +149,23 @@ test('Dicemaster averages the non-max rolls and mastery max-roll branch before l
 test('editable profiles update skill and mastery factors, with Dicemaster max-roll probability capped at 100 percent', () => {
   const praetorian = {...plain, damagePraetorianSuperCritChance: 10, damagePraetorianSuperCritDamage: 50,
     damagePraetorianUltraCritChance: 20, damagePraetorianUltraCritDamage: 100};
-  near(E.evaluate([slot('praetorian')], praetorian).metrics.damage, 1.5 * 2 * 2.5);
-  near(E.evaluate([slot('praetorian', 'skill')], praetorian).metrics.damage, 1.6 * 2.2 * 2.8);
+  near(E.evaluate([slot('praetorian')], praetorian).metrics.damage, 1.5 * 2 * 1.5 * 2);
+  near(E.evaluate([slot('praetorian', 'skill')], praetorian).metrics.damage, 1.6 * 2.2 * 1.6 * 2.2);
   const dice = {...plain, damageDicemasterCritMin: 10, damageDicemasterCritMax: 100,
     damageDicemasterSuperCritMin: 20, damageDicemasterSuperCritMax: 200,
     damageDicemasterUltraCritMin: 30, damageDicemasterUltraCritMax: 300, damageDicemasterMaxRollChance: 0};
-  near(E.evaluate([slot('dicemaster')], dice).metrics.damage, 1 + (55 + 110 + 165) * .05);
+  near(E.evaluate([slot('dicemaster')], dice).metrics.damage, (1+55*.05)*(1+110*.05)*(1+165*.05));
   const guaranteed = {...dice, damageDicemasterMaxRollChance: 90};
   const result = E.evaluate([slot('dicemaster', 'skill')], guaranteed);
-  near(result.metrics.damage, 1 + (100 + 200 + 300) * 1.2 * .05);
+  near(result.metrics.damage, (1+120*.05)*(1+240*.05)*(1+360*.05));
   near(E.makeScorer(guaranteed, 'damage', [slot('dicemaster', 'skill')])([slot('dicemaster', 'skill')]), result.metrics.damage);
 });
 
-test('historical profiles keep their captured strength under GM, the event and Snow Fort', () => {
+test('historical profiles keep their captured strength under GM, tournament upgrades and Snow Fort', () => {
   const S = load(ids.map(id => ({id, milestones: [milestone('Skill Power', 9000), milestone('Mastery Power', 9000)]})));
   const members = ['praetorian', 'deadeye', 'dicemaster', 'warden'].map(id => slot(id));
-  for (const grandMaster of [false, true]) for (const synergyEvent of [false, true]) {
-    const config = {...plain, grandMaster, synergyEvent, milestoneScale: 9, mapMastery: 9999};
+  for (const grandMaster of [false, true]) for (const tournamentMilestoneBonus of [0, 15]) {
+    const config = {...plain, grandMaster, tournamentMilestoneBonus, milestoneScale: 9, mapMastery: 9999};
     const on = S.evaluate(members, config), off = S.evaluate(members, {...config, damageSkills: false});
     for (let i = 0; i < members.length; i++) near(on.heroes[i].metrics.damage / off.heroes[i].metrics.damage, expected(members[i].id));
   }
@@ -238,7 +240,7 @@ test('real-roster compiled scores match detailed results across all targets and 
     .map((id, i) => slot(id, ['damage', 'skill', 'skill', 'skill', 'milestone', 'milestone', 'milestone', 'synergy', 'synergy', 'synergy'][i], 5000 + i * 500));
   for (const damageSkills of [true, false]) for (const snowFort of [true, false]) for (const grandMaster of [true, false]) {
     for (const damageHero of [0, 1, 2, 3, 4, 'best', null]) {
-      const config = {damageSkills, snowFort, grandMaster, damageHero, synergyEvent: true, baseOverflow: 250, damageWardenDistance: 9};
+      const config = {damageSkills, snowFort, grandMaster, damageHero, baseOverflow: 250, damageWardenDistance: 9};
       const result = R.evaluate(members, config);
       near(R.makeScorer(config, 'damage', members)(members), result.metrics.damage, JSON.stringify(config));
     }
@@ -261,7 +263,7 @@ test('placement suggestions preserve or improve an already configured Damage lin
   const members = ['deadeye', 'praetorian', 'warlord', 'warden', 'dicemaster', 'captain', 'rogue', 'hunter', 'sovereign', 'militia']
     .map((id, i) => slot(id, ['skill', 'damage', 'skill', 'skill', 'milestone', 'milestone', 'milestone', 'synergy', 'synergy', 'synergy'][i], 10000));
   for (const damageHero of [0, 'best']) {
-    const config = {...plain, grandMaster: true, damageHero, damageWardenDistance: 10, synergyEvent: true};
+    const config = {...plain, grandMaster: true, damageHero, damageWardenDistance: 10};
     const before = R.evaluate(members, config).metrics.damage;
     const result = R.optimizePlacements(members, config, 'damage');
     assert.ok(result.score >= before * (1 - 1e-10));
@@ -298,7 +300,7 @@ test('Damage focus applies each earned kill stack to both attackers and both sup
   for (const [input, stacks] of [[-1, 0], [0, 0], [1, 1], [7.9, 7], [100, 100], [125, 100]]) {
     const config = {...plain, damageSupportSkills: true, damageKillStacks: input};
     const result = R.evaluate(members, config);
-    const support = factor(8070) * factor(123.6 * stacks) * (1 + (1619 + 8.2 * stacks) * .05);
+    const support = factor(8070) * factor(123.6 * stacks) * (1 + 1619 * .05) * (1 + 8.2 * stacks * .05);
     const expected = [
       support * factor(1864 * stacks) * factor(1084 * stacks),
       support * factor(1549 * stacks) * factor(50 * stacks)

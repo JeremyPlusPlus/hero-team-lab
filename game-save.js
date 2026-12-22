@@ -144,6 +144,8 @@
       .some(i => integer(save['functionActive' + i]) === functionId);
   }
 
+  // Permanent Snow Fort rolls, including equipped automation. Amounts exclude
+  // the base ×2/×3, excess chance, heroes, ads and active spells.
   function accountGold(save) {
     const n = key => integer(save[key]) ?? 0;
     const spell = n('spellKillGold');
@@ -152,14 +154,23 @@
     return {
       superChance: n('prestigeBonusGoldChance') + n('tournBonusGoldChance') + n('ticketSuperGoldChance') + (save.chalGoldSkillKills === true ? 5 : 0) + automationChance,
       ultraChance: n('prestigeUltraGoldChance') + n('ultimusUltraGoldChance') + n('ticketUltraGoldChance') + Math.round(n('runeUltraGoldChance') / 2) + (save.lbIconMastery4 === true ? 5 : 0),
+      divineChance:n('techDivineGoldChance'),
+      superAmount:(1 + 0.05*n('researchBonusGoldAmt')) * (1 + 0.05*n('tournBonusGoldAmt'))
+        * (1 + 0.05*n('ticketSuperGoldAmount')) * (1 + 0.05*n('runeBonusGoldAmt'))
+        * (save.chalDebuffedKills === true ? 1.5 : 1) * (save.chalBattlepassLevel3 === true ? 2 : 1)
+        * (save.bgChalSuperGoldProcs === true ? 1.25 : 1) * (1 + 0.1*automationChance),
+      ultraAmount:(1 + 0.1*n('ultimusUltraGoldAmount')) * (1 + n('runeUltraGoldAmt')) * (1 + 0.5*n('masteryUltraGoldAmount'))
+        * (save.chalUltraGoldHoarders === true ? 2 : 1) * (save.bgChalUltraGoldProcs === true ? 1.5 : 1)
+        * (save.fontColorChallengeCompleted?.[12] === true ? 3.5 : 1),
+      divineAmount:(1 + 0.1*n('ticketDivineGoldAmount')) * (1 + 0.1*n('ultimusDivineGoldAmt')),
       adUltraChance: n('prestigeVideoAdUltraGoldChance'),
       spellSuperChance: 5 * Math.min(5, Math.max(0, spell - 15)),
       spellUltraChance: 2 * Math.min(5, Math.max(0, spell - 20))
     };
   }
 
-  // cl.bko/bks/bkw supply the same permanent crit chances for ordinary and
-  // Immortal hits. A live wave perk also scales with the deployed lineup.
+  // Ordinary and Immortal hits share these permanent crit inputs. A live wave
+  // perk also scales with the deployed lineup and is excluded here.
   function accountDamage(save) {
     const n = key => integer(save[key]) ?? 0;
     const automation = automationEnabled(save,1) ? Math.floor(n('functionEffectDamageLevel')/3)*n('workshopLevelIdleDamageSuper') : 0;
@@ -168,11 +179,60 @@
       superChance:n('prestigeSuperCritChance') + n('tournSuperCritChance') + n('ticketSuperCritChance')
         + n('gemsSuperCritChance') + n('runeSuperCritChance') + automation,
       ultraChance:n('ultimusUltraCritChance') + Math.round(n('runeUltraCritChance')/2)
-        + (save.lbIconMastery2 === true ? 5 : 0) + (save.chalKills25mSingleHero === true ? 10 : 0)
+        + (save.lbIconMastery2 === true ? 5 : 0) + (save.chalKills25mSingleHero === true ? 10 : 0),
+      divineChance:n('researchDivineCritChance'),
+      normalAmount:(1 + 0.05*n('prestigeCritDmg')) * (1 + 0.05*n('techCritDmg'))
+        * (1 + 0.05*n('runeCritDmg')) * (1 + 0.05*n('ticketCritDamage')),
+      superAmount:(1 + 0.05*n('researchSuperCritDmg')) * (1 + 0.05*n('tournSuperCritDmg'))
+        * (1 + 0.05*n('ticketSuperCritDamage')) * (1 + 0.05*n('gemsSuperCritDmg'))
+        * (1 + 0.05*n('runeSuperCritDmg')) * (1 + 0.15*automation),
+      ultraAmount:(1 + 0.1*n('ultimusUltraCritDamage')) * (1 + n('runeUltraCritDmg'))
+        * (1 + 0.5*n('masteryUltraCritDmg')) * (save.fontColorChallengeCompleted?.[17] === true ? 3.5 : 1),
+      divineAmount:(1 + 0.1*n('prestigeDivineCritDmg')) * (1 + 0.1*n('ultimusDivineCritDmg'))
     };
   }
 
-  // ci.bex adds these Snow Fort account sources before multiplying Rank EXP.
+  function accountEnergy(save, heroAttributes) {
+    const n = key => integer(save[key]) ?? 0;
+    const automation = automationEnabled(save,3) ? Math.floor(n('functionEffectEnergyLevel')/3)*n('workshopLevelIdleEnergySuper') : 0;
+    return {
+      superChance:n('prestigeBonusEnergyChance') + n('tournBonusEnergyChance') + automation,
+      ultraChance:n('prestigeUltraEnergyChance') + n('ultimusUltraEnergyChance') + n('tournUltraEnergyChance')
+        + Math.round(n('runeUltraEnergyChance')/2) + (save.lbIconMastery8 === true ? 5 : 0),
+      divineChance:n('ultimusDivineEnergyChance') + n('masteryDivineEnergyChance'),
+      superAmount:(1 + 0.05*n('tournBonusEnergyAmt')) * (1 + 0.05*n('runeBonusEnergyAmt'))
+        * (save.chalEnergyFromSkills === true ? 1.5 : 1) * (save.bgChalSuperEnergyProcs === true ? 1.25 : 1)
+        * (1 + 0.05*automation),
+      ultraAmount:(1 + 0.1*n('ultimusUltraEnergyAmount')) * (1 + 0.5*n('masteryUltraEnergyAmount'))
+        * (save.bgChalUltraEnergyProcs === true ? 1.5 : 1) * (save.fontColorChallengeCompleted?.[13] === true ? 3.5 : 1),
+      divineAmount:1 + 0.1*n('ultimusDivineEnergyAmt'),
+      heroAttributes
+    };
+  }
+
+  // The index starts from the flat account income before deployed heroes,
+  // live wave perks, style, ascension and account-wide percentage multipliers.
+  function baseEnergyIncome(save) {
+    const n = key => integer(save[key]) ?? 0;
+    const challenges = {
+      chalProducerKills:3, chalHoldEnergy1:2, chalHoldEnergy2:5, chalHoldEnergy3:8,
+      chalWaveIn20Min:8, chalEnergySingleRun:10, chal_highestWave_allMaps_50k:10,
+      lbIconGems2:1, lbIconGems4:1, lbIconGems6:2, lbIconGems8:3, lbIconGems10:5, lbIconGems12:10,
+      lbIconTokensSupreme3:5, lbIconTokensSupreme7:10, bgChalHighestWaveMap6a:3, bgChalHighestWaveMap6b:10,
+      bgChalPrestige4:5, bgChalAchievementStars2:2
+    };
+    const challengeBonus = Object.entries(challenges).reduce((sum,[key,value]) => sum + (save[key] === true ? value : 0), 0);
+    return 1 + n('prestigeEnergyIncome') + n('prestigeEnergyIncome2') + n('techEnergyIncome')
+      + 2*n('supTechEnergyIncome2') + n('tournEnergyIncome') + n('ticketEnergyIncome')
+      + n('ultimusEnergyIncome') + 3*n('ultimusEnergyIncome2') + 2*n('gemsEnergyIncome')
+      + n('runeEnergyIncome') + 2*n('runeEnergyIncome2') + 3*n('runeEnergyIncome3')
+      + 4*n('runeMasterEnergyIncome4') + 5*n('runeMasterEnergyIncome5') + 10*n('masteryEnergyIncome')
+      + n('bpEnergyIncome') + n('communityEventEnergyBonus') + n('taskMasterPermEnergy') + n('giftcodeEnergy')
+      + challengeBonus + (save.fontColorChallengeCompleted?.[5] === true ? 10 : 0)
+      + (save.fontStyleChallengeCompleted?.[6] === true ? 10 : 0);
+  }
+
+  // Add these Snow Fort account sources before multiplying Rank EXP.
   // The team optimizer normalizes its own flat Rank EXP gains by this base.
   function baseRankExperience(save) {
     const n = key => integer(save[key]) ?? 0;
@@ -190,8 +250,6 @@
       + 5000*n('runeMasterProgExp3') + 2*progressive('runeKillExp3') + 4*progressive('runeKillExp4') + challengeBonus;
   }
 
-  // Permanent Snow Fort inputs from ci.bez, bfa, bfb and bfc. Each payout
-  // multiplier excludes the game's base ×3, team, roll overflow and live buffs.
   function accountExperience(save, heroAttributes) {
     const n = key => integer(save[key]) ?? 0;
     const automation = automationEnabled(save,4) ? Math.floor(n('functionEffectExpLevel')/3)*n('workshopLevelIdleExpSuper') : 0;
@@ -199,10 +257,12 @@
       superChance:n('prestigeBonusExpChance') + n('tournBonusExpChance') + automation,
       ultraChance:n('ultimusUltraExpChance') + n('ticketUltraExpChance') + Math.round(n('runeUltraExpChance')/2)
         + (save.lbIconMastery6 === true ? 5 : 0),
+      divineChance:n('gemsDivineExpChance') + n('tournDivineExpChance'),
       superAmount:(1 + 0.05*n('researchBonusExpAmt')) * (1 + 0.05*n('tournBonusExpAmt'))
         * (1 + 0.05*n('runeBonusExpAmt')) * (save.bgChalSuperExpProcs === true ? 1.25 : 1) * (1 + 0.05*automation),
       ultraAmount:(1 + 0.1*n('ultimusUltraExpAmount')) * (save.chalUltraExpTrainers === true ? 2 : 1)
         * (save.bgChalUltraExpProcs === true ? 1.5 : 1) * (save.fontColorChallengeCompleted?.[14] === true ? 3.5 : 1),
+      divineAmount:1 + 0.1*n('supTechDivineExpAmount'),
       heroAttributes
     };
   }
@@ -224,15 +284,19 @@
       bossExp:attribute(prefab,'rankBossExp',number)};
   }
 
-  function personalChance(prefab, preset) {
-    // Only Grand Master presets are currently scored. Grand Master contributes
-    // no personal Gold chance. Ascension relocks these two rank attributes.
-    const unascended = (integer(prefab.ascensionLevel) ?? 0) === 0;
-    const rank = integer(prefab.rank) ?? 0;
-    return [
-      unascended || rank >= 100 ? attribute(prefab, 'rankSuperGoldChance', preset) : 0,
-      unascended || rank >= 250 ? attribute(prefab, 'rankUltraGoldChance', preset) : 0
-    ];
+  // Super and Ultra have the same rank requirements for chances and amounts.
+  // Ascending temporarily relocks purchased ranks. Divine has no rank bonuses.
+  function personalRolls(prefab, preset, gold) {
+    const rank = integer(prefab.ascensionLevel) ? integer(prefab.rank) ?? 0 : Infinity;
+    const get = (key, required) => rank >= required ? attribute(prefab,key,preset) : 0;
+    if (gold) return {
+      chances:[get('rankSuperGoldChance',100),get('rankUltraGoldChance',250)],
+      amounts:{super:1+get('rankSuperGoldAmount',100)/10, ultra:1+get('rankUltraGoldAmount',250)/10}
+    };
+    return {
+      chances:{normal:attribute(prefab,'rankCritChance',preset), super:get('rankSuperCritChance',100), ultra:get('rankUltraCritChance',250)},
+      amounts:{normal:1+attribute(prefab,'rankCritDmg',preset)/20, super:1+get('rankSuperCritDmg',100)/10, ultra:1+get('rankUltraCritDmg',250)/10}
+    };
   }
 
   function experienceSkillPowerProfile(save, prefabs, slots) {
@@ -276,7 +340,9 @@
     const synergyTilePercent = tilesUnlocked ? n('map2Slots_synergyBonus') : 0;
     return {
       settings:{
+        baseEnergy:baseEnergyIncome(save),
         milestoneScale:(1 + n('supTechLevelMilestones') * 0.05) * (1 + n('masteryMilestoneBonus') * 0.05),
+        tournamentMilestoneBonus:3*n('tournMilestoneBonus'), prestigeSynergyBonus:2*n('prestigeSynergyBonus'),
         synergyGlobalBonus1:n('researchSynergyBonus'), synergyGlobalBonus2:n('techSynergyBonus'),
         synergyGlobalBonus3:save.fontColorChallengeCompleted?.[19] === true ? 5 : 0,
         tier12Scale:(1 + 0.4 * n('masterySynergy12Bonus')) * (save.fontStyleChallengeCompleted?.[2] === true ? 1.25 : 1),
@@ -302,7 +368,7 @@
   function readPreset(save, prefabs, name, presetNumber, slots, focus) {
     const gold = focus === 'gold';
     const preset = {name, mapIndex:1, presetNumber, team:[], attackerIndex:null, unsupportedReason:null};
-    if (gold) Object.assign(preset, {personalGold:[], heroChances:{}});
+    if (gold) Object.assign(preset, {personalGold:[], heroChances:{}, heroAmounts:{}});
     const fail = reason => ({...preset, unsupportedReason:reason});
     if (slots.length > 10 || slots.some(slot => !slot || !Number.isInteger(slot.heroId) || !prefabs[slot.heroId]
         || !heroes[slot.heroId] || integer(slot.placementNum) === null || slot.placementNum > 9 || integer(slot.level) === null)) {
@@ -328,7 +394,7 @@
       if (gold) {
         if (selected.has(id) && selected.get(id) !== number) return fail('Duplicate copies use different attribute loadouts for the same hero.');
         selected.set(id, number);
-        const [superChance, ultraChance] = personalChance(prefab, number);
+        const [superChance, ultraChance] = personalRolls(prefab, number, true).chances;
         preset.personalGold.push({id, attributePreset:number, combatStyle:'grandMaster', superChance, ultraChance});
       } else {
         const values = experienceAttributes(prefab,number), previous = preset.experienceHeroAttributes[id];
@@ -347,7 +413,9 @@
     if (gold) prefabs.forEach((prefab, i) => {
       if (!prefab || !heroes[i]) return;
       const number = selected.get(heroes[i]) ?? attributePreset(prefab);
-      preset.heroChances[heroes[i]] = personalChance(prefab, number);
+      const rolls = personalRolls(prefab, number, true);
+      preset.heroChances[heroes[i]] = rolls.chances;
+      preset.heroAmounts[heroes[i]] = rolls.amounts;
     });
     if (!gold) {
       prefabs.forEach((prefab,i) => {
@@ -387,24 +455,32 @@
       throw new Error('This game save does not contain readable hero data.');
     }
     const heroAscensions = {}, heroAscensionCounts = {}, heroRanks = {}, experienceMasteryCompletions = {};
-    const heroChances = {}, heroCopies = {}, heroAttributes = {};
+    const heroChances = {}, heroAmounts = {}, damageCritAmounts = {}, heroCopies = {}, heroAttributes = {}, energyAttributes = {};
     const damage = accountDamage(save);
     const immortalAttributes = {baseCritChance:damage.normalChance, baseSuperChance:damage.superChance,
-      baseUltraChance:damage.ultraChance, heroSpeedRanks:{},heroCritRanks:{}};
+      baseUltraChance:damage.ultraChance, baseDivineChance:damage.divineChance,
+      baseCritAmount:damage.normalAmount, baseSuperAmount:damage.superAmount,
+      baseUltraAmount:damage.ultraAmount, baseDivineAmount:damage.divineAmount, heroSpeedRanks:{},heroCritRanks:{}};
     prefabs.forEach((prefab, i) => {
       if (!prefab) return;
       const copies = integer(prefab.numCards), number = attributePreset(prefab);
       if (copies !== null) heroCopies[heroes[i]] = copies;
-      heroChances[heroes[i]] = personalChance(prefab,number);
+      const gold = personalRolls(prefab,number,true), crit = personalRolls(prefab,number,false);
+      heroChances[heroes[i]] = gold.chances;
+      heroAmounts[heroes[i]] = gold.amounts;
+      damageCritAmounts[heroes[i]] = crit.amounts;
       heroAttributes[heroes[i]] = experienceAttributes(prefab,number);
       const count = integer(prefab.ascensionLevel), rank = integer(prefab.rank);
+      // Every deployed copy supplies its active Energy attributes globally.
+      // After ascending, the rank requirement temporarily relocks each one.
+      energyAttributes[heroes[i]] = {
+        income:!count || rank>=150 ? attribute(prefab,'rankEnergyIncome',number) : 0,
+        superChance:!count || rank>=1000 ? attribute(prefab,'rankSuperEnergyChance',number) : 0,
+        superAmount:!count || rank>=1000 ? attribute(prefab,'rankSuperEnergyAmount',number) : 0
+      };
       // These controls take effective purchased attributes at the saved rank.
       immortalAttributes.heroSpeedRanks[heroes[i]] = attribute(prefab,'rankAttSpeed',number);
-      immortalAttributes.heroCritRanks[heroes[i]] = {
-        normal:attribute(prefab,'rankCritChance',number),
-        super:!count || rank>=100 ? attribute(prefab,'rankSuperCritChance',number) : 0,
-        ultra:!count || rank>=250 ? attribute(prefab,'rankUltraCritChance',number) : 0
-      };
+      immortalAttributes.heroCritRanks[heroes[i]] = crit.chances;
       if (count !== null) heroAscensionCounts[heroes[i]] = count;
       if (rank > 0) heroRanks[heroes[i]] = rank;
       if (experienceSkillHeroes.has(heroes[i])) {
@@ -429,10 +505,12 @@
       experiencePresets.push(readPreset(save, prefabs, name, i+1, records, 'experience'));
     });
     const map = snowFortSettings(save);
+    map.settings.damageCritAmounts = damageCritAmounts;
     map.experienceSettings.experienceMasteryCompletions = experienceMasteryCompletions;
     map.experienceSettings.experienceBaseRankXp = baseRankExperience(save);
-    return {presets, experiencePresets, heroAscensions, heroAscensionCounts, heroRanks, heroCopies, heroChances, immortalAttributes,
+    return {presets, experiencePresets, heroAscensions, heroAscensionCounts, heroRanks, heroCopies, heroChances, heroAmounts, immortalAttributes,
       accountGold:accountGold(save), accountDamage:damage, accountExperience:accountExperience(save,heroAttributes),
+      accountEnergy:accountEnergy(save,energyAttributes),
       experienceSkillPowerProfile:experienceSkillPowerProfile(save,prefabs,[]), ...map};
   }
   window.IdleHeroSave = Object.freeze({readExport, readGoldExport:readExport});

@@ -6,6 +6,8 @@ Hero Team Lab is a browser-based team calculator for **Idle Hero TD**. Use it to
 
 [Launch Hero Team Lab in your browser](https://jeremyplusplus.github.io/hero-team-lab/).
 
+[Browse 48 Snow Fort teams for game version 17.10](docs/teams-17.10.md). Compare heroes and tiles side by side at 10k, 15k, 20k and 25k across all 12 objectives.
+
 If you already use the downloaded calculator, choose **Export setup** in that copy, then **Import** on the website to bring over your teams and ascension ranks.
 
 ### Use the offline copy
@@ -21,12 +23,20 @@ From any focus, choose **Import**.
 - **On Mac**, in the file picker, press **Command–Shift–G**, enter `~/Library/Preferences/`, and choose the Swell Games `.plist` file for IdleHeroTD. Team Lab reads both binary and XML plists directly. [Unity’s Mac preferences location](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/PlayerPrefs.html)
 - **On Windows**, double-click `Export-IdleHeroTD.cmd` in the extracted folder to create a `.reg` export.
 
-After selecting your file, set the live synergy event and choose **Apply account stats**. Scores and rankings refresh. Choose **Suggest team** to search with your account and apply a new lineup.
+Choose **Apply account stats** to refresh scores and rankings without changing your lineups. The import reads your Tournament milestone and Prestige synergy upgrades. New setups assume **+15% milestone strength** and **+10% synergy strength**. You can edit both under **Calculation settings**. The old event no longer applies.
+
+### Search at your milestone level
+
+In **Set your progression → Milestones reached**, new setups start at **10k**. Check **15k**, **20k** or **25k** to include every milestone through that level. Click **10k** to reset. The calculator includes all 840 milestones for the 42 heroes in game version 17.10.
+
+- The preset updates unlocked heroes on both teams across all focuses, support rankings and the XP planner. Locked heroes and the hero being leveled keep their levels. For a mixed team, edit individual levels after choosing a preset.
+- Enable **Suggest Team A on change** to search automatically when you pick a preset. This replaces Team A only in the current focus. It starts off so you can review your own lineup first. You can always choose **Suggest team A** or **Suggest team B** directly.
+- When you reopen an older setup, it keeps its saved levels. Apply a preset once to switch to one of the new thresholds.
 
 ## Build your first team
 
 1. **Choose a focus in the top bar.** Each focus starts with Team A and remembers its own lineups.
-2. **Set up your account.** New setups start every hero’s ascension ranks at zero. Enter purchased ranks under **My ascensions → My ascensions · account baseline**. Each hero’s ranks apply to all its copies. Review Calculation settings, the synergy event, Snow Fort and skill values separately. Those start from one recorded account.
+2. **Set up your account.** New setups start every hero’s ascension ranks at zero. Enter purchased ranks under **My ascensions → My ascensions · account baseline**. Each hero’s ranks apply to all its copies. Review Calculation settings, Snow Fort and skill values separately. Those start from one recorded account.
 3. **Build Team A.** Choose **Suggest team A** in the lineup header to search your enabled roster, or enter your lineup by clicking a hero name and typing part of the name, such as `bal` for Ballista. Use the arrow keys and Enter to select a match. Portraits and class labels identify Ranged heroes in green, Melee in blue and Mages in red. Match the levels, tiles and attacker you use in game. In Experience, choose the **Hero to level** and **Boss attacker** separately.
 4. **Refine Team A.** Lock the heroes and levels you want to keep. Use **Suggest tiles** to search placements for that lineup. Gold and Damage keep your chosen attacker unless you enable **Choose the best attacker too**.
 5. **Add a comparison when you want one.** Once you’ve edited or suggested Team A, choose **Suggest team B** in Team A’s header. It starts from A’s build and opens a second editor with its own score. Each team then has its own suggestion button in its header.
@@ -35,11 +45,11 @@ After selecting your file, set the live synergy event and choose **Apply account
 
 On desktop, progression and account settings are on the left, **Global support rankings** are in the middle, and your team is on the right. **Bonus breakdown** spans the first two columns beneath progression and rankings. The rankings start with all candidates for your focus. Select Team A or B and enable the lineup filter to see only heroes deployed on that team. Selecting a ranked hero shows its contribution.
 
-In **Experience → Who to level next**, choose **Climb effort · 1,500–4,500** to compare the boss kills each hero needs to reach rank 4,500 from rank 1,500. Bonuses unlocked by 1,500 apply from the first boss. Team Lab builds each candidate’s team from your suggestion roster and account ascensions, filling all ten slots when the roster allows. Team A and Team B can be empty. Set the ranking’s **Support run level** (default **15,000**). **Match Suggest team** gives the candidate its current comparison level. **Keep bought run levels** gives it the configured run level for milestones while its permanent rank rises. Select a hero and a rank range to see its recommended team, tiles and killer. A score of **1.25×** means about 25% more boss kills than the fastest hero at the same kill rate.
+In **Experience → Who to level next**, choose **Climb effort · 1,500–4,500** to compare the boss kills each hero needs to reach rank 4,500 from rank 1,500. Bonuses unlocked by 1,500 apply from the first boss. Team Lab builds each candidate’s team from your suggestion roster and account ascensions, filling all ten slots when the roster allows. Team A and Team B can be empty. Set the ranking’s **Support run level** (default **10,000**). **Match Suggest team** gives the candidate its current comparison level. **Keep bought run levels** gives it the configured run level for milestones while its permanent rank rises. Select a hero and a rank range to see its recommended team, tiles and killer. A score of **1.25×** means about 25% more boss kills than the fastest hero at the same kill rate.
 
 To bring a lineup into the editor as well, open your game save from **Experience**, select a Snow Fort XP preset and choose **Load XP Team A**. This also brings in the preset’s bought levels, attribute loadouts and tiles. You can enter counts and ranks under **My ascensions**. For a reset you plan to make, **Ascend rank-5,000+ heroes first** previews one extra ascension for each eligible candidate with the current upgrade allocation.
 
-**XP per boss** averages the Normal, Super-only and Ultra rewards. A boss rolls Super first. A Super result then rolls Ultra. At 50% for each roll, 50% of kills pay Normal XP, 25% pay Super only and 25% pay Ultra. Above 100%, extra Super chance increases both Super and Ultra rewards. Extra Ultra chance increases only the Ultra reward. If you capture your in-game totals with a team deployed, Team Lab uses the change from that team when comparing candidates.
+**XP per boss** averages the payouts for Normal, Super only, Ultra only and Divine. Gold, Energy and XP roll Super first, then Ultra on a Super success, then Divine on an Ultra success. Damage begins with an additional Crit roll. At 50% each for Super, Ultra and Divine, the XP outcomes are 50% Normal, 25% Super only, 12.5% Ultra only and 12.5% Divine. Each chance point above 100% adds 5% to that tier’s amount by default. Later successes carry the earlier amount forward. If you capture your in-game totals with a team deployed, Team Lab uses the change from that team when comparing candidates.
 
 On a phone, use **Choose your focus** at the top, then tap **Teams**, **Rankings**, **Progression**, or **Bonuses**. Teams opens first with Team A. Once you’ve added a challenger, select **Team A** or **Team B** above the lineup to edit it. To try a new Hunter ascension, enter the trial under **Progression → My ascensions → Team B build**, then tap **Teams** to see the comparison.
 
@@ -49,12 +59,12 @@ Choose **Focus explanations** beneath the score to jump to the reports for your 
 
 | Focus | What to compare |
 | --- | --- |
-| Gold | Expected Gold per Mimic, including Super and Ultra chances. For an hourly comparison, enter successful Mimic kills per hour for each team, or use the encounter estimate and your enemies cleared per hour. |
+| Gold | Expected Gold per Mimic, including Super, Ultra and Divine chances. For an hourly comparison, enter successful Mimic kills per hour for each team, or use the encounter estimate and your enemies cleared per hour. |
 | Experience | **Suggest team** compares XP per boss for the hero you are leveling. Each lineup recalculates Skill Power for Archer’s mark, Ballista’s aura and Veteran’s share. Import your XP preset to include account upgrades and hero attributes. **Best on team** compares direct and shared kills. **Plan levels 1–4,500** searches each level range. |
 | Archer Experience Tag / Hunter Gold Tag | Compare Skill Power on the Archer casting the XP mark or the Hunter casting Gold Lust. Team suggestions include the named hero and search for supports and tiles that strengthen its tag. |
 | Energy / Energy + Power Mages | Use Energy for wave income. Choose Energy + Power Mages to include the extra energy factors that apply to a Power Mage kill. |
 | Damage / Damage · Buff swap | Under **Set your progression** in Damage, use **Enemy kill stacks** (0–100, default 1) for Gladiator, Assassin, Battlemage and Spelldancer. **Stat roll %** sets where Necromancer and Dicemaster roll within their stat ranges (default 50%). **Seconds of accumulated mastery** sets how long Apprentice, Druid, Witch and Templar have built up their bonuses (default 20 seconds). Use **Attacker skills → Attackers compared with Deadeye** to compare nine attackers in the same slot. Load the nine-GM profiles for the measured off-map skills, then enable Snow Fort to compare the same team with its mastery perk. Set Warden’s distance for your fight. Buff swap models the lineup that takes the field after a separate team supplies buffs. |
-| Immortal Boss Damage | All four bosses prioritize 100% passive Ultra Crit on every attacker whose hits roll crits. If the search falls short, it returns the highest chance it found for the weakest attacker. Ties use the selected boss objective. Compare each hero’s Crit, Super and Ultra chances with its in-game sheet. |
+| Immortal Boss Damage | All four bosses prioritize 100% passive Ultra Crit on every attacker whose hits roll crits. If the search falls short, it returns the highest chance it found for the weakest attacker. Ties use the selected boss objective. Compare each hero’s Crit, Super, Ultra and Divine chances with its in-game sheet. |
 
 With Snow Fort active, **the XP tile belongs on the hero making the kill** to earn its +20% bonus. Veteran’s Exp Share passes that boosted kill reward to eligible heroes. A Skill Power tile on Archer, Ballista or Veteran strengthens its active ability. Its mastery uses account Mastery Power. For example, while leveling Ballista, you can compare a Skill Power Ballista receiving Viking’s XP-tile kills against an XP-tile Ballista doing the killing.
 
@@ -68,11 +78,13 @@ Check the account and skill assumptions beside each result. Gold and XP indexes 
 
 **Apply account stats** reads the file locally in your browser and works with or without a Snow Fort preset. It updates the account behind every focus and keeps your A/B lineups. Searches respect owned copies when the save records them. A required hero who is still locked is identified when you run the search. Reimporting replaces the previous account’s imported stats. Team-specific ascension trials and the optional suggestion roster remain yours to edit.
 
-XP suggestions and **Who to level next** use the imported base Rank XP, Super and Ultra XP chances and amounts, per-hero attributes and XP Skill Power. The climb uses purchased synergy reductions. You can re-enable **Assume −1 synergy partner for every hero** for a hypothetical comparison. Under **Leveling plan**, the game-save baseline replaces the sample XP capture. You can still record your own team totals.
+XP suggestions and **Who to level next** use the imported base Rank XP, Super, Ultra and Divine XP chances and amounts, per-hero attributes and XP Skill Power. The climb uses purchased synergy reductions. You can re-enable **Assume −1 synergy partner for every hero** for a hypothetical comparison. Under **Leveling plan**, the game-save baseline replaces the sample XP capture. You can still record your own team totals.
 
-Damage, Buff swap and Immortal start from the account’s permanent crit chances and equipped automation. Immortal also reads each hero’s attack speed and crit attribute ranks. Set the live synergy event, temporary spells, waves and stacks to match your run. Captured Gold and Damage skill tooltips, Tag base Skill Power and Immortal fight settings have their own controls. A saved Gold lineup can be loaded separately from **Gold → Import → Load Gold Team A**. Gold preset loading supports Grand Master lineups.
+The import includes the permanent flat Energy income, reward chances and amounts through Divine, and personal Gold and crit amount upgrades. Energy and Damage scores compare lineups under the selected conditions. Temporary effects and the actual kill rate can change the reward per hour.
 
-In **Gold → Chance reference**, the Ultra Gold rows show the account contribution, the selected attacker's attributes, milestones and active synergies. Swapping a hero, changing the attacker or moving a tile recalculates those rows. Heroes in the preset use its saved attribute selections. A hero you add uses the attribute loadout active for that hero in the export. The imported settings persist on this device and in **Export setup**.
+Damage, Buff swap and Immortal start from the account’s permanent crit chances and equipped automation. Immortal also reads each hero’s attack speed and crit attribute ranks. Set temporary spells, waves and stacks to match your run. Captured Gold and Damage skill tooltips, Tag base Skill Power and Immortal fight settings have their own controls. A saved Gold lineup can be loaded separately from **Gold → Import → Load Gold Team A**. Gold preset loading supports Grand Master lineups.
+
+In **Gold → Chance reference**, the chance rows show the account contribution, the selected attacker's attributes, milestones and active synergies. Swapping a hero, changing the attacker or moving a tile recalculates those rows. Heroes in the preset use its saved attribute selections. A hero you add uses the attribute loadout active for that hero in the export. The imported settings persist on this device and in **Export setup**.
 
 Team Lab saves your changes in the current browser when local storage is available. Use **Export setup** before moving the HTML file or switching browsers. To reproduce a comparison, send the exported JSON along with the calculator. The other player can choose **Import** to load your teams, account baseline and trial ranks.
 

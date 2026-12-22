@@ -16,7 +16,7 @@ const team = ids.map((id,i) => ({id, level:16000, tile:tiles[i]}));
 const profile = {heroChances:{crusader:[10,10], hunter:[20,3]}, milestoneTilePercent:20, synergyTilePercent:10};
 const settings = {
   goldGameProfile:profile, chanceReferences:{gold:{mode:'preTeam',totals:[50,48]}},
-  goldMimicFarming:true, goldHero:6, synergyEvent:true,
+  goldMimicFarming:true, goldHero:6, tournamentMilestoneBonus:15,
   heroAscensions:{rogue:{milestoneLevel:5}, scout:{milestoneLevel:5,synergyLevel:5}}
 };
 
@@ -27,18 +27,18 @@ function near(actual, expected) {
 test('three rounded level-3000 Rogue milestones add to the selected hero’s saved rank', () => {
   const result = E.evaluate(team, settings);
   const ultra = 'Ultra Gold Chance';
-  assert.deepEqual(Array.from(result.effects.filter(e => e.ownerId === 'rogue' && e.type === ultra), e => e.value), [9,9,9]);
-  assert.equal(result.global.milestone[ultra], 27);
+  assert.deepEqual(Array.from(result.effects.filter(e => e.ownerId === 'rogue' && e.type === ultra), e => e.value), [8,8,8]);
+  assert.equal(result.global.milestone[ultra], 24);
   assert.equal(result.heroes[6].local.rank[ultra], 10);
-  assert.equal(result.heroes[6].goldSkill.mimic.totalUltraChance, 85);
-  assert.equal(result.heroes[1].goldSkill.mimic.totalUltraChance, 78);
+  assert.equal(result.heroes[6].goldSkill.mimic.totalUltraChance, 82);
+  assert.equal(result.heroes[1].goldSkill.mimic.totalUltraChance, 75);
   assert.equal(result.goldSkills.superGoldChance, 391);
   const noSkillBoost = E.evaluate(team,{...settings,goldGameProfile:{...profile,skillTilePercent:0}});
   assert.equal(noSkillBoost.goldSkills.superGoldChance,326);
-  const off = E.evaluate(team, {...settings, synergyEvent:false});
+  const off = E.evaluate(team, {...settings, tournamentMilestoneBonus:0});
   assert.equal(off.heroes[6].goldSkill.mimic.totalUltraChance, 79);
   const smaller = team.slice(0,-1);
-  // Removing a Grand Master changes every remaining Rogue's contribution from nine to eight.
+  // With nine Grand Masters the same chance still rounds to eight.
   assert.equal(E.evaluate(smaller, settings).heroes[6].goldSkill.mimic.totalUltraChance, 82);
 });
 
@@ -47,7 +47,7 @@ test('saved placement percentages multiply the owner’s chance before rounding;
   const deployed = E.evaluate(withScout,settings);
   const scout = deployed.effects.filter(e => e.ownerId === 'scout' && e.type === 'Ultra Gold Chance');
   const isMilestone = e => e.kind === 'milestone';
-  const milestone = 2 * 1.875 * 1.5 * 1.1**10 * 1.25;
+  const milestone = 2 * 1.875 * 1.5 * 1.1**10 * 1.15;
   const synergy = 7 * 1.1**10 * 1.05**3 * 1.1 * 1.25;
   assert.equal(scout.find(isMilestone).value, Math.round(milestone));
   assert.equal(scout.find(e => e.kind === 'synergy').value, Math.round(synergy * 1.1));
@@ -86,7 +86,7 @@ test('captured comparisons keep already-counted ranks and all manual calculation
   assert.equal(E.evaluate(team,{...recorded,goldHero:1}).heroes[1].goldSkill.mimic.totalUltraChance, 93);
   assert.equal(E.normalizeChanceReference(JSON.parse(JSON.stringify(captured)),'gold').captureSettings.goldGameProfile.heroChances.crusader[1],10);
   const manual = E.evaluate(team,{...settings,goldGameProfile:null});
-  near(manual.heroes[6].goldSkill.mimic.totalUltraChance, 48 + 3 * 1.875 * 1.5 * 1.1**10 * 1.25);
+  near(manual.heroes[6].goldSkill.mimic.totalUltraChance, 48 + 3 * Math.round(1.875 * 1.5 * 1.1**10 * 1.15));
   assert.equal(E.normalizeGoldGameProfile({...profile,heroChances:{crusader:[5,-1]}}),null);
   assert.equal(E.normalizeGoldGameProfile({...profile,milestoneTilePercent:Infinity}),null);
 });

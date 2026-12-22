@@ -15,7 +15,8 @@ function load(customData) {
 }
 const {engine: E, data: D} = load();
 // Raw hand calculations explicitly exclude account, style, map and active-skill boosts.
-const baseline = (engine, members, settings = {}) => engine.evaluate(members, {milestoneScale: 1, accountSynergyBoosts: false, grandMasterStacking: 'add', synergyGrandMasterStacking: 'add', grandMaster: false, snowFort: false, goldSkills: false, damageSkills: false, damageSupportSkills: false, ...settings});
+const rawMilestones = {milestoneScale: 1, tournamentMilestoneBonus: 0};
+const baseline = (engine, members, settings = {}) => engine.evaluate(members, {...rawMilestones, accountSynergyBoosts: false, grandMasterStacking: 'add', synergyGrandMasterStacking: 'add', grandMaster: false, snowFort: false, goldSkills: false, damageSkills: false, damageSupportSkills: false, ...settings});
 const slot = (id, level = 0, locked = false) => ({id, level, locked});
 const tiled = (id, tile, level = 0, locked = false) => ({id, tile, level, locked});
 const team = (...ids) => ids.map(id => slot(id));
@@ -29,7 +30,8 @@ const captureCalibration = JSON.parse(fs.readFileSync(path.join(captureDirectory
 const captureSettings = capture => {
   const context = capture.meta.context, modifiers = context.otherSynergyModifiers || captureCalibration;
   const owners = modifiers.ownerSynergyBonusPercent, globals = modifiers.globalSynergyBonusesPercent;
-  return {requirementReduction: 0, synergyEvent: context.synergyEvent?.enabled === true,
+  return {requirementReduction: 0, tournamentMilestoneBonus: 0, prestigeSynergyBonus: 0,
+    synergyScale: context.synergyEvent?.enabled ? 1.1 : 1,
     grandMaster: true, synergyGrandMasterStacking: context.grandMasterStacking || 'multiply',
     snowFort: context.map.name === 'Snow Fort', mapT56: context.map.tier5And6SynergyBonusPercent,
     mapT7: context.map.tier7SynergyBonusPercent, accountSynergyBoosts: true,
@@ -193,14 +195,14 @@ const milestone = (type, value, global = true, level = 25) => ({type, value, glo
 function synthetic(heroes) {
   return load({meta: {statAliases: {}}, heroes: heroes.map(h => ({name: h.id, synergies: [], milestones: [], ...h}))}).engine;
 }
-test('separate damage bonuses multiply; critical chances share one additive spillover pool', () => {
+test('separate damage bonuses multiply; critical chance spillover compounds by tier', () => {
   const S = synthetic([{id: 'a', milestones: [milestone('Damage', 20), milestone('Damage', 30),
     milestone('Crit Chance', 10), milestone('Super Crit Chance', 10)]}]);
   const result = baseline(S, [slot('a', 25)]);
   near(result.global.total.Damage, 1.56);
-  near(result.overflow.damage, 2);
-  near(result.metrics.damage, 3.12);
-  near(baseline(S, [slot('a', 25)], {baseOverflow: 100}).metrics.damage, 4.68);
+  near(result.overflow.damage, 1.5 ** 2);
+  near(result.metrics.damage, 1.56 * 1.5 ** 2);
+  near(baseline(S, [slot('a', 25)], {baseOverflow: 100}).metrics.damage, 1.56 * 1.5 ** 2 * 2);
   near(baseline(S, [slot('a', 25)], {overflowRate: 0}).metrics.damage, 1.56);
 });
 
@@ -208,9 +210,9 @@ test('personal critical overflow affects only the owner while global overflow af
   const S = synthetic([{id: 'a', milestones: [milestone('Crit Chance', 10, false)]},
     {id: 'b', milestones: [milestone('Super Crit Chance', 10)]}]);
   const result = baseline(S, [slot('a', 25), slot('b', 25)]);
-  near(result.heroes[0].overflow.damage, 2);
+  near(result.heroes[0].overflow.damage, 2.25);
   near(result.heroes[1].overflow.damage, 1.5);
-  near(result.metrics.damage, 1.75);
+  near(result.metrics.damage, 1.875);
   near(result.metrics.gold, 1);
 });
 
@@ -229,13 +231,13 @@ test('capped XP chances amplify separate tier payouts alongside the other resour
     milestone('Super Exp Chance', 8), milestone('Ultra Exp Chance', 2)
   ]}]);
   const result = baseline(S, [slot('a', 25)]);
-  near(result.metrics.damage, 2.5);
-  near(result.metrics.gold, 2.5);
-  near(result.metrics.energy, 15000);
+  near(result.metrics.damage, 1.5 ** 3);
+  near(result.metrics.gold, 1.5 * 2);
+  near(result.metrics.energy, 10000 * 1.2 * 1.3);
   near(result.metrics.experience, 1.4*1.1);
   const withExistingOverflow = baseline(S, [slot('a', 25)], {baseOverflow: 100});
-  near(withExistingOverflow.metrics.gold, 3.5);
-  near(withExistingOverflow.metrics.energy, 25000);
+  near(withExistingOverflow.metrics.gold, 2 * 1.5 * 2);
+  near(withExistingOverflow.metrics.energy, 20000 * 1.2 * 1.3);
   near(withExistingOverflow.metrics.experience,2*1.4*1.1);
 });
 
@@ -297,7 +299,7 @@ test('selected attacker combines its unlocked personal milestones with team glob
     milestone('Damage', 50), milestone('Crit Chance', 10), milestone('Damage', 9000, false),
     milestone('Crit Chance', 100, false)]}]);
   const members = [slot('support', 25), slot('attacker', 25)];
-  const settings = {milestoneScale: 1, grandMaster: false, snowFort: false, damageHero: 1};
+  const settings = {...rawMilestones, grandMaster: false, snowFort: false, damageHero: 1};
   const result = S.evaluate(members, settings);
   // The support's personal damage and chance cannot benefit the attacker.
   near(result.metrics.damage, 2 * 3 * 1.5 * 1.5);
@@ -314,7 +316,7 @@ test('selected attacker combines its unlocked personal milestones with team glob
 test('default 10000 energy income balances flat income against amount bonuses in scoring and search', () => {
   const S = synthetic([{id: 'income', milestones: [milestone('Energy Income', 1000)]},
     {id: 'amount', milestones: [milestone('Super Energy Amount', 20)]}]);
-  const settings = {milestoneScale: 1, grandMaster: false, snowFort: false};
+  const settings = {...rawMilestones, grandMaster: false, snowFort: false};
   assert.equal(S.defaults.baseEnergy, 10000);
   assert.equal(S.settingsFor({baseEnergy: 'invalid'}).baseEnergy, 10000);
   near(S.evaluate([slot('income', 25)], settings).metrics.energy, 11000);
@@ -337,7 +339,7 @@ test('damage suggestions retain an unlocked attacker and optimize its support an
     {id: 'selfish', milestones: [milestone('Damage', 100000, false)]}]);
   const members = [slot('empty', 25), slot('attacker', 25)];
   const before = JSON.stringify(members);
-  const settings = {milestoneScale: 1, grandMaster: false, snowFort: true, damageHero: 1, damageTile: 0};
+  const settings = {...rawMilestones, grandMaster: false, snowFort: true, damageHero: 1, damageTile: 0};
   const suggested = S.optimizeTeam(members, settings, 'damage', ['support', 'selfish']);
   assert.equal(JSON.stringify(members), before);
   assert.equal(suggested.team[0].id, 'support');
@@ -366,7 +368,7 @@ test('automatic attacker scoring selects the strongest combined personal and glo
     {id: 'b', milestones: [milestone('Damage', 300, false)]},
     {id: 'support', milestones: [milestone('Damage', 50), milestone('Crit Damage', 100)]}]);
   const members = [slot('a', 25), slot('b', 25), slot('support', 25)];
-  const settings = {milestoneScale: 1, grandMaster: false, snowFort: false, damageHero: 'best'};
+  const settings = {...rawMilestones, grandMaster: false, snowFort: false, damageHero: 'best'};
   const result = S.evaluate(members, settings);
   near(result.metrics.damage, 12);
   assert.equal(result.attackerIndex, 0, 'equal damage uses the first slot deterministically');
@@ -386,7 +388,7 @@ test('automatic damage search can replace the solo leader with a stronger attack
     {id: 'combo', milestones: [milestone('Damage', 100, false)], synergies: [
       {type: 'Crit Damage', value: 900, global: false, tier: 1, requires: ['partner']}]},
     {id: 'partner', milestones: [milestone('Damage', 50)]}, {id: 'empty'}]);
-  const settings = {milestoneScale: 1, accountSynergyBoosts: false, grandMaster: false, snowFort: false, damageHero: 'best'};
+  const settings = {...rawMilestones, accountSynergyBoosts: false, grandMaster: false, snowFort: false, damageHero: 'best'};
   const original = [slot('solo', 25), slot('empty', 25)], before = JSON.stringify(original);
   const result = S.optimizeTeam(original, settings, 'damage');
   assert.equal(JSON.stringify(original), before);
@@ -412,7 +414,7 @@ test('experience target receives personal milestones plus globals without teamma
     {id: 'mentor', milestones: [milestone('Rank Exp', 100), milestone('Super Exp Amount', 50),
       milestone('Super Exp Amount', 100000, false)]}]);
   const members = [slot('mentor', 25), slot('student', 25)];
-  const settings = {milestoneScale: 1, grandMaster: false, snowFort: false, experienceHero: 1};
+  const settings = {...rawMilestones, grandMaster: false, snowFort: false, experienceHero: 1};
   const result = S.evaluate(members, settings);
   near(result.metrics.experience, 2.5 * 2 * 1.5 * 1.5);
   assert.equal(result.experienceIndex, 1);
@@ -433,7 +435,7 @@ test('experience suggestions retain the target level and optimize its support an
     {id: 'selfish', milestones: [milestone('Super Exp Amount', 100000, false)]}]);
   const members = [slot('empty', 25), slot('student', 25)];
   const before = JSON.stringify(members);
-  const settings = {milestoneScale: 1, grandMaster: false, snowFort: true, experienceHero: 1};
+  const settings = {...rawMilestones, grandMaster: false, snowFort: true, experienceHero: 1};
   const result = S.optimizeTeam(members, settings, 'experience', ['mentor', 'selfish']);
   assert.equal(JSON.stringify(members), before);
   assert.equal(result.experienceIndex, 1);
@@ -459,7 +461,7 @@ test('targeted XP search considers multi-partner personal synergies together', (
   const S = synthetic([{id: 'student', synergies: [{type: 'Super Exp Amount', value: 1000,
     global: false, tier: 1, requires: ['mentor', 'assistant']}]},
     {id: 'mentor'}, {id: 'assistant'}, {id: 'modest', milestones: [milestone('Rank Exp', 10)]}, {id: 'empty'}]);
-  const settings = {milestoneScale: 1, accountSynergyBoosts: false, grandMaster: false, snowFort: false,
+  const settings = {...rawMilestones, accountSynergyBoosts: false, grandMaster: false, snowFort: false,
     experienceHero: 1, requirementReduction: 0};
   const result = S.optimizeTeam([slot('modest', 25), slot('student', 25), slot('empty', 25)], settings,
     'experience', ['modest', 'mentor', 'assistant']);
@@ -500,9 +502,9 @@ test('Gold attacker receives its own personal milestones and synergies plus glob
       milestone('Ultra Gold Chance', 20), milestone('Kill Gold', 9000, false),
       milestone('Super Gold Amount', 9000, false), milestone('Super Gold Chance', 100, false)]}]);
   const members = [slot('support', 25), slot('attacker', 25)];
-  const settings = {milestoneScale: 1, accountSynergyBoosts: false, grandMaster: false, snowFort: false, goldHero: 1};
+  const settings = {...rawMilestones, accountSynergyBoosts: false, grandMaster: false, snowFort: false, goldHero: 1};
   const result = S.evaluate(members, settings);
-  near(result.metrics.gold, 1.5 * 2 * 2 * 2 * 2.5);
+  near(result.metrics.gold, 1.5 * 2 * 2 * 2 * 1.5 * 2);
   assert.equal(result.goldIndex, 1);
   assert.ok(result.heroes[0].metrics.gold > result.metrics.gold, 'support has large personal gold that does not transfer');
   near(S.makeScorer(settings, 'gold', members)(members), result.metrics.gold);
@@ -531,7 +533,7 @@ test('Gold attacker receives its own personal milestones and synergies plus glob
 
 test('Hunter Gold score includes its level-6000 milestone and personal partner synergies without averaging', () => {
   const members = [slot('hunter', 6000), slot('captain'), slot('scout')];
-  const settings = {milestoneScale: 1, accountSynergyBoosts: false, grandMaster: false, snowFort: false,
+  const settings = {...rawMilestones, accountSynergyBoosts: false, grandMaster: false, snowFort: false,
     goldHero: 0, requirementReduction: 1, maxTier: 5, goldSkills: false};
   const result = E.evaluate(members, settings);
   // Hunter + Scout and Captain + Hunter give global Kill Gold 1.1 * 2.5.
@@ -555,7 +557,7 @@ test('fixed Gold attacker suggestions keep its hero and level while selecting us
     {id: 'empty'}, {id: 'support', milestones: [milestone('Kill Gold', 100)]},
     {id: 'selfish', milestones: [milestone('Super Gold Amount', 100000, false)]}]);
   const members = [slot('empty', 25), slot('attacker', 25)], before = JSON.stringify(members);
-  const settings = {milestoneScale: 1, accountSynergyBoosts: false, grandMaster: false, snowFort: true, goldHero: 1};
+  const settings = {...rawMilestones, accountSynergyBoosts: false, grandMaster: false, snowFort: true, goldHero: 1};
   const suggested = S.optimizeTeam(members, settings, 'gold', ['support', 'selfish']);
   assert.equal(JSON.stringify(members), before);
   assert.equal(suggested.team[0].id, 'support');
@@ -583,7 +585,7 @@ test('automatic Gold search jointly selects an attacker and its stronger persona
     {id: 'combo', milestones: [milestone('Kill Gold', 100, false)], synergies: [
       {type: 'Super Gold Amount', value: 900, global: false, tier: 1, requires: ['partner']}]},
     {id: 'partner', milestones: [milestone('Kill Gold', 50)]}, {id: 'empty'}]);
-  const settings = {milestoneScale: 1, accountSynergyBoosts: false, grandMaster: false, snowFort: false, goldHero: 'best'};
+  const settings = {...rawMilestones, accountSynergyBoosts: false, grandMaster: false, snowFort: false, goldHero: 'best'};
   const original = [slot('solo', 25), slot('empty', 25)], before = JSON.stringify(original);
   const result = S.optimizeTeam(original, settings, 'gold');
   assert.equal(JSON.stringify(original), before);
@@ -608,7 +610,7 @@ test('fixed Gold search considers multi-partner personal synergies together', ()
   const S = synthetic([{id: 'attacker', synergies: [{type: 'Super Gold Amount', value: 1000,
     global: false, tier: 1, requires: ['partner', 'assistant']}]},
     {id: 'partner'}, {id: 'assistant'}, {id: 'modest', milestones: [milestone('Kill Gold', 10)]}, {id: 'empty'}]);
-  const settings = {milestoneScale: 1, accountSynergyBoosts: false, grandMaster: false, snowFort: false,
+  const settings = {...rawMilestones, accountSynergyBoosts: false, grandMaster: false, snowFort: false,
     goldHero: 1, requirementReduction: 0};
   const result = S.optimizeTeam([slot('modest', 25), slot('attacker', 25), slot('empty', 25)], settings,
     'gold', ['modest', 'partner', 'assistant']);
@@ -646,11 +648,11 @@ test('Boss Gold multiplies the attacker payout and excludes supports personal bo
     {id: 'support', milestones: [milestone('Boss Gold', 50), milestone('Ultra Gold Chance', 20),
       milestone('Boss Gold', 9000, false)]}]);
   const members = [slot('support', 25), slot('attacker', 25)];
-  const settings = {milestoneScale: 1, accountSynergyBoosts: false, grandMaster: false, snowFort: false, goldHero: 1};
+  const settings = {...rawMilestones, accountSynergyBoosts: false, grandMaster: false, snowFort: false, goldHero: 1};
   assert.equal(S.statMode('Boss Gold'), 'multiply');
   const result = S.evaluate(members, settings);
   near(result.heroes[1].bonuses['Boss Gold'], 3, 'global x1.5 times attacker personal x2');
-  near(result.metrics.gold, 2 * 3 * 2 * 2 * 2.5, 'boss payout before shared chance overflow');
+  near(result.metrics.gold, 2 * 3 * 2 * 2 * 1.5 * 2, 'boss payout includes independent Super and Ultra spillover');
   near(S.makeScorer(settings, 'gold', members)(members), result.metrics.gold);
   near(result.heroes[0].bonuses['Boss Gold'], 1.5 * 91);
   const automatic = S.evaluate(members, {...settings, goldHero: 'best'});
@@ -664,7 +666,7 @@ test('Boss Gold multiplies the attacker payout and excludes supports personal bo
 });
 
 test('Rogue global Boss Gold reaches Hunter while Ninja personal Boss Gold stays on Ninja', () => {
-  const settings = {milestoneScale: 1, accountSynergyBoosts: false, grandMaster: false, snowFort: false,
+  const settings = {...rawMilestones, accountSynergyBoosts: false, grandMaster: false, snowFort: false,
     goldHero: 0, maxTier: 8, requirementReduction: 1};
   const rogueTeam = team('hunter', 'rogue', 'scout');
   const rogueResult = E.evaluate(rogueTeam, settings);
@@ -696,7 +698,7 @@ test('Gold search favors boss payout support and can choose a boss-specialist at
     {id: 'boss-support', milestones: [milestone('Boss Gold', 500)]},
     {id: 'boss-specialist', synergies: [{type: 'Boss Gold', value: 2000, global: false,
       tier: 1, requires: ['regular-support']}]}, {id: 'empty'}]);
-  const settings = {milestoneScale: 1, accountSynergyBoosts: false, grandMaster: false, snowFort: false, goldHero: 0};
+  const settings = {...rawMilestones, accountSynergyBoosts: false, grandMaster: false, snowFort: false, goldHero: 0};
   const fixed = S.optimizeTeam([slot('attacker', 25), slot('empty', 25)], settings, 'gold',
     ['regular-support', 'boss-support']);
   assert.equal(fixed.team[0].id, 'attacker');
@@ -755,7 +757,7 @@ test('Grand Master applies one global damage/gold multiplier per owner and one p
 
 test('Grand Master milestone and synergy amplification adds across two heroes', () => {
   const result = E.evaluate([slot('militia', 25), slot('apprentice', 25)],
-    {milestoneScale: 1, accountSynergyBoosts: false, grandMasterStacking: 'add', synergyGrandMasterStacking: 'add', snowFort: false, grandMaster: true, maxTier: 1, damageSkills: false, damageSupportSkills: false});
+    {...rawMilestones, accountSynergyBoosts: false, grandMasterStacking: 'add', synergyGrandMasterStacking: 'add', snowFort: false, grandMaster: true, maxTier: 1, damageSkills: false, damageSupportSkills: false});
   // +20% to each raw bonus: synergy 10 -> 12; 3 -> ROUND(3.6)=4.
   // Personal milestone bonuses become 12% damage and 6% attack speed.
   near(result.global.synergy.Damage, 1.12);
@@ -768,24 +770,24 @@ test('Grand Master milestone and synergy amplification adds across two heroes', 
 
 test('explicit additive milestone mode doubles bonuses for ten Grand Masters', () => {
   const S = synthetic(Array.from({length: 10}, (_, i) => ({id: 'a' + i, milestones: [milestone('Rank Exp', 5)]})));
-  const result = S.evaluate(Array.from({length: 10}, (_, i) => slot('a' + i, 25)), {milestoneScale: 1, snowFort: false, grandMaster: true, grandMasterStacking: 'add'});
+  const result = S.evaluate(Array.from({length: 10}, (_, i) => slot('a' + i, 25)), {...rawMilestones, snowFort: false, grandMaster: true, grandMasterStacking: 'add'});
   // Each of ten +5% rank-XP milestones doubles to +10%; total +100%.
   near(result.global.milestone['Rank Exp'], 100);
   near(result.metrics.experience, 2);
 });
 
-test('Grand Master preserves fractional milestone bonuses and does not amplify its own style effects', () => {
-  const S = synthetic([{id: 'a', milestones: [milestone('Instant Trainee', 0.05), milestone('Skill Power', 7)]}]);
-  const result = S.evaluate([slot('a', 25), slot('a', 0)], {milestoneScale: 1, snowFort: false, grandMaster: true, grandMasterStacking: 'add'});
-  near(result.global.milestone['Instant Trainee'], 0.06);
-  near(result.global.milestone['Skill Power'], 8.4);
-  near(result.global.total['Skill Power'], 18.4);
+test('Grand Master rounds scaled milestone bonuses and does not amplify its own style effects', () => {
+  const S = synthetic([{id: 'a', milestones: [milestone('Divine Exp Chance', 0.5), milestone('Skill Power', 7)]}]);
+  const result = S.evaluate([slot('a', 25), slot('a', 0)], {...rawMilestones, snowFort: false, grandMaster: true, grandMasterStacking: 'add'});
+  near(result.global.milestone['Divine Exp Chance'], 1);
+  near(result.global.milestone['Skill Power'], 8);
+  near(result.global.total['Skill Power'], 18);
   near(result.global.total['Mastery Power'], 10);
 });
 
 test('manual synergy scaling compounds with Grand Master but does not scale milestones', () => {
   const result = E.evaluate([slot('militia', 25), slot('apprentice', 25)],
-    {milestoneScale: 1, accountSynergyBoosts: false, grandMasterStacking: 'add', synergyGrandMasterStacking: 'add', snowFort: false, grandMaster: true, maxTier: 1, synergyScale: 2, damageSkills: false, damageSupportSkills: false});
+    {...rawMilestones, accountSynergyBoosts: false, grandMasterStacking: 'add', synergyGrandMasterStacking: 'add', snowFort: false, grandMaster: true, maxTier: 1, synergyScale: 2, damageSkills: false, damageSupportSkills: false});
   near(result.global.synergy.Damage, 1.24);
   near(result.global.synergy['Attack Speed'], 1.07);
   near(result.heroes[0].metrics.damage, 0.625 * 1.24 * 1.07 * 1.12);
@@ -810,7 +812,7 @@ test('confirmed account tier boosts are independent of the map and disabling the
   near(S.defaults.synergyScale, 1);
   assert.equal(S.defaults.accountSynergyBoosts, true);
   const members = team('militia', 'b');
-  const tierOnly = {heroSynergyDefault: 25, grandMaster: false, synergyGlobalBonus1: 0, synergyGlobalBonus2: 0, synergyGlobalBonus3: 0};
+  const tierOnly = {heroSynergyDefault: 25, grandMaster: false, prestigeSynergyBonus: 0, synergyGlobalBonus1: 0, synergyGlobalBonus2: 0, synergyGlobalBonus3: 0};
   const offMap = S.evaluate(members, {...tierOnly, snowFort: false});
   const onMap = S.evaluate(members, {...tierOnly, snowFort: true});
   const expectedOffMap = [78, 78, 31, 31, 13, 13, 13, 13, 13];
@@ -835,7 +837,7 @@ test('hero synergy boosts modify each emitter once and do not boost recipients o
     ]}));
   const S = synthetic([...records, {id: 'b'}, {id: 'c'}]);
   const members = ['militia', 'crusader', 'warden', 'b'].map(id => slot(id, 25));
-  const settings = {grandMaster: false, snowFort: false, damageSkills: false, heroSynergyDefault: 25, heroSynergyCrusader: 15, synergyGlobalBonus1: 0, synergyGlobalBonus2: 0, synergyGlobalBonus3: 0};
+  const settings = {grandMaster: false, snowFort: false, damageSkills: false, heroSynergyDefault: 25, heroSynergyCrusader: 15, prestigeSynergyBonus: 0, synergyGlobalBonus1: 0, synergyGlobalBonus2: 0, synergyGlobalBonus3: 0};
   const result = S.evaluate(members, settings);
   near(result.global.synergy['Energy Income'], 340); // 125 + 115 + 100, once per emitter.
   result.heroes.forEach(h => near(h.metrics.energy, 10340));
@@ -847,7 +849,7 @@ test('hero synergy boosts modify each emitter once and do not boost recipients o
   near(S.evaluate([...members, slot('c')], settings).global.synergy['Energy Income'], 340);
   const disabled = S.evaluate(members, {...settings, accountSynergyBoosts: false});
   near(disabled.global.synergy['Energy Income'], 300);
-  near(result.global.milestone['Skill Power'], 22.5);
+  near(result.global.milestone['Skill Power'], 3 * Math.round(4 * 1.875 * 1.15));
   near(result.global.milestone['Skill Power'], disabled.global.milestone['Skill Power']);
   near(S.makeScorer(settings, 'energy', members)(members), 10340);
 });
@@ -859,7 +861,7 @@ test('explicit additive synergy GM mode combines owner and tier factors before o
   const S = synthetic(records);
   const members = records.map(h => tiled(h.id, 'normal'));
   const settings = {heroSynergyDefault: 25, grandMaster: true, snowFort: true, grandMasterStacking: 'add', synergyGrandMasterStacking: 'add',
-    synergyGlobalBonus1: 0, synergyGlobalBonus2: 0, synergyGlobalBonus3: 0};
+    prestigeSynergyBonus: 0, synergyGlobalBonus1: 0, synergyGlobalBonus2: 0, synergyGlobalBonus3: 0};
   const result = S.evaluate(members, settings);
   near(result.style.bonusScale, 1.9);
   near(result.heroes[0].effectiveScales.tier12, 1.9 * 1.25 * 6.25);
@@ -867,7 +869,7 @@ test('explicit additive synergy GM mode combines owner and tier factors before o
   near(result.global.synergy['Energy Income'], 45);
   near(S.makeScorer(settings, 'energy', members)(members), 10045);
   const ownerTile = members.map((s, i) => ({...s, tile: i === 0 ? 'synergy' : 'normal'}));
-  near(S.evaluate(ownerTile, settings).global.synergy['Energy Income'], 47);
+  near(S.evaluate(ownerTile, settings).global.synergy['Energy Income'], 49);
   const receiverTile = members.map((s, i) => ({...s, tile: i === 1 ? 'synergy' : 'normal'}));
   near(S.evaluate(receiverTile, settings).global.synergy['Energy Income'], 45);
 });
@@ -877,7 +879,7 @@ test('nine compounding Grand Masters plus confirmed account factors reproduce Mi
     {id: 'b'}, ...Array.from({length: 7}, (_, i) => ({id: 'c' + i}))];
   const S = synthetic(records);
   const members = records.map(h => tiled(h.id, 'normal'));
-  const settings = {heroAscensions: {militia: {synergyLevel: 5}}};
+  const settings = {prestigeSynergyBonus: 0, heroAscensions: {militia: {synergyLevel: 5}}};
   const result = S.evaluate(members, settings);
   assert.equal(S.defaults.synergyGrandMasterStacking, 'multiply');
   near(result.style.bonusScale, 1.1 ** 9);
@@ -1184,15 +1186,15 @@ test('the conditionally inferred Arbalest Power Mage Energy value scores only th
   }
 });
 
-test('Power Mage factors multiply independently after wave energy and its shared chance overflow', () => {
+test('Power Mage factors multiply independently after wave energy and per-tier chance overflow', () => {
   const S = synthetic([{id: 'mage', milestones: [milestone('Power Mage Energy', 20)], synergies: [
     {index: 1, tier: 7, requires: ['wave'], type: 'Power Mage Energy', value: 50, global: true}]},
     {id: 'wave', milestones: [milestone('Energy Income', 10), milestone('Super Energy Amount', 50),
       milestone('Ultra Energy Amount', 25), milestone('Super Energy Chance', 10), milestone('Ultra Energy Chance', 20)]}]);
   const members = [slot('mage', 25), slot('mage', 25), slot('wave', 25)];
-  const settings = {milestoneScale: 1, accountSynergyBoosts: false, grandMaster: false, snowFort: false,
+  const settings = {...rawMilestones, accountSynergyBoosts: false, grandMaster: false, snowFort: false,
     baseOverflow: 25, overflowRate: 5, requirementReduction: 0};
-  const waveEnergy = 10010 * 1.5 * 1.25 * 2.75, mageFactor = 1.2 ** 2 * 1.5 ** 2;
+  const waveEnergy = 10010 * 1.5 * 1.25 * 1.25 * 1.5 * 2, mageFactor = 1.2 ** 2 * 1.5 ** 2;
   for (const attacker of [null, 0, 2, 'best']) {
     const input = {...settings, damageHero: attacker, goldHero: attacker, experienceHero: attacker};
     const result = S.evaluate(members, input);
@@ -1201,7 +1203,7 @@ test('Power Mage factors multiply independently after wave energy and its shared
     near(result.global.total['Power Mage Energy'], mageFactor);
     near(result.metrics.energy, waveEnergy);
     near(result.metrics.powerMageEnergy, waveEnergy * mageFactor);
-    near(result.overflow.energy, 2.75, 'PM amount never enters the chance pool');
+    near(result.overflow.energy, 1.25 * 1.5 * 2, 'PM amount never enters the chance pool');
     result.heroes.forEach(h => near(h.metrics.powerMageEnergy, waveEnergy * mageFactor));
     near(S.makeScorer(input, 'powerMageEnergy', members)(members), waveEnergy * mageFactor);
     near(S.makeScorer(input, 'energy', members)(members), waveEnergy);
@@ -1218,7 +1220,7 @@ test('Captain milestone and Arbalest synergy independently gate global Power Mag
   const S = synthetic([{id: 'captain', milestones: [captain]}, {id: 'arbalest', synergies: [arbalest]},
     {id: 'militia'}, {id: 'spelldancer'}]);
   const members = [slot('captain', 7500), ...team('arbalest', 'militia', 'spelldancer')];
-  const settings = {milestoneScale: 1, accountSynergyBoosts: false, grandMaster: false, snowFort: false, requirementReduction: 0};
+  const settings = {...rawMilestones, accountSynergyBoosts: false, grandMaster: false, snowFort: false, requirementReduction: 0};
   near(S.evaluate(members, settings).metrics.powerMageEnergy, 10000 * 1.1 * 1.12);
   const below = members.map(s => s.id === 'captain' ? {...s, level: 7499} : s);
   near(S.evaluate(below, settings).metrics.powerMageEnergy, 11200);
@@ -1231,18 +1233,18 @@ test('Captain milestone and Arbalest synergy independently gate global Power Mag
   assert.equal(JSON.stringify(arbalest.verification), JSON.stringify(synergy('arbalest', 14).verification));
 });
 
-test('Power Mage energy respects nine-GM event and owner tiles in both scoring paths', () => {
+test('Power Mage energy respects permanent upgrades, nine Grand Masters and owner tiles in both scoring paths', () => {
   const captain = hero('captain').milestones.find(m => m.type === 'Power Mage Energy');
   const S = synthetic([{id: 'captain', milestones: [captain]}, {id: 'arbalest', synergies: [synergy('arbalest', 14)]},
     ...['militia', 'spelldancer', 'a', 'b', 'c', 'd', 'e'].map(id => ({id}))]);
   const members = [tiled('captain', 'milestone', 7500), tiled('arbalest', 'synergy'),
     ...team('militia', 'spelldancer', 'a', 'b', 'c', 'd', 'e')];
   for (const grandMasterStacking of ['add', 'multiply']) for (const synergyGrandMasterStacking of ['add', 'multiply']) {
-    const settings = {defaultMilestoneLevel: 5, heroSynergyDefault: 25, synergyEvent: true, requirementReduction: 0, grandMasterStacking, synergyGrandMasterStacking};
+    const settings = {defaultMilestoneLevel: 5, heroSynergyDefault: 25, requirementReduction: 0, grandMasterStacking, synergyGrandMasterStacking};
     const milestonePool = grandMasterStacking === 'multiply' ? 1.1 ** 9 : 1.9;
     const synergyPool = synergyGrandMasterStacking === 'multiply' ? 1.1 ** 9 : 1.9;
-    const milestoneValue = 10 * 2.8125 * (milestonePool + 0.2) * 1.25;
-    const synergyValue = Math.round(12 * (synergyPool + 0.1) * 1.1 * 1.25 * 1.05 ** 3 * 1.77);
+    const milestoneValue = Math.round(10 * 2.8125 * milestonePool * 1.2 * 1.15);
+    const synergyValue = Math.round(12 * synergyPool * 1.1 * 1.1 * 1.25 * 1.05 ** 3 * 1.77);
     const expected = 10000 * (1 + milestoneValue / 100) * (1 + synergyValue / 100);
     const result = S.evaluate(members, settings);
     near(result.metrics.energy, 10000);
@@ -1254,7 +1256,7 @@ test('Power Mage energy respects nine-GM event and owner tiles in both scoring p
 test('new energy focus selects Power Mage support and optimizes its milestone and synergy tiles', () => {
   const S = synthetic([{id: 'wave', milestones: [milestone('Super Energy Amount', 50)]},
     {id: 'mage', milestones: [milestone('Power Mage Energy', 100)]}]);
-  const settings = {milestoneScale: 1, accountSynergyBoosts: false, grandMaster: false, snowFort: false,
+  const settings = {...rawMilestones, accountSynergyBoosts: false, grandMaster: false, snowFort: false,
     damageHero: 0, goldHero: 0, experienceHero: 0};
   const members = [slot('wave', 25)];
   assert.equal(S.optimizeTeam(members, settings, 'energy').team[0].id, 'wave');
@@ -1263,12 +1265,12 @@ test('new energy focus selects Power Mage support and optimizes its milestone an
   near(suggested.score, 20000);
   const T = synthetic([{id: 'milestones', milestones: [milestone('Power Mage Energy', 20)]},
     {id: 'synergy', synergies: [{index: 1, tier: 7, requires: ['milestones'], type: 'Power Mage Energy', value: 40, global: true}]}]);
-  const tiles = T.optimizePlacements([slot('milestones', 25), slot('synergy')], {...settings, snowFort: true, synergyEvent: true}, 'powerMageEnergy');
+  const tiles = T.optimizePlacements([slot('milestones', 25), slot('synergy')], {...settings, snowFort: true, tournamentMilestoneBonus: 15}, 'powerMageEnergy');
   assert.equal(tiles.team.find(s => s.id === 'milestones').tile, 'milestone');
   assert.equal(tiles.team.find(s => s.id === 'synergy').tile, 'synergy');
-  const expected = 10000 * (1 + 20 * 1.2 * 1.25 / 100) * (1 + Math.round(40 * 1.1 * 1.1 * 1.77) / 100);
+  const expected = 10000 * (1 + Math.round(20 * 1.2 * 1.15) / 100) * (1 + Math.round(40 * 1.1 * 1.77) / 100);
   near(tiles.score, expected);
-  near(tiles.score, T.evaluate(tiles.team, {...settings, snowFort: true, synergyEvent: true}).metrics.powerMageEnergy);
+  near(tiles.score, T.evaluate(tiles.team, {...settings, snowFort: true, tournamentMilestoneBonus: 15}).metrics.powerMageEnergy);
 });
 
 test('Power Mage search seeds multi-partner links for its factor and every wave-energy stat', () => {
@@ -1278,7 +1280,7 @@ test('Power Mage search seeds multi-partner links for its factor and every wave-
     const S = synthetic([...decoys, {id: 'owner', synergies: [
       {index: 1, tier: 7, requires: ['partnerA', 'partnerB'], type, value: amount, global: true}]},
       {id: 'partnerA'}, {id: 'partnerB'}]);
-    const settings = {milestoneScale: 1, accountSynergyBoosts: false, grandMaster: false, snowFort: false, requirementReduction: 0};
+    const settings = {...rawMilestones, accountSynergyBoosts: false, grandMaster: false, snowFort: false, requirementReduction: 0};
     const result = S.optimizeTeam([slot('decoy0', 25), slot('decoy0', 25), slot('decoy0', 25)], settings, 'powerMageEnergy');
     assert.equal(result.team.map(s => s.id).sort().join(','), 'owner,partnerA,partnerB', type);
     near(result.score, type.endsWith('Chance') ? 510000 : 110000, `${type} linked objective`);
@@ -1358,7 +1360,7 @@ test('corrected Peacekeeper synergy increases team experience without changing g
   const S = synthetic([{id: 'peacekeeper', synergies: [synergy('peacekeeper', 8)]},
     {id: 'ninja'}, {id: 'spelldancer'}, {id: 'bystander'}]);
   const members = team('peacekeeper', 'ninja', 'spelldancer', 'bystander');
-  const settings = {milestoneScale: 1, accountSynergyBoosts: false, grandMaster: false,
+  const settings = {...rawMilestones, accountSynergyBoosts: false, grandMaster: false,
     snowFort: false, requirementReduction: 0};
   const result = S.evaluate(members, settings);
   assert.equal(result.counts.synergies, 1);
@@ -1396,10 +1398,10 @@ test('synergy GM compounding is independent of milestone stacking and the accoun
   const result = S.evaluate(members, {snowFort: false, grandMasterStacking: 'add'});
   near(result.style.bonusScale, 2);
   near(result.style.synergyBonusScale, 2.5937424601);
-  near(result.style.effectiveMilestoneScale, 3.75);
+  near(result.style.effectiveMilestoneScale, 3.75 * 1.15);
   near(result.global.style['Milestone Bonus'], 2);
   near(result.global.style['Synergy Bonus'], 2.5937424601);
-  near(result.heroes[0].effectiveScales.synergy, 2.5937424601 * 1.157625);
+  near(result.heroes[0].effectiveScales.synergy, 2.5937424601 * 1.157625 * 1.1);
 
   const withoutProfile = S.evaluate(members, {snowFort: false, accountSynergyBoosts: false, grandMasterStacking: 'add'});
   near(withoutProfile.style.synergyBonusScale, 2.5937424601);
@@ -1417,30 +1419,30 @@ test('synergy GM compounding is independent of milestone stacking and the accoun
   near(gmDisabled.style.count, 0);
   near(gmDisabled.style.bonusScale, 1);
   near(gmDisabled.style.synergyBonusScale, 1);
-  near(gmDisabled.heroes[0].effectiveScales.synergy, 1.157625);
+  near(gmDisabled.heroes[0].effectiveScales.synergy, 1.157625 * 1.1);
   const empty = S.evaluate([], {snowFort: false});
   near(empty.style.count, 0);
   near(empty.style.bonusScale, 1);
   near(empty.style.synergyBonusScale, 1);
 });
 
-test('the three global synergy bonuses multiply once and remain separate from manual scale and milestones', () => {
+test('prestige and the three global synergy bonuses multiply once and remain separate from manual scale and milestones', () => {
   const S = synthetic([{id: 'militia', milestones: [milestone('Energy Income', 2)], synergies: [
     {index: 1, tier: 8, requires: ['b'], type: 'Energy Income', value: 100, global: true}
   ]}, {id: 'b'}, {id: 'c'}]);
   const members = [slot('militia', 25), slot('b')];
-  const settings = {heroSynergyDefault: 25, grandMaster: false, snowFort: false, milestoneScale: 1};
+  const settings = {heroSynergyDefault: 25, grandMaster: false, snowFort: false, ...rawMilestones};
   const result = S.evaluate(members, settings);
-  near(result.global.synergy['Energy Income'], 145); // ROUND(100 × 1.25 × 1.05³).
+  near(result.global.synergy['Energy Income'], 159); // ROUND(100 × 1.25 × 1.1 × 1.05³).
   near(result.global.milestone['Energy Income'], 2);
-  result.heroes.forEach(h => near(h.metrics.energy, 10147));
-  near(S.evaluate([...members, slot('c')], settings).global.synergy['Energy Income'], 145);
-  near(S.evaluate(members, {...settings, synergyScale: 2}).global.synergy['Energy Income'], 289);
-  near(S.evaluate(members, {...settings, synergyGlobalBonus1: 0}).global.synergy['Energy Income'], 138);
+  result.heroes.forEach(h => near(h.metrics.energy, 10161));
+  near(S.evaluate([...members, slot('c')], settings).global.synergy['Energy Income'], 159);
+  near(S.evaluate(members, {...settings, synergyScale: 2}).global.synergy['Energy Income'], 318);
+  near(S.evaluate(members, {...settings, synergyGlobalBonus1: 0}).global.synergy['Energy Income'], 152);
   const disabled = S.evaluate(members, {...settings, accountSynergyBoosts: false});
   near(disabled.global.synergy['Energy Income'], 100);
   near(disabled.global.milestone['Energy Income'], 2);
-  near(S.makeScorer(settings, 'energy', members)(members), 10147);
+  near(S.makeScorer(settings, 'energy', members)(members), 10161);
 });
 
 test('Snow Fort attack-speed penalty applies once globally and mastery power remains unscored', () => {
@@ -1459,12 +1461,12 @@ test('Snow Fort attack-speed penalty applies once globally and mastery power rem
 
 test('milestone tile amplifies bonuses emitted by its owner, including global bonuses for teammates', () => {
   const S = synthetic([{id: 'a', milestones: [milestone('Energy Income', 10)]}, {id: 'b'}]);
-  const ownerBoost = S.evaluate([tiled('a', 'milestone', 25), tiled('b', 'normal')], {milestoneScale: 1, snowFort: true, grandMaster: false});
-  const receiverBoost = S.evaluate([tiled('a', 'normal', 25), tiled('b', 'milestone')], {milestoneScale: 1, snowFort: true, grandMaster: false});
+  const ownerBoost = S.evaluate([tiled('a', 'milestone', 25), tiled('b', 'normal')], {...rawMilestones, snowFort: true, grandMaster: false});
+  const receiverBoost = S.evaluate([tiled('a', 'normal', 25), tiled('b', 'milestone')], {...rawMilestones, snowFort: true, grandMaster: false});
   ownerBoost.heroes.forEach(h => near(h.metrics.energy, 10012));
   receiverBoost.heroes.forEach(h => near(h.metrics.energy, 10010));
   near(ownerBoost.global.milestone['Energy Income'], 12);
-  const disabled = S.evaluate([tiled('a', 'milestone', 25), tiled('b', 'normal')], {milestoneScale: 1, snowFort: false, grandMaster: false});
+  const disabled = S.evaluate([tiled('a', 'milestone', 25), tiled('b', 'normal')], {...rawMilestones, snowFort: false, grandMaster: false});
   near(disabled.metrics.energy, 10010);
 });
 
@@ -1474,30 +1476,30 @@ test('synergy tile and map and Grand Master scales combine before a single round
   ]}, {id: 'b'}]);
   const settings = {accountSynergyBoosts: false, synergyGrandMasterStacking: 'add', snowFort: true, grandMaster: true, synergyScale: 1.1};
   const result = S.evaluate([tiled('a', 'synergy'), tiled('b', 'normal')], settings);
-  // 13 × 1.1 manual × (1.2 Grand Master + .1 tile) × 2.15 map = 39.9685 -> 40.
-  near(result.global.synergy['Energy Income'], 40);
-  near(result.metrics.energy, 10040);
+  // 13 × 1.1 manual × 1.2 Grand Master × 1.1 tile × 2.15 map rounds to 41.
+  near(result.global.synergy['Energy Income'], 41);
+  near(result.metrics.energy, 10041);
   const receiver = S.evaluate([tiled('a', 'normal'), tiled('b', 'synergy')], settings);
   near(receiver.global.synergy['Energy Income'], 37);
 });
 
-test('ten Grand Masters and owner tiles share one additive milestone or synergy bonus pool', () => {
+test('ten Grand Masters and owner tiles multiply their milestone and synergy strengths', () => {
   const heroes = Array.from({length: 10}, (_, i) => ({id: 'a' + i}));
   heroes[0].milestones = [milestone('Energy Income', 10)];
   heroes[1].synergies = [{index: 1, tier: 5, requires: ['a2'], type: 'Energy Income', value: 10, global: true}];
   const S = synthetic(heroes);
   const members = heroes.map((h, i) => tiled(h.id, i === 0 ? 'milestone' : i === 1 ? 'synergy' : 'normal', 25));
-  const result = S.evaluate(members, {milestoneScale: 1, accountSynergyBoosts: false, grandMasterStacking: 'add', synergyGrandMasterStacking: 'add', snowFort: true, grandMaster: true});
-  near(result.heroes[0].effectiveScales.milestone, 2.2);
-  near(result.heroes[1].effectiveScales.synergy, 2.1);
-  near(result.heroes[1].effectiveScales.tier56, 4.515);
-  near(result.global.milestone['Energy Income'], 22);
-  near(result.global.synergy['Energy Income'], 45);
-  near(result.metrics.energy, 10067);
-  near(S.makeScorer({milestoneScale: 1, accountSynergyBoosts: false, grandMasterStacking: 'add', synergyGrandMasterStacking: 'add', snowFort: true, grandMaster: true}, 'energy', members)(members), 10067);
+  const result = S.evaluate(members, {...rawMilestones, accountSynergyBoosts: false, grandMasterStacking: 'add', synergyGrandMasterStacking: 'add', snowFort: true, grandMaster: true});
+  near(result.heroes[0].effectiveScales.milestone, 2.4);
+  near(result.heroes[1].effectiveScales.synergy, 2.2);
+  near(result.heroes[1].effectiveScales.tier56, 4.73);
+  near(result.global.milestone['Energy Income'], 24);
+  near(result.global.synergy['Energy Income'], 47);
+  near(result.metrics.energy, 10071);
+  near(S.makeScorer({...rawMilestones, accountSynergyBoosts: false, grandMasterStacking: 'add', synergyGrandMasterStacking: 'add', snowFort: true, grandMaster: true}, 'energy', members)(members), 10071);
 });
 
-test('confirmed permanent account factors scale milestone values once without rounding or scaling synergies', () => {
+test('confirmed permanent account factors round each milestone after applying both multipliers', () => {
   const records = [{id: 'a', milestones: [milestone('Damage', 10, false), milestone('Energy Income', 2),
     milestone('Skill Cooldown', -2, false)], synergies: [
     {index: 1, tier: 1, requires: ['b'], type: 'Damage', value: 10, global: true}
@@ -1509,29 +1511,29 @@ test('confirmed permanent account factors scale milestone values once without ro
   near(S.defaults.milestoneScale, 1.5 * 1.25);
   const result = S.evaluate(members, settings);
   near(result.style.milestoneScale, 1.875);
-  near(result.style.effectiveMilestoneScale, 1.875);
-  near(result.heroes[0].effectiveScales.milestone, 1.875);
-  near(result.effects.find(e => e.kind === 'milestone' && e.type === 'Damage').value, 18.75);
-  near(result.heroes[0].local.milestone['Skill Cooldown'], -3.75);
-  near(result.global.milestone['Energy Income'], 3.75);
-  near(result.metrics.energy, 10003.75);
+  near(result.style.effectiveMilestoneScale, 1.875 * 1.15);
+  near(result.heroes[0].effectiveScales.milestone, 1.875 * 1.15);
+  near(result.effects.find(e => e.kind === 'milestone' && e.type === 'Damage').value, 22);
+  near(result.heroes[0].local.milestone['Skill Cooldown'], -4);
+  near(result.global.milestone['Energy Income'], 4);
+  near(result.metrics.energy, 10004);
   near(result.global.synergy.Damage, 1.1);
-  near(result.heroes[0].metrics.damage, 1.1 * 1.1875);
+  near(result.heroes[0].metrics.damage, 1.1 * 1.22);
   near(result.heroes[1].metrics.damage, 1.1);
   // Repeated evaluations and independent compiled scorers must not mutate/re-scale source data.
   for (let i = 0; i < 3; i++) {
-    near(S.evaluate(members, settings).metrics.energy, 10003.75);
-    near(S.makeScorer(settings, 'energy', members)(members), 10003.75);
+    near(S.evaluate(members, settings).metrics.energy, 10004);
+    near(S.makeScorer(settings, 'energy', members)(members), 10004);
   }
   assert.equal(JSON.stringify(records), originalRecords);
-  const raw = S.evaluate(members, {...settings, milestoneScale: 1});
+  const raw = S.evaluate(members, {...settings, ...rawMilestones});
   near(raw.metrics.energy, 10002);
   near(raw.global.synergy.Damage, result.global.synergy.Damage);
 });
 
 test('default nine-GM milestone compounding reproduces all seventeen Militia screenshot values', () => {
   const members = D.heroes.slice(0, 9).map(h => tiled(h.id, 'normal', h.id === 'militia' ? 10000 : 0));
-  const settings = {maxTier: 0, heroAscensions: {militia: {milestoneLevel: 5}}};
+  const settings = {maxTier: 0, tournamentMilestoneBonus: 0, heroAscensions: {militia: {milestoneLevel: 5}}};
   const result = E.evaluate(members, settings);
   const scale = 6.631727880937506; // 2.8125 permanent × 1.1^9 Grand Masters.
   near(result.style.count, 9);
@@ -1542,13 +1544,8 @@ test('default nine-GM milestone compounding reproduces all seventeen Militia scr
   const displayed = [66, 7, 199, 66, 53, 20, -106, 106, 27, 199, 239, 99, 33, 13, 166, 1990, 2321];
   assert.equal(milestones.length, 17);
   milestones.forEach((effect, i) => {
-    const unrounded=hero('militia').milestones[i].value*scale;
-    const expected=['Rank Exp','Ultra Exp Amount'].includes(effect.type)?displayed[i]:unrounded;
-    near(effect.value,expected,`milestone ${effect.level}`);
-    const shown = Math.sign(effect.value) * Math.round(Math.abs(effect.value));
-    assert.equal(shown, displayed[i], `Militia screenshot milestone ${effect.level}`);
+    near(effect.value,displayed[i],`milestone ${effect.level}`);
   });
-  assert.notEqual(milestones[0].value, displayed[0], 'calculation must retain fractional precision');
   for (const focus of ['energy', 'gold', 'experience', 'damage']) {
     near(E.makeScorer(settings, focus, members)(members), result.metrics[focus], `milestone capture ${focus} scorer`);
   }
@@ -1565,25 +1562,25 @@ test('milestone GM defaults compound for ten owners, preserve explicit add mode,
   const settings = {maxTier: 0};
   const compound = E.evaluate(members, settings);
   near(compound.style.bonusScale, 2.5937424601);
-  near(compound.style.effectiveMilestoneScale, 1.875 * 1.1 ** 10);
-  near(compound.heroes[0].effectiveScales.milestone, 1.875 * 1.1 ** 10);
+  near(compound.style.effectiveMilestoneScale, 1.875 * 1.15 * 1.1 ** 10);
+  near(compound.heroes[0].effectiveScales.milestone, 1.875 * 1.15 * 1.1 ** 10);
   const additive = E.evaluate(members, {...settings, grandMasterStacking: 'add'});
   near(additive.style.bonusScale, 2);
-  near(additive.style.effectiveMilestoneScale, 3.75);
+  near(additive.style.effectiveMilestoneScale, 3.75 * 1.15);
   near(additive.style.synergyBonusScale, compound.style.synergyBonusScale);
   const disabled = E.evaluate(members, {...settings, grandMaster: false});
   near(disabled.style.count, 0);
   near(disabled.style.bonusScale, 1);
-  near(disabled.style.effectiveMilestoneScale, 1.875);
-  near(disabled.effects.find(e => e.kind === 'milestone' && e.level === 25).value, 18.75);
+  near(disabled.style.effectiveMilestoneScale, 1.875 * 1.15);
+  near(disabled.effects.find(e => e.kind === 'milestone' && e.level === 25).value, 22);
   const empty = E.evaluate([], settings);
   near(empty.style.count, 0);
-  near(empty.style.effectiveMilestoneScale, 1.875);
-  const noPermanent = E.evaluate(members, {...settings, milestoneScale: 1});
+  near(empty.style.effectiveMilestoneScale, 1.875 * 1.15);
+  const noPermanent = E.evaluate(members, {...settings, ...rawMilestones});
   near(noPermanent.style.effectiveMilestoneScale, 2.5937424601);
 });
 
-test('permanent boosts multiply an explicit additive ten-GM pool plus owner tile exactly once', () => {
+test('permanent boosts multiply an explicit additive ten-GM pool and owner tile exactly once', () => {
   const records = Array.from({length: 10}, (_, i) => ({id: 'a' + i}));
   records[0].milestones = [milestone('Energy Income', 10)];
   const S = synthetic(records);
@@ -1591,20 +1588,20 @@ test('permanent boosts multiply an explicit additive ten-GM pool plus owner tile
   const settings = {grandMaster: true, snowFort: true, grandMasterStacking: 'add'};
   const result = S.evaluate(members, settings);
   near(result.style.bonusScale, 2);
-  near(result.style.effectiveMilestoneScale, 3.75);
-  near(result.heroes[0].effectiveScales.milestone, 4.125);
-  near(result.heroes[1].effectiveScales.milestone, 3.75);
-  near(result.global.milestone['Energy Income'], 41.25);
-  result.heroes.forEach(h => near(h.metrics.energy, 10041.25));
+  near(result.style.effectiveMilestoneScale, 3.75 * 1.15);
+  near(result.heroes[0].effectiveScales.milestone, 3.75 * 1.15 * 1.2);
+  near(result.heroes[1].effectiveScales.milestone, 3.75 * 1.15);
+  near(result.global.milestone['Energy Income'], 52);
+  result.heroes.forEach(h => near(h.metrics.energy, 10052));
   near(result.global.style['Skill Power'], 50);
   near(result.global.style.Damage, 2.5 ** 10);
-  near(S.makeScorer(settings, 'energy', members)(members), 10041.25);
+  near(S.makeScorer(settings, 'energy', members)(members), 10052);
   const receiverTile = members.map((s, i) => ({...s, tile: i === 1 ? 'milestone' : 'normal'}));
-  near(S.evaluate(receiverTile, settings).global.milestone['Energy Income'], 37.5);
+  near(S.evaluate(receiverTile, settings).global.milestone['Energy Income'], 43);
 });
 
 test('verified level-10000 milestones unlock inclusively and preserve personal versus global scope', () => {
-  const settings = {milestoneScale: 1, maxTier: 0};
+  const settings = {...rawMilestones, maxTier: 0};
   const personalBefore = baseline(E, [slot('militia', 9999), slot('apprentice')], settings);
   const personalAfter = baseline(E, [slot('militia', 10000), slot('apprentice')], settings);
   const personal = personalAfter.effects.find(e => e.ownerId === 'militia' && e.level === 10000);
@@ -1625,6 +1622,35 @@ test('verified level-10000 milestones unlock inclusively and preserve personal v
   near(global.baseValue, 150);
   assert.equal(globalAfter.counts.milestones, globalBefore.counts.milestones + 1);
   globalAfter.heroes.forEach((h, i) => near(h.metrics.damage / globalBefore.heroes[i].metrics.damage, 2.5));
+});
+
+test('every hero unlocks one additional effect at 15k, 20k and 25k', () => {
+  for (const h of D.heroes) for (const [index, level] of [15000, 20000, 25000].entries()) {
+    const previous = baseline(E, [slot(h.id, level - 1)], {maxTier: 0});
+    const current = baseline(E, [slot(h.id, level)], {maxTier: 0});
+    assert.equal(previous.counts.milestones, 17 + index, h.id);
+    assert.equal(current.counts.milestones, 18 + index, h.id);
+    const effect = current.effects.find(e => e.kind === 'milestone' && e.level === level);
+    const source = h.milestones[17 + index];
+    assert.equal(effect.type, source.type);
+    assert.equal(effect.global, source.global);
+    assert.equal(effect.value, Math.round(source.value), h.id);
+  }
+});
+
+test('compiled team scores and support rankings honor each selected milestone tier', () => {
+  for (const level of [10000, 15000, 20000, 25000]) {
+    const settings = {milestoneRunLevel: level, goldHero: 'best', damageHero: 'best', experienceHero: 0};
+    const members = ['archer', 'hunter', 'ninja', 'militia', 'dicemaster', 'deadeye', 'paladin', 'titan']
+      .map((id, index) => tiled(id, index % 3 === 0 ? 'milestone' : 'normal', level));
+    const result = E.evaluate(members, settings);
+    const support = E.rankMilestoneSupport(settings);
+    assert.equal(support.level, level);
+    for (const hero of support.heroes) assert.ok(hero.effects.every(e => e.level <= level && e.global));
+    for (const focus of ['damage', 'energy', 'powerMageEnergy', 'gold', 'experience']) {
+      near(E.makeScorer(settings, focus, members)(members), result.metrics[focus], focus + ' ' + level);
+    }
+  }
 });
 
 test('hero copies are capped at three, including copies in locked slots', () => {
@@ -1657,7 +1683,7 @@ test('placement optimization finds the hand-calculated owner assignment without 
     {id: 'c'}, {id: 'd'}]);
   const members = [slot('a', 25, true), slot('b'), slot('c', 100), slot('d', 75)];
   const before = JSON.stringify(members);
-  const settings = {milestoneScale: 1, accountSynergyBoosts: false, snowFort: true, grandMaster: false};
+  const settings = {...rawMilestones, accountSynergyBoosts: false, snowFort: true, grandMaster: false};
   near(S.evaluate(members, settings).metrics.energy, 10020);
   const result = S.optimizePlacements(members, settings, 'energy');
   near(result.score, 10023);
@@ -1677,7 +1703,7 @@ test('Energy skill tiles preserve primary placements and favor unique XP abiliti
     {index: 1, tier: 1, requires: ['m0'], type: 'Energy Income', value: 1000, global: true}]}));
   const S = synthetic([...anchors, ...supports, {id: 'archer'}, {id: 'ballista'}, {id: 'veteran'},
     {id: 'proxy', milestones: [milestone('Skill Power', 1e6, false)]}]);
-  const settings = {milestoneScale: 1, synergyScale: 1, accountSynergyBoosts: false, snowFort: true,
+  const settings = {...rawMilestones, synergyScale: 1, accountSynergyBoosts: false, snowFort: true,
     grandMaster: false, requirementReduction: 0, damageSkills: false, damageSupportSkills: false};
   for (const focus of ['energy', 'powerMageEnergy']) for (const extra of ['veteran', 'proxy']) {
     const members = [...anchors, ...supports, {id: 'archer'}, {id: 'ballista'}, {id: 'veteran'}, {id: extra}]
@@ -1764,7 +1790,7 @@ test('compiled scoring matches detailed evaluation across teams, thresholds and 
     {snowFort: true, grandMaster: false}, {snowFort: true, grandMaster: true},
     {snowFort: true, grandMaster: true, mapT56: 75, mapT7: 30, mapAttackSpeed: -10, mapMastery: 40, damageHero: 2, ultraExpMode: 'chance'}];
   for (const t of members) for (const s of settings) for (const focus of focuses) {
-    near(E.makeScorer({milestoneScale: 1, accountSynergyBoosts: false, grandMasterStacking: 'add', synergyGrandMasterStacking: 'add', grandMaster: false, snowFort: false, goldSkills: false, damageSkills: false, damageSupportSkills: false, ...s}, focus, t)(t), baseline(E, t, s).metrics[focus], `${focus} parity ${JSON.stringify(s)}`);
+    near(E.makeScorer({...rawMilestones, accountSynergyBoosts: false, grandMasterStacking: 'add', synergyGrandMasterStacking: 'add', grandMaster: false, snowFort: false, goldSkills: false, damageSkills: false, damageSupportSkills: false, ...s}, focus, t)(t), baseline(E, t, s).metrics[focus], `${focus} parity ${JSON.stringify(s)}`);
   }
 });
 
@@ -1789,23 +1815,27 @@ test('optimizer respects locks, allowed candidates, slot levels and current elig
   }
 });
 
-test('milestone support includes every hero once and reproduces the captured rank-five global leaders', () => {
+test('milestone support includes every hero once and applies the purchased bonuses to the level-10k global leaders', () => {
   const result = E.rankMilestoneSupport({defaultMilestoneLevel: 5});
-  assert.equal(result.level, 15000);
+  assert.equal(result.level, 10000);
   assert.equal(result.grandMasterCount, 10);
   assert.equal(result.tile, 'normal');
-  near(result.milestoneScale, 2.8125 * 1.1 ** 10);
+  near(result.milestoneScale, 2.8125 * 1.15 * 1.1 ** 10);
   assert.equal(result.heroes.length, 42);
   assert.equal(new Set(result.heroes.map(h => h.id)).size, D.heroes.length);
   assert.equal(result.warnings.length, 0);
   for (const h of result.heroes) {
-    assert.equal(h.effects.length, hero(h.id).milestones.filter(m => m.global && m.level <= 15000).length);
+    assert.equal(h.effects.length, hero(h.id).milestones.filter(m => m.global && m.level <= 10000).length);
     assert.ok(h.effects.every(e => e.global && e.kind === 'milestone' && e.ownerId === h.id));
   }
-  const scale=2.8125*1.1**10;
-  const ranger=(1+.05*scale)*(1+.20*scale)*(1+.25*scale)*(1+.05*5*scale/22.8);
-  const expected = {energy: ['ninja', 7.8918602268], damage: ['skymage', 1053.014957788],
-    gold: ['paladin', 491.077372], experience: ['ranger', ranger]};
+  // Each milestone rounds separately. Titan and Ranger improve the Ultra
+  // overflow factors on the recorded 120% Crit and 536% XP baselines.
+  const expected = {
+    energy: ['ninja', (1 + (25 + 50) / 10000) * 2.68 * 3.52],
+    damage: ['titan', 2.51 * 5.19 * 7.29 * 11.49 * (1 + .05 * 67 / 2)],
+    gold: ['paladin', 4.52 * 11.49 * 13.58],
+    experience: ['ranger', 1.42 * 2.68 * 3.1 * (1 + .05 * 42 / 22.8)]
+  };
   for (const [focus, [id, value]] of Object.entries(expected)) {
     const leader = result.heroes.filter(h => h.ranks[focus] === 1);
     assert.equal(leader.length, 1);
@@ -1821,7 +1851,7 @@ test('milestone support unlocks global effects inclusively and excludes personal
     milestone('Energy Income', 3, true, 75)],
     synergies: [{index: 1, tier: 1, requires: [], type: 'Damage', value: 10000, global: true}]}];
   const before = JSON.stringify(fixture), S = synthetic(fixture);
-  const settings = {milestoneScale: 1, grandMaster: true, snowFort: true,
+  const settings = {...rawMilestones, grandMaster: true, snowFort: true,
     mapAttackSpeed: -99, mapMastery: 10000, synergyScale: 100};
   for (const [level, count, damage, energy] of [[24, 0, 1, 10000], [25, 4, 1.1, 10000], [74, 4, 1.1, 10000], [75, 5, 1.1, 10003]]) {
     const h = S.rankMilestoneSupport(settings, {level, grandMasterCount: 0}).heroes[0];
@@ -1855,13 +1885,13 @@ test('milestone support applies the same fixed Grand Master context once to ever
   for (const stacking of ['multiply', 'add']) for (const count of [0, 3, 10]) {
     const result = S.rankMilestoneSupport({milestoneScale: 1.25, grandMasterStacking: stacking,
       grandMaster: false, snowFort: false}, {grandMasterCount: count, tile: 'milestone'});
-    const scale = 1.25 * ((stacking === 'multiply' ? 1.1 ** count : 1 + 0.1 * count) + 0.2);
+    const scale = 1.25 * 1.15 * 1.2 * (stacking === 'multiply' ? 1.1 ** count : 1 + 0.1 * count);
     near(result.milestoneScale, scale);
     assert.equal(result.grandMasterCount, count);
     assert.equal(result.tile, 'milestone');
     for (const h of result.heroes.slice(0, 2)) {
-      near(h.metrics.energy, 10000 + 2 * scale, `${h.id} one amplified contribution`);
-      near(h.effects[0].value, 2 * scale, 'fractional milestone is not rounded');
+      near(h.metrics.energy, 10000 + Math.round(2 * scale), `${h.id} one amplified contribution`);
+      near(h.effects[0].value, Math.round(2 * scale), 'round after all strength multipliers');
       near(h.effects[0].baseValue, 2);
       assert.equal(h.effects.length, 1);
       near(h.multipliers.damage, 1, 'Grand Master direct damage excluded');
@@ -1895,12 +1925,12 @@ test('milestone support normalizes each focus against its own reward baseline', 
     milestone('Energy Income', 4), milestone('Super Energy Amount', 50), milestone('Ultra Energy Amount', 100),
     milestone('Super Energy Chance', 10), milestone('Ultra Energy Chance', 10), milestone('Power Mage Energy', 50)]},
     {id: 'neutral'}]);
-  const result = S.rankMilestoneSupport({milestoneScale: 1, baseEnergy: 2, baseOverflow: 100, overflowRate: 5},
+  const result = S.rankMilestoneSupport({...rawMilestones, baseEnergy: 2, baseOverflow: 100, overflowRate: 5},
     {grandMasterCount: 0, xpReference: {rankXp: 100, superChance: 110, ultraChance: 110},
       damageReference: {critChance: 110, superChance: 110, ultraChance: 100}});
   const h = result.heroes[0], neutral = result.heroes[1];
-  const expected = {damage: [2, 11.25, 5.625], gold: [2, 15, 7.5],
-    experience: [1.5*1.5, 1.5*1.5*1.65*1.85, 1.65*1.85], energy: [4, 54, 13.5], powerMageEnergy: [4, 81, 20.25]};
+  const expected = {damage: [2.25, 2.25 * 2 * 2.5 * 2.5, 2 * 2.5 * 2.5], gold: [2, 12 * 1.3 * 1.2, 6 * 1.3 * 1.2],
+    experience: [1.5*1.5, 1.5*1.5*1.65*1.85, 1.65*1.85], energy: [4, 81, 20.25], powerMageEnergy: [4, 121.5, 30.375]};
   for (const [focus, [base, metric, ratio]] of Object.entries(expected)) {
     near(result.baseline[focus], base, `${focus} baseline`);
     near(h.metrics[focus], metric, `${focus} hand outcome`);
@@ -1909,14 +1939,14 @@ test('milestone support normalizes each focus against its own reward baseline', 
     near(neutral.multipliers[focus], 1);
   }
   near(h.bonuses.Damage, 2.25, 'independent damage factors multiply');
-  near(h.overflow.damage, 5, 'all critical chances share the existing overflow pool');
-  near(h.overflow.energy, 3, 'all energy chances share the existing overflow pool');
+  near(h.overflow.damage, 2 * 2.5 * 2.5, 'critical chances compound by tier');
+  near(h.overflow.energy, 2 * 1.5 * 1.5, 'energy chances compound by tier');
 });
 
 test('XP support ranks Apprentice and Necromancer against the captured Rank XP and chance totals', () => {
   const options = {level: 15000, grandMasterCount: 10, tile: 'normal'};
-  for (const synergyEvent of [false, true]) {
-    const r = E.rankMilestoneSupport({synergyEvent}, options);
+  for (const tournamentMilestoneBonus of [0, 15]) {
+    const r = E.rankMilestoneSupport({tournamentMilestoneBonus}, options);
     assert.equal(r.xpReference.rankXp, 6.98e12);
     assert.equal(r.xpReference.superChance, 359);
     assert.equal(r.xpReference.ultraChance, 536);
@@ -1926,20 +1956,21 @@ test('XP support ranks Apprentice and Necromancer against the captured Rank XP a
     near(r.baseline.experience,superOverflow*ultraOverflow);
     near(r.xpReference.spilloverFactor,superOverflow*ultraOverflow);
 
-    const scale = 1.875 * 1.1 ** 10 * (synergyEvent ? 1.25 : 1);
+    const scale = 1.875 * 1.1 ** 10 * (1 + tournamentMilestoneBonus / 100);
+    const value = base => Math.round(base * scale);
     const apprentice = r.heroes.find(h => h.id === 'apprentice');
     const necromancer = r.heroes.find(h => h.id === 'necromancer');
     // These are projected gains on the captured reference, not measured swaps.
-    const apprenticeChance = (ultraOverflow + .05 * 7 * scale) / ultraOverflow;
-    const necromancerChance = (1 + .05 * 7 * scale / superOverflow) * (1 + .05 * 5 * scale / ultraOverflow);
+    const apprenticeChance = (ultraOverflow + .05 * (value(2) + value(5))) / ultraOverflow;
+    const necromancerChance = (1 + .05 * value(7) / superOverflow) * (1 + .05 * value(5) / ultraOverflow);
     near(apprentice.xpFactors.rankXp, 1);
-    near(apprentice.xpFactors.superAmount, 1 + 10 * scale / 100);
+    near(apprentice.xpFactors.superAmount, 1 + value(10) / 100);
     near(apprentice.xpFactors.ultraAmount, 1);
     near(apprentice.xpFactors.spillover, apprenticeChance);
-    near(necromancer.xpFactors.rankXp, 1 + 12 * scale / 6.98e12);
+    near(necromancer.xpFactors.rankXp, 1 + value(12) / 6.98e12);
     near(necromancer.xpFactors.spillover, necromancerChance);
-    near(apprentice.multipliers.experience, (1 + 10 * scale / 100) * apprenticeChance);
-    near(necromancer.multipliers.experience, (1 + 12 * scale / 6.98e12) * necromancerChance);
+    near(apprentice.multipliers.experience, (1 + value(10) / 100) * apprenticeChance);
+    near(necromancer.multipliers.experience, (1 + value(12) / 6.98e12) * necromancerChance);
     near(apprentice.metrics.experience,superOverflow*ultraOverflow*apprentice.multipliers.experience);
     assert.ok(apprentice.ranks.experience < necromancer.ranks.experience);
   }
@@ -1949,7 +1980,7 @@ test('editing the XP reference dilutes flat Rank XP and chance while keeping ind
   const S = synthetic([{id: 'mentor', milestones: [milestone('Rank Exp', 50), milestone('Super Exp Chance', 6),
     milestone('Ultra Exp Chance', 14), milestone('Super Exp Amount', 50), milestone('Super Exp Amount', 20),
     milestone('Ultra Exp Amount', 100), milestone('Rank Exp', 99999, false)]}, {id: 'neutral'}]);
-  const settings = {milestoneScale: 1, overflowRate: 5, baseOverflow: 2400};
+  const settings = {...rawMilestones, overflowRate: 5, baseOverflow: 2400};
   const score = xpReference => S.rankMilestoneSupport(settings, {grandMasterCount: 0, xpReference});
   const fresh = score({rankXp: 100, superChance: 100, ultraChance: 100});
   const current = score({rankXp: 10000, superChance: 359, ultraChance: 536});
@@ -1987,7 +2018,7 @@ test('XP ranking distinguishes excess points on each tier and uses its dedicated
   const S = synthetic([{id: 'split', milestones: [milestone('Super Exp Chance', 5), milestone('Ultra Exp Chance', 15)]},
     {id: 'combined', milestones: [milestone('Ultra Exp Chance', 20)]}, {id: 'amount', milestones: [milestone('Ultra Exp Amount', 10)]}]);
   for (const rate of [0, 5, 10]) for (const baseOverflow of [0, 50000]) {
-    const r = S.rankMilestoneSupport({milestoneScale: 1, overflowRate: rate, baseOverflow}, {grandMasterCount: 0});
+    const r = S.rankMilestoneSupport({...rawMilestones, overflowRate: rate, baseOverflow}, {grandMasterCount: 0});
     const before=(1+259*rate/100)*(1+436*rate/100);
     const split=(1+264*rate/100)*(1+451*rate/100);
     const combined=(1+259*rate/100)*(1+456*rate/100);
@@ -2004,7 +2035,7 @@ test('XP ranking distinguishes excess points on each tier and uses its dedicated
 
 test('the XP reference safely recovers invalid input and uses only chance above each tier cap', () => {
   const S = synthetic([{id: 'support', milestones: [milestone('Super Exp Chance', 20)]}]);
-  const run = xpReference => S.rankMilestoneSupport({milestoneScale: 1, overflowRate: 5}, {grandMasterCount: 0, xpReference});
+  const run = xpReference => S.rankMilestoneSupport({...rawMilestones, overflowRate: 5}, {grandMasterCount: 0, xpReference});
   const atCap = run({rankXp: 0, superChance: 10, ultraChance: '120.5'});
   near(atCap.xpReference.rankXp, 1);
   near(atCap.xpReference.superChance, 10);
@@ -2022,16 +2053,17 @@ test('the XP reference safely recovers invalid input and uses only chance above 
   assert.equal(bounded.ultraChance, 536);
 });
 
-test('splitting chance across tiers preserves support and overflow has a smaller marginal benefit on a larger baseline', () => {
+test('splitting excess chances compounds bonuses and dilutes the gain on a larger baseline', () => {
   const S = synthetic([{id: 'split', milestones: [milestone('Crit Chance', 10), milestone('Super Crit Chance', 20),
     milestone('Ultra Crit Chance', 30)]}, {id: 'combined', milestones: [milestone('Crit Chance', 60)]}]);
   for (const [critChance, expected] of [[100, 4], [120, 2.5], [200, 1.5]]) {
-    const result = S.rankMilestoneSupport({milestoneScale: 1, overflowRate: 5},
+    const result = S.rankMilestoneSupport({...rawMilestones, overflowRate: 5},
       {grandMasterCount: 0, damageReference: {critChance, superChance: 100, ultraChance: 100}});
-    for (const h of result.heroes) {
-      near(h.multipliers.damage, expected);
-      assert.equal(h.ranks.damage, 1);
-    }
+    const baseline = 1 + (critChance - 100) * .05;
+    near(result.heroes[0].multipliers.damage, (baseline + .5) * 2 * 2.5 / baseline);
+    near(result.heroes[1].multipliers.damage, expected);
+    assert.equal(result.heroes[0].ranks.damage, 1);
+    assert.equal(result.heroes[1].ranks.damage, 2);
   }
 });
 
@@ -2039,8 +2071,8 @@ test('milestone support uses competition ranks and tolerates floating-point equi
   const S = synthetic([{id: 'product', milestones: [milestone('Damage', 10), milestone('Damage', 20)]},
     {id: 'single', milestones: [milestone('Damage', 32)]},
     {id: 'noise', milestones: [milestone('Damage', 32 + 1e-8)]},
-    {id: 'lower', milestones: [milestone('Damage', 31.9)]}]);
-  const result = S.rankMilestoneSupport({milestoneScale: 1}, {grandMasterCount: 0});
+    {id: 'lower', milestones: [milestone('Damage', 31.4)]}]);
+  const result = S.rankMilestoneSupport({...rawMilestones}, {grandMasterCount: 0});
   for (const h of result.heroes.slice(0, 3)) assert.equal(h.ranks.damage, 1);
   assert.equal(result.heroes[3].ranks.damage, 4);
   for (const h of result.heroes) for (const focus of ['gold', 'energy', 'experience']) {
@@ -2052,7 +2084,7 @@ test('milestone support uses competition ranks and tolerates floating-point equi
 test('zero baseline energy is explicitly unranked while raw energy outcomes remain available', () => {
   const S = synthetic([{id: 'income', milestones: [milestone('Energy Income', 5)]},
     {id: 'amount', milestones: [milestone('Super Energy Amount', 100)]}, {id: 'empty'}]);
-  const result = S.rankMilestoneSupport({milestoneScale: 1, baseEnergy: 0, baseOverflow: 100}, {grandMasterCount: 0});
+  const result = S.rankMilestoneSupport({...rawMilestones, baseEnergy: 0, baseOverflow: 100}, {grandMasterCount: 0});
   near(result.baseline.energy, 0);
   near(result.heroes[0].metrics.energy, 10);
   near(result.heroes[1].metrics.energy, 0);
@@ -2072,7 +2104,7 @@ test('zero baseline energy is explicitly unranked while raw energy outcomes rema
 test('Power Mage milestone support has its own ranking and includes wave energy support', () => {
   const S = synthetic([{id: 'mage', milestones: [milestone('Power Mage Energy', 100)]},
     {id: 'wave', milestones: [milestone('Super Energy Amount', 50)]}, {id: 'neutral'}]);
-  const result = S.rankMilestoneSupport({milestoneScale: 1}, {grandMasterCount: 0});
+  const result = S.rankMilestoneSupport({...rawMilestones}, {grandMasterCount: 0});
   const mage = result.heroes.find(h => h.id === 'mage'), wave = result.heroes.find(h => h.id === 'wave');
   near(result.baseline.powerMageEnergy, 10000);
   near(mage.multipliers.powerMageEnergy, 2);
@@ -2088,13 +2120,13 @@ test('Power Mage milestone support has its own ranking and includes wave energy 
 test('milestone support safely bounds independent controls and preserves source unit and review metadata', () => {
   const S = synthetic([{id: 'a', milestones: [{...milestone('Energy Income', 2), unit: 'flat',
     source: 'capture', confidence: 'inferred-calibrated'}]}]);
-  const bounded = S.rankMilestoneSupport({milestoneScale: 1}, {level: -100, grandMasterCount: 99, tile: 'synergy'});
+  const bounded = S.rankMilestoneSupport({...rawMilestones}, {level: -100, grandMasterCount: 99, tile: 'synergy'});
   assert.equal(bounded.level, 0);
   assert.equal(bounded.grandMasterCount, 10);
   assert.equal(bounded.tile, 'normal');
   assert.equal(bounded.heroes[0].effects.length, 0);
-  const recovered = S.rankMilestoneSupport({milestoneScale: 1}, {level: 'invalid', grandMasterCount: -1, tile: 'invalid'});
-  assert.equal(recovered.level, 15000);
+  const recovered = S.rankMilestoneSupport({...rawMilestones}, {level: 'invalid', grandMasterCount: -1, tile: 'invalid'});
+  assert.equal(recovered.level, 10000);
   assert.equal(recovered.grandMasterCount, 0);
   const effect = recovered.heroes[0].effects[0];
   assert.equal(effect.unit, 'flat');
@@ -2116,105 +2148,105 @@ test('optimizer replaces excluded unlocked heroes but preserves excluded locked 
   assert.throws(() => E.optimizeTeam([], {snowFort: false, grandMaster: false}, 'energy'), /at least one hero/);
 });
 
-test('synergy event is opt-in and requires an explicit boolean setting', () => {
-  assert.equal(E.defaults.synergyEvent, false);
-  assert.equal(E.settingsFor({synergyEvent: true}).synergyEvent, true);
-  for (const value of [undefined, null, false, 0, 1, '', 'true', 'false']) {
-    assert.equal(E.settingsFor({synergyEvent: value}).synergyEvent, false);
-  }
+test('permanent tournament and prestige upgrades replace the retired event in old setups', () => {
+  assert.equal(E.defaults.tournamentMilestoneBonus, 15);
+  assert.equal(E.defaults.prestigeSynergyBonus, 10);
   const members = [slot('hunter', 15000), slot('rogue', 15000), slot('crusader', 15000)];
-  const baselineResult = E.evaluate(members, {goldHero: 0});
-  const enabled = E.evaluate(members, {goldHero: 0, synergyEvent: true});
-  const restored = E.evaluate(members, {goldHero: 0, synergyEvent: false});
-  assert.ok(enabled.metrics.gold > baselineResult.metrics.gold);
-  assert.equal(JSON.stringify(restored), JSON.stringify(baselineResult));
-  near(enabled.style.eventMilestoneScale, 1.25);
-  near(enabled.style.eventSynergyScale, 1.1);
-  near(restored.style.eventMilestoneScale, 1);
-  near(restored.style.eventSynergyScale, 1);
+  const current = E.evaluate(members, {goldHero: 0});
+  near(current.style.tournamentScale, 1.15);
+  near(current.style.prestigeScale, 1.1);
+  for (const synergyEvent of [true, false]) {
+    assert.equal('synergyEvent' in E.settingsFor({synergyEvent}), false);
+    const imported = E.evaluate(members, {goldHero: 0, synergyEvent});
+    near(imported.metrics.gold, current.metrics.gold);
+  }
+  const unpurchased = E.evaluate(members, {goldHero: 0, tournamentMilestoneBonus: 0, prestigeSynergyBonus: 0});
+  assert.ok(current.metrics.gold > unpurchased.metrics.gold);
+  near(unpurchased.style.tournamentScale, 1);
+  near(unpurchased.style.prestigeScale, 1);
 });
 
-test('event factors multiply outside the Grand Master and owner tile pools once', () => {
+test('permanent factors multiply with Grand Masters and owner tiles once', () => {
   const records = Array.from({length: 10}, (_, i) => ({id: 'a' + i}));
   records[0].milestones = [milestone('Energy Income', 2.5)];
   records[1].synergies = [{index: 1, tier: 5, requires: ['a2'], type: 'Energy Income', value: 13, global: true}];
   const S = synthetic(records);
   const members = records.map((h, i) => tiled(h.id, i === 0 ? 'milestone' : i === 1 ? 'synergy' : 'normal', 25));
   for (const stacking of ['multiply', 'add']) {
-    const settings = {synergyEvent: true, grandMasterStacking: stacking, synergyGrandMasterStacking: stacking};
+    const settings = {grandMasterStacking: stacking, synergyGrandMasterStacking: stacking};
     const result = S.evaluate(members, settings);
     const pool = stacking === 'multiply' ? Math.pow(1.1, 10) : 2;
-    const milestoneScale = 1.875 * 1.25 * (pool + .2);
-    const synergyScale = 1.1 * (pool + .1) * Math.pow(1.05, 3);
+    const milestoneScale = 1.875 * 1.15 * pool * 1.2;
+    const synergyScale = 1.1 * pool * 1.1 * Math.pow(1.05, 3);
     near(result.style.milestoneScale, 1.875, 'permanent milestone scale is preserved');
-    near(result.style.effectiveMilestoneScale, 1.875 * pool * 1.25);
+    near(result.style.effectiveMilestoneScale, 1.875 * pool * 1.15);
     near(result.style.effectiveSynergyScale, pool * 1.1);
     near(result.heroes[0].effectiveScales.milestone, milestoneScale);
     near(result.heroes[1].effectiveScales.synergy, synergyScale);
-    near(result.global.milestone['Energy Income'], 2.5 * milestoneScale);
+    near(result.global.milestone['Energy Income'], Math.round(2.5 * milestoneScale));
     near(result.global.synergy['Energy Income'], Math.round(13 * synergyScale * 2.15));
-    near(result.global.style['Kill Gold'], Math.pow(2.5, 10), 'direct style bonuses are not event amplified');
-    near(result.global.map['Attack Speed'], .8, 'direct map effects are not event amplified');
-    near(result.heroes[0].bonuses['Milestone Bonus'], pool + .2);
+    near(result.global.style['Kill Gold'], Math.pow(2.5, 10), 'direct style bonuses are unchanged');
+    near(result.global.map['Attack Speed'], .8, 'direct map effects are unchanged');
+    near(result.heroes[0].bonuses['Milestone Bonus'], pool * 1.2);
     near(S.makeScorer(settings, 'energy', members)(members), result.metrics.energy);
   }
 });
 
-test('event strength combines with owner and all tier factors before synergy rounding', () => {
+test('prestige strength combines with owner and all tier factors before synergy rounding', () => {
   const records = ['crusader', 'warden', 'other'].map(id => ({id, synergies: Array.from({length: 9}, (_, i) =>
     ({index: i + 1, tier: i + 1, requires: ['partner'], type: 'Energy Income', value: 13, global: true}))}));
   const S = synthetic([...records, {id: 'partner'}]);
   const members = [...records.map(h => tiled(h.id, 'synergy')), slot('partner')];
-  const settings = {synergyEvent: true, synergyScale: 1.17, heroSynergyDefault: 25, heroSynergyCrusader: 15};
+  const settings = {synergyScale: 1.17, heroSynergyDefault: 25, heroSynergyCrusader: 15};
   const result = S.evaluate(members, settings);
   for (const effect of result.effects.filter(e => e.kind === 'synergy')) {
     const owner = effect.ownerId === 'crusader' ? 1.15 : effect.ownerId === 'warden' ? 1 : 1.25;
     const tier = effect.tier <= 2 ? 6.25 : effect.tier <= 4 ? 2.5 : effect.tier <= 6 ? 2.15 : effect.tier === 7 ? 1.77 : 1;
-    const expected = Math.round(13 * 1.17 * 1.1 * (Math.pow(1.1, 4) + .1) * owner * Math.pow(1.05, 3) * tier);
+    const expected = Math.round(13 * 1.17 * 1.1 * Math.pow(1.1, 4) * 1.1 * owner * Math.pow(1.05, 3) * tier);
     near(effect.value, expected, `${effect.ownerId} tier ${effect.tier}`);
   }
   near(S.makeScorer(settings, 'energy', members)(members), result.metrics.energy);
 });
 
-test('event amplifies the selected gold attacker without leaking supports personal effects', () => {
+test('permanent upgrades amplify the selected gold attacker without leaking supports personal effects', () => {
   const S = synthetic([{id: 'attacker', milestones: [milestone('Kill Gold', 100, false)], synergies: [
     {index: 1, tier: 1, requires: ['support'], type: 'Super Gold Amount', value: 100, global: false}]},
   {id: 'support', milestones: [milestone('Kill Gold', 100000, false)], synergies: [
     {index: 1, tier: 1, requires: ['attacker'], type: 'Boss Gold', value: 100, global: true},
     {index: 2, tier: 1, requires: ['attacker'], type: 'Ultra Gold Amount', value: 1000, global: false}]}]);
   const members = [slot('attacker', 25), slot('support', 25)];
-  const settings = {milestoneScale: 1, grandMaster: false, snowFort: false, accountSynergyBoosts: false,
-    synergyEvent: true, goldHero: 0};
+  const settings = {milestoneScale: 1, grandMaster: false, snowFort: false, tier12Scale: 1,
+    synergyGlobalBonus1: 0, synergyGlobalBonus2: 0, synergyGlobalBonus3: 0, goldHero: 0};
   const result = S.evaluate(members, settings);
-  near(result.metrics.gold, 2.25 * 2.1 * 2.1);
-  near(result.heroes[0].bonuses['Kill Gold'], 2.25);
+  near(result.metrics.gold, 2.15 * 2.1 * 2.1);
+  near(result.heroes[0].bonuses['Kill Gold'], 2.15);
   assert.equal(result.heroes[0].bonuses['Ultra Gold Amount'], undefined);
   assert.equal(result.goldIndex, 0);
   near(S.makeScorer(settings, 'gold', members)(members), result.metrics.gold);
-  const normal = S.evaluate(members, {...settings, synergyEvent: false});
+  const normal = S.evaluate(members, {...settings, tournamentMilestoneBonus: 0, prestigeSynergyBonus: 0});
   near(normal.metrics.gold, 2 * 2 * 2);
 });
 
-test('support rankings include the event milestone factor and retain the base energy income', () => {
+test('support rankings include the tournament multiplier and retain the base energy income', () => {
   const S = synthetic([{id: 'support', milestones: [milestone('Energy Income', 10), milestone('Kill Gold', 100),
     milestone('Kill Gold', 100000, false)]}]);
   for (const tile of ['normal', 'milestone']) {
     const options = {level: 25, grandMasterCount: 10, tile};
-    const off = S.rankMilestoneSupport({synergyEvent: false}, options);
-    const on = S.rankMilestoneSupport({synergyEvent: true}, options);
-    near(on.milestoneScale, off.milestoneScale * 1.25);
+    const off = S.rankMilestoneSupport({tournamentMilestoneBonus: 0}, options);
+    const on = S.rankMilestoneSupport({tournamentMilestoneBonus: 15}, options);
+    near(on.milestoneScale, off.milestoneScale * 1.15);
     near(on.baseline.energy, 10000);
-    near(on.heroes[0].metrics.energy, 10000 + 10 * on.milestoneScale);
-    near(on.heroes[0].metrics.gold, 1 + on.milestoneScale);
+    near(on.heroes[0].metrics.energy, 10000 + Math.round(10 * on.milestoneScale));
+    near(on.heroes[0].metrics.gold, 1 + Math.round(100 * on.milestoneScale) / 100);
     assert.equal(on.heroes[0].effects.length, 2, 'personal milestones remain excluded');
   }
 });
 
-test('event scorer matches evaluation for all focuses and attacker modes', () => {
-  const members = [tiled('hunter', 'milestone', 15000), tiled('rogue', 'synergy', 7500),
-    tiled('crusader', 'skill', 5000), tiled('sovereign', 'normal', 15000), tiled('scout', 'synergy', 10000)];
+test('compiled scorer with permanent upgrades matches evaluation for all focuses and attacker modes', () => {
+  const members = [tiled('hunter', 'milestone', 25000), tiled('rogue', 'synergy', 7500),
+    tiled('crusader', 'skill', 5000), tiled('sovereign', 'normal', 25000), tiled('scout', 'synergy', 10000)];
   for (const target of [0, 2, 'best']) for (const grandMaster of [false, true]) {
-    const settings = {synergyEvent: true, grandMaster, damageHero: target, goldHero: target, experienceHero: 0};
+    const settings = {grandMaster, damageHero: target, goldHero: target, experienceHero: 0};
     const result = E.evaluate(members, settings);
     for (const focus of ['gold', 'damage', 'experience', 'energy', 'powerMageEnergy']) {
       near(E.makeScorer(settings, focus, members)(members), result.metrics[focus], `${focus} ${target} ${grandMaster}`);
@@ -2222,24 +2254,24 @@ test('event scorer matches evaluation for all focuses and attacker modes', () =>
   }
 });
 
-test('event team search can change the best gold attacker and returns the same evaluated score', () => {
+test('permanent milestone strength can change the best gold attacker and returns the same evaluated score', () => {
   const S = synthetic([{id: 'milestones', milestones: [milestone('Kill Gold', 100, false), milestone('Super Gold Amount', 100, false)]},
     {id: 'synergies', synergies: [{index: 1, tier: 1, requires: ['partner'], type: 'Kill Gold', value: 320, global: false}]},
     {id: 'partner'}, {id: 'empty'}]);
   const members = [slot('synergies', 25), slot('empty', 25)];
-  const config = {milestoneScale: 1, accountSynergyBoosts: false, grandMaster: false, snowFort: false, goldHero: 'best'};
-  const normal = S.optimizeTeam(members, {...config, synergyEvent: false}, 'gold');
-  const event = S.optimizeTeam(members, {...config, synergyEvent: true}, 'gold');
+  const config = {...rawMilestones, accountSynergyBoosts: false, grandMaster: false, snowFort: false, goldHero: 'best'};
+  const normal = S.optimizeTeam(members, {...config, tournamentMilestoneBonus: 0}, 'gold');
+  const upgraded = S.optimizeTeam(members, {...config, tournamentMilestoneBonus: 15}, 'gold');
   assert.equal(normal.team[normal.goldIndex].id, 'synergies');
-  assert.equal(event.team[event.goldIndex].id, 'milestones');
+  assert.equal(upgraded.team[upgraded.goldIndex].id, 'milestones');
   near(normal.score, 4.2);
-  near(event.score, 2.25 * 2.25);
-  near(event.score, S.evaluate(event.team, {...config, synergyEvent: true}).metrics.gold);
-  const tileSettings = {...config, snowFort: true, synergyEvent: true, goldHero: 0};
+  near(upgraded.score, 2.15 * 2.15);
+  near(upgraded.score, S.evaluate(upgraded.team, {...config, tournamentMilestoneBonus: 15}).metrics.gold);
+  const tileSettings = {...config, snowFort: true, tournamentMilestoneBonus: 15, goldHero: 0};
   const placements = S.optimizePlacements([slot('milestones', 25), slot('partner', 25)], tileSettings, 'gold');
   near(placements.score, S.evaluate(placements.team, tileSettings).metrics.gold);
   assert.equal(placements.team[0].tile, 'killGold');
-  near(placements.score, 2.25 * 2.25 * 25.75);
+  near(placements.score, 2.15 * 2.15 * 25.75);
 });
 
 test('Crusader and Hunter start at zero and honor explicit account bonus overrides', () => {
@@ -2247,7 +2279,7 @@ test('Crusader and Hunter start at zero and honor explicit account bonus overrid
     {index: 1, tier: 8, requires: ['partner'], type: 'Energy Income', value: 100, global: true}]}));
   const S = synthetic([...records, {id: 'partner'}]);
   const members = team('crusader', 'hunter', 'partner');
-  const settings = {snowFort: false, grandMaster: false, synergyGlobalBonus1: 0, synergyGlobalBonus2: 0, synergyGlobalBonus3: 0};
+  const settings = {snowFort: false, grandMaster: false, prestigeSynergyBonus: 0, synergyGlobalBonus1: 0, synergyGlobalBonus2: 0, synergyGlobalBonus3: 0};
   assert.equal(S.defaults.heroSynergyCrusader, 0);
   const current = S.evaluate(members, settings);
   near(current.heroes[0].effectiveScales.ownerSynergy, 1);
@@ -2256,14 +2288,14 @@ test('Crusader and Hunter start at zero and honor explicit account bonus overrid
   const historical = S.evaluate(members, {...settings, heroSynergyCrusader: 15});
   near(historical.heroes[0].effectiveScales.ownerSynergy, 1.15);
   near(historical.global.synergy['Energy Income'], 215);
-  const event = S.evaluate(members, {...settings, synergyEvent: true});
-  near(event.heroes[0].effectiveScales.synergy, 1.1);
-  near(event.global.synergy['Energy Income'], 220);
+  const prestige = S.evaluate(members, {...settings, prestigeSynergyBonus: 10});
+  near(prestige.heroes[0].effectiveScales.synergy, 1.1);
+  near(prestige.global.synergy['Energy Income'], 220);
 });
 
-test('ten-GM event reproduces the new Hunter and Rogue gold screenshot values', () => {
+test('historical ten-GM setup reproduces Hunter and Rogue gold screenshot values', () => {
   const members = team('hunter', 'rogue', 'praetorian', 'scout', 'paladin', 'sovereign', 'crusader', 'elementalist', 'militia', 'sniper');
-  const result = E.evaluate(members, {heroSynergyDefault: 25, heroSynergyCrusader: 25, synergyEvent: true, requirementReduction: 0, goldHero: 0});
+  const result = E.evaluate(members, {heroSynergyDefault: 25, heroSynergyCrusader: 25, synergyScale: 1.1, prestigeSynergyBonus: 0, requirementReduction: 0, goldHero: 0});
   for (const [id, index, value, global] of [
     ['hunter', 14, 14615, false], ['rogue', 15, 3303, true],
     ['hunter', 16, 13418, true], ['rogue', 16, 13418, true], ['crusader', 16, 826, false]
@@ -2273,7 +2305,7 @@ test('ten-GM event reproduces the new Hunter and Rogue gold screenshot values', 
     assert.equal(effect.value, value, `${id} ${index} displayed magnitude`);
     assert.equal(effect.global, global, `${id} ${index} scope`);
   }
-  near(E.makeScorer({heroSynergyDefault: 25, heroSynergyCrusader: 25, synergyEvent: true, requirementReduction: 0, goldHero: 0}, 'gold', members)(members), result.metrics.gold);
+  near(E.makeScorer({heroSynergyDefault: 25, heroSynergyCrusader: 25, synergyScale: 1.1, prestigeSynergyBonus: 0, requirementReduction: 0, goldHero: 0}, 'gold', members)(members), result.metrics.gold);
 });
 
 test('all archived capture effects match their recorded contexts including partial pages and repeated portraits', () => {
@@ -2287,7 +2319,7 @@ test('all archived capture effects match their recorded contexts including parti
     const observedCount = capture.groups.reduce((count, group) => count + group.effects.length, 0);
     assert.equal(observedCount, capture.meta.effectsCount);
     expected += observedCount;
-    if (settings.synergyEvent) {
+    if (context.synergyEvent?.enabled) {
       assert.equal(context.synergyEvent.milestoneBonusPercent, 25);
       assert.equal(context.synergyEvent.synergyBonusPercent, 10);
     }
@@ -2301,8 +2333,8 @@ test('all archived capture effects match their recorded contexts including parti
       const result = E.evaluate(members, {...settings, ...targets});
       assert.equal(result.style.count, context.grandMasterCount);
       assert.equal(result.counts.milestones, 0, 'hero rank badges are not run levels');
-      near(result.style.eventMilestoneScale, settings.synergyEvent ? 1.25 : 1);
-      near(result.style.eventSynergyScale, settings.synergyEvent ? 1.1 : 1);
+      near(result.style.tournamentScale, 1);
+      near(result.style.effectiveSynergyScale, 1.1 ** context.grandMasterCount * settings.synergyScale);
       const groupKey = [...required].sort().join('|');
       for (const observed of group.effects) {
         const records = hero(observed.ownerId).synergies.filter(effect => effect.tier === group.tier &&
@@ -2557,7 +2589,7 @@ test('active global ascensions stack per deployed copy and personal Damage stays
     {id:'aura'}, {id:'benched'}
   ]);
   const members = ['carry','aura','aura'].map(id => slot(id,25));
-  const settings = {maxTier:0, milestoneScale:1, grandMaster:false, snowFort:false, goldSkills:false,
+  const settings = {maxTier:0, ...rawMilestones, grandMaster:false, snowFort:false, goldSkills:false,
     damageSkills:false, damageSupportSkills:false, experienceSkills:false, baseEnergy:100,
     damageHero:0, goldHero:0, experienceHero:0,
     heroAscensions:{carry:{damageLevel:2,killGoldLevel:1},
