@@ -36,10 +36,13 @@ class SourceRebuildTests(unittest.TestCase):
                     self.assertEqual(m['unit'], 'percent')
                     if not m['type'].startswith('Divine Crit '):
                         self.assertTrue(m['global'])
-        self.assertEqual(changes, {
-            ('gladiator', 10000): (300, 350),
-            **{(hero, 10000): (30, 25) for hero in ('battlemage', 'spelldancer', 'forester', 'sovereign')},
-        })
+        skill_power_heroes = ('battlemage', 'spelldancer', 'forester', 'sovereign')
+        self.assertEqual(changes, {(hero, 10000): (30, 25) for hero in skill_power_heroes})
+        for hero in ('gladiator', *skill_power_heroes):
+            row = next(m for m in heroes[hero]['milestones'] if m['level'] == 10000)
+            self.assertFalse(row['global'])
+            expected = ('Ultra Crit Damage', 350, 984) if hero == 'gladiator' else ('Skill Power', 25, 84)
+            self.assertEqual((row['type'], row['value'], row['displayedSignedValue']), expected)
         for hero, expected in {
             'archer': [('Divine Exp Chance', 0.5, True), ('Divine Exp Amount', 60, True), ('Skill Power', 10, True)],
             'hunter': [('Divine Gold Chance', 1, True), ('Divine Gold Amount', 200, True), ('Skill Power', 10, True)],

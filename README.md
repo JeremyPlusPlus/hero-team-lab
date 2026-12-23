@@ -49,6 +49,12 @@ In **Experience → Who to level next**, choose **Climb effort · 1,500–4,500*
 
 To bring a lineup into the editor as well, open your game save from **Experience**, select a Snow Fort XP preset and choose **Load XP Team A**. This also brings in the preset’s bought levels, attribute loadouts and tiles. You can enter counts and ranks under **My ascensions**. For a reset you plan to make, **Ascend rank-5,000+ heroes first** previews one extra ascension for each eligible candidate with the current upgrade allocation.
 
+### Level any hero with fewer swaps
+
+In **Experience → Leveling plan**, choose **Plan levels 1–4,500**. Check **Minimize lineup changes** to minimize hero replacements across the climb. Among plans with the same number of replacements, the planner favors fewer rearrangements. This option starts off.
+
+**Max XP loss (%)** defaults to **7**. That keeps at least 93% of the best XP per boss found in **each** level range. **XP loss** shows the actual difference from the best team at the same level. Set the limit anywhere from 0 to 100, or clear the checkbox to see the original recommendations. Both controls update a completed plan immediately.
+
 **XP per boss** averages the payouts for Normal, Super only, Ultra only and Divine. Gold, Energy and XP roll Super first, then Ultra on a Super success, then Divine on an Ultra success. Damage begins with an additional Crit roll. At 50% each for Super, Ultra and Divine, the XP outcomes are 50% Normal, 25% Super only, 12.5% Ultra only and 12.5% Divine. Each chance point above 100% adds 5% to that tier’s amount by default. Later successes carry the earlier amount forward. If you capture your in-game totals with a team deployed, Team Lab uses the change from that team when comparing candidates.
 
 On a phone, use **Choose your focus** at the top, then tap **Teams**, **Rankings**, **Progression**, or **Bonuses**. Teams opens first with Team A. Once you’ve added a challenger, select **Team A** or **Team B** above the lineup to edit it. To try a new Hunter ascension, enter the trial under **Progression → My ascensions → Team B build**, then tap **Teams** to see the comparison.

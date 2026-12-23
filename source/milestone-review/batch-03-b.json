@@ -659,12 +659,12 @@
         },
         {
           "level": 10000,
-          "displayedValue": 844,
-          "signedValue": 844,
+          "displayedValue": 984,
+          "signedValue": 984,
           "type": "Ultra Crit Damage",
           "global": false,
           "unit": "percent",
-          "sourceText": "Level 10000: +844% Ultra Crit Damage (personal effect)"
+          "sourceText": "Level 10000: +984% Ultra Crit Damage (personal effect)"
         }
       ]
     }

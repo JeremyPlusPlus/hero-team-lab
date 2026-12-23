@@ -2526,6 +2526,126 @@ test('the route groups score-only changes and applies a recommendation outside t
   assert.equal(app.evaluationCalls.at(-1).result.metrics.experience, expected.score);
 });
 
+test('fewer lineup changes starts off for existing setups and preserves a custom XP loss limit on export and import', async () => {
+  const saved = levelingFixture();
+  delete saved.settings.experienceMinimizeChanges;
+  delete saved.settings.experienceMaxLoss;
+  const app = load(saved);
+  assert.equal(app.elements.get('xp-minimize-changes').checked, false);
+  assert.equal(app.elements.get('xp-max-loss').disabled, true);
+  assert.equal(Number(app.elements.get('xp-max-loss').value), 7);
+  await app.check('xp-minimize-changes', true);
+  assert.equal(app.elements.get('xp-max-loss').disabled, false);
+  await app.change('xp-max-loss', null, 2.5);
+  const exported = await app.export();
+  assert.equal(exported.settings.experienceMinimizeChanges, true);
+  assert.equal(exported.settings.experienceMaxLoss, 2.5);
+  const imported = load();
+  await imported.import(exported);
+  for (const restored of [load(exported), imported]) {
+    assert.equal(restored.elements.get('xp-minimize-changes').checked, true);
+    assert.equal(Number(restored.elements.get('xp-max-loss').value), 2.5);
+    await restored.check('xp-minimize-changes', false);
+    assert.equal(restored.state().settings.experienceMaxLoss, 2.5);
+    assert.equal(restored.state().settings.experienceMinimizeChanges, false);
+  }
+});
+
+test('Viking shows the loss for each unlock, reuses the search, and applies the reduced-change team for the current level', async () => {
+  // Replay the 15k support case. Only the search is stubbed. The engine scores
+  // the actual supports and tiles and chooses the style and killer at each level.
+  const saved = load().state(), panel = saved.focusTeams.experience;
+  saved.focus = 'experience';
+  Object.assign(saved.settings, {heroSynergyDefault:25, defaultMilestoneLevel:5, requirementReduction:1, milestoneRunLevel:15000});
+  const support = (id, tile) => slot(id,15000,false,tile);
+  const start = [
+    support('ballista','skill'), slot('viking',350), support('ranger','milestone'), support('ranger','milestone'),
+    support('veteran','synergy'), support('veteran','synergy'), support('templar','experience'),
+    support('archer','skill'), support('ranger','milestone'), support('veteran','synergy')
+  ];
+  panel.teams.b = start;
+  panel.showTeamB = panel.teamAReady = true;
+  panel.attackers.b = panel.levelingTargets.b = 1;
+  panel.experienceOptions.b.supportLevel = 15000;
+  const tiles = clone(start), forester = clone(start), ballista = clone(start);
+  tiles[1].tile = 'synergy'; tiles[4].tile = 'skill';
+  forester[2] = support('forester','experience');
+  forester[4].tile = 'milestone'; forester[6].tile = 'synergy';
+  ballista[2] = support('ballista','milestone');
+  const stages = [
+    {from:1,to:249,team:start}, {from:250,to:299,team:tiles},
+    {from:300,to:499,team:forester}, {from:500,to:999,team:ballista}
+  ];
+  const app = load(saved), results = app.elements.get('xp-plan-results');
+  const original = app.state().focusTeams.experience;
+  let searches = 0;
+  app.engine.experienceRanges = () => stages.map(({from,to})=>({from,to}));
+  app.engine.suggestExperienceRange = (_seed, settings, _allowed, level) => {
+    searches++;
+    const row = clone(stages.find(stage => stage.from === level));
+    row.team[1].level = level;
+    const evaluation = app.engine.evaluate(row.team,{...settings,experienceStyle:'auto',experienceAttacker:'best'});
+    const plan = evaluation.experiencePlan;
+    return {...row,score:plan.score,style:plan.styleId,attackerIndex:plan.attackerIndex,
+      experiencePlan:plan,attackerComparison:app.engine.compareExperienceAttackers(evaluation)};
+  };
+  await app.click('xp-plan-build'); await app.flush();
+  const baseline = results.innerHTML;
+  assert.match(baseline, /Forester/);
+  assert.doesNotMatch(baseline, /XP loss/i);
+  await app.check('xp-minimize-changes',true); await app.flush();
+  const losses = results.innerHTML.replace(/<[^>]*>/g,' ').replace(/\s+/g,' ');
+  assert.match(losses, /XP loss/i);
+  assert.match(losses, /250–299 0\.28%/);
+  assert.match(losses, /300–499 3\.26%/);
+  assert.match(losses, /500–999 6\.09%/);
+  assert.match(app.elements.get('xp-plan-status').textContent,/0 hero swaps/);
+  assert.equal((results.innerHTML.match(/data-xp-apply=/g)||[]).length, 2);
+  await app.change('xp-max-loss',null,0); await app.flush();
+  assert.match(results.innerHTML, /Forester/);
+  assert.doesNotMatch(results.innerHTML, /3\.26%|6\.09%/);
+  await app.check('xp-minimize-changes',false); await app.flush();
+  assert.equal(results.innerHTML,baseline);
+  await app.check('xp-minimize-changes',true);
+  await app.change('xp-max-loss',null,7); await app.flush();
+  assert.equal(searches,stages.length,'changing the loss budget uses already searched candidates');
+  assert.deepEqual(app.state().focusTeams.experience,original);
+  await app.click('xp-plan-results',{xpCompare:'1'});
+  assert.match(results.innerHTML,/Boss kills at levels 300–499/);
+  assert.match(results.innerHTML,/This plan 7\.05e\+23 .*Best found 7\.28e\+23 .*XP loss 3\.26%/);
+  await app.change('xp-plan-results',{xpPreview:'1'},650);
+  assert.match(results.innerHTML,/Boss kills at levels 500–999/);
+  assert.match(results.innerHTML,/This plan 2\.09e\+25 .*Best found 2\.22e\+25 .*XP loss 6\.09%/);
+  await app.click('xp-plan-results',{xpApply:'1'});
+  const applied = app.state().focusTeams.experience;
+  assert.deepEqual(applied.teams.a,original.teams.a);
+  assert.deepEqual(applied.teams.b,start);
+  assert.equal(applied.experienceOptions.b.style,'commander');
+  assert.equal(applied.experienceOptions.b.attacker,6);
+  assert.equal(app.evaluationCalls.at(-1).result.metrics.experience.toPrecision(3),'7.05e+23');
+});
+
+test('Team A can apply a no-loss leveling plan with locked supports and no challenger', async () => {
+  const saved = levelingFixture(), panel = saved.focusTeams.experience;
+  panel.showTeamB = false;
+  panel.teams.a = clone(panel.teams.b);
+  panel.attackers.a = panel.levelingTargets.a = 0;
+  const app = load(saved);
+  await app.check('xp-minimize-changes',true);
+  await app.change('xp-max-loss',null,0);
+  await app.click('xp-plan-build'); await app.flush();
+  const table = app.elements.get('xp-plan-results').innerHTML;
+  assert.match(table,/XP loss/i);
+  assert.match(table,/0%/);
+  assert.match(table,/Use in A/);
+  await app.click('xp-plan-results',{xpApply:'1'});
+  const updated = app.state().focusTeams.experience;
+  assert.equal(updated.teams.a[0].level,500);
+  assert.deepEqual(updated.teams.a.slice(1),panel.teams.a.slice(1));
+  assert.deepEqual(updated.teams.b,panel.teams.b);
+  assert.equal(updated.showTeamB,false);
+});
+
 test('grouped comparisons use the current stage, allow payout previews, and apply at the actual level', async () => {
   const initial = levelingFixture();
   initial.focusTeams.experience.teams.b[0].level = 1200;
@@ -2987,6 +3107,18 @@ test('permanent account upgrades replace the old event in new and migrated setup
   assert.equal(load(old).state().settings.heroSynergyCrusader, 25);
   old.settings.synergyEvent = false;
   assert.equal(load(old).state().settings.heroSynergyCrusader, 15);
+});
+
+test('10k review separates screenshot estimates from the game base', async () => {
+  const app = load();
+  const table = () => app.elements.get('review-table').innerHTML;
+  await app.change('review-hero', null, 'gladiator');
+  assert.match(table(), /10,000<\/td><td>Ultra Crit Damage<\/td>.*?\+350%<\/strong>.*?\+984%<\/td>/);
+  assert.doesNotMatch(table(), /Earlier estimate/);
+  for (const id of ['battlemage','spelldancer','forester','sovereign']) {
+    await app.change('review-hero', null, id);
+    assert.match(table(), /10,000<\/td><td>Skill Power<\/td>.*?\+25<\/strong>.*?Earlier estimate \+30.*?\+84<\/td>/);
+  }
 });
 
 test('milestone presets apply cumulatively to suggestions and rankings without changing locks or XP targets', async () => {

@@ -20,11 +20,13 @@ Wizard's level-6,000 **+28 Skill Duration is personal**. The original spreadshee
 | Paladin | +422% Kill Gold | Global |
 | Battlemage | +84 Skill Power (flat) | Personal |
 | Sniper | +422% Super Crit Damage | Global |
-| Gladiator | +844% Ultra Crit Damage | Personal |
+| Gladiator | +984% Ultra Crit Damage | Personal |
 | Spelldancer | +84 Skill Power (flat) | Personal |
 | Rogue | +422% Ultra Gold Amount | Global |
 | Berserker | +98% Attack Speed | Global |
 | Skymage | +422% Ultra Crit Damage | Global |
+
+The original Gladiator screenshot shows +984% at 10,000. An earlier transcription recorded +844%. At the capture multiplier of 2.8125, the corrected reading gives a base of +350%, matching the version 17.10 table.
 
 Instant Power Plant is preserved as a distinct effect. Its behavior is not established by this screenshot, so it is not mapped to Skill Cooldown, Instant Skill Chance, Energy Income, or another existing scoring effect.
 

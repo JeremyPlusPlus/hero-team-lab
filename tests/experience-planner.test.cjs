@@ -128,6 +128,78 @@ test('XP placement searches the Veteran skill tile together with the leveler and
   assert.equal(result.team[2].tile,'experience');
 });
 
+test('a later winner can avoid an early swap only if every range meets the XP limit', () => {
+  const E=load([{id:'target',synergies:[
+    {tier:1,type:'Boss Exp',global:true,value:10,requires:['early']},
+    {tier:3,type:'Boss Exp',global:true,value:25,requires:['late']}
+  ]},{id:'early'},{id:'late'}]);
+  const rows=[
+    {from:1,to:49,team:[slot('target',1),slot('early',10000)]},
+    {from:50,to:299,team:[slot('target',50),slot('late',10000)]}
+  ];
+  const original=JSON.stringify(rows);
+  const select=E.prepareExperienceRoute(rows,{...neutral,experienceSkills:false});
+  const atTen=select(10);
+  assert.equal(atTen.swaps,0);
+  assert.ok(atTen.rows.every(r=>r.team[1].id==='late'));
+  assert.ok(Math.abs(atTen.rows[0].xpLoss-100/11)<1e-9);
+  assert.equal(atTen.rows[1].xpLoss,0);
+  for(const limit of [9,0]) {
+    const exact=select(limit);
+    assert.equal(exact.swaps,1);
+    assert.ok(exact.rows.every(row=>row.xpLoss===0 && row.score===row.bestScore));
+    assert.equal(exact.rows[0].team[1].id,'early');
+  }
+  assert.equal(JSON.stringify(rows),original);
+});
+
+test('a rearrangement of copies is free and applying a route keeps custom levels and locks', () => {
+  const E=load([{id:'target'},{id:'other'},{id:'fixed'}]);
+  const rows=[1,500,2500].map((from,i)=>({from,to:[499,2499,4500][i],team:[
+    slot('target',from),slot('fixed',713,true),slot('target',from,true),
+    slot('other',15000,false,i===1?'milestone':'normal'),slot('other',15000,false,i===1?'normal':'milestone')
+  ]}));
+  const {rows:plan,swaps}=E.prepareExperienceRoute(rows,neutral)(0);
+  assert.equal(swaps,0);
+  for(const row of plan) {
+    assert.equal(row.team[2].level,row.from);
+    assert.equal(row.team[2].locked,true);
+    assert.deepEqual({...row.team[1]},rows[0].team[1]);
+    assert.equal(row.team[3].tile,plan[0].team[3].tile);
+    assert.equal(row.team[4].tile,plan[0].team[4].tile);
+  }
+});
+
+test('every hero can minimize changes with XP, attacker and style that replay at each unlock', () => {
+  const window={};
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'..','data.js'),'utf8'),{window});
+  vm.runInNewContext(source,{window});
+  const E=window.HeroEngine;
+  const settings={experienceLeveler:1,experienceAttacker:'self',experienceStyle:'none',experienceSkillPowerMode:'lineup',
+    experienceSupportLevel:15000,experienceSkills:true,snowFort:true,requirementReduction:1};
+  const board=(id,other,level)=>[slot('veteran',15000,true,'skill'),slot(id,level,false,'experience'),
+    slot('archer',15000,false,'skill'),slot('ballista',15000,false,'skill'),slot(other,15000,false,'milestone')];
+  assert.equal(window.HERO_DATA.heroes.length,42);
+  for(const {id} of window.HERO_DATA.heroes) {
+    const stages=E.experienceRanges(board(id,'ranger',1),settings).map(({from,to},i)=>({
+      from,to,team:board(id,i%2?'wizard':'ranger',from)
+    }));
+    const chosen=E.prepareExperienceRoute(stages,settings)(7);
+    assert.equal(chosen.rows.length,stages.length);
+    for(const row of chosen.rows) {
+      const label=id+' at '+row.from;
+      assert.equal(row.team[1].id,id,label);
+      assert.equal(row.team[1].level,row.from,label);
+      assert.equal(row.team[0].locked,true,label);
+      assert.ok(row.xpLoss>=0 && row.xpLoss<=7+1e-9,label);
+      assert.ok(Math.abs((1-row.score/row.bestScore)*100-row.xpLoss)<1e-8,label);
+      const applied=E.evaluate(row.team,{...settings,experienceAttacker:row.attackerIndex,experienceStyle:row.style});
+      assert.equal(applied.metrics.experience,row.score,label);
+      assert.equal(row.attackerComparison.rows[row.attackerIndex].score,row.score,label);
+    }
+  }
+});
+
 function stage(from,to) {
   return {from,to,team:[slot('a',from),slot('veteran',1000,false,'skill'),slot('b',1000),slot('b',1000)],
     style:'none',attackerIndex:1,experiencePlan:{levelerIndex:0},score:from};

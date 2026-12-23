@@ -3032,6 +3032,120 @@
     const plan=result.experiencePlan;
     return {...result,...stage,style:plan.styleId,attackerIndex:plan.attackerIndex};
   }
+  // Re-score the ordinary planner's legal teams at every unlock. A good
+  // late-game roster can work earlier too, with a different killer or style.
+  function prepareExperienceRoute(stages, settings) {
+    const s=settingsFor({...settings,experienceStyle:'auto',experienceAttacker:'best'});
+    const target=s.experienceLeveler;
+    const templates=new Map();
+    for (const stage of stages) {
+      const team=copyTeam(stage.team);
+      team[target].level=1;
+      syncLevelingCopies(team,target);
+      templates.set(JSON.stringify(team),team);
+    }
+    const teams=[...templates.values()];
+    const candidates=stages.map(({from,to})=>{
+      const options=teams.map((template,index)=>{
+        const team=copyTeam(template);
+        team[target].level=from;
+        syncLevelingCopies(team,target);
+        const plan=evaluate(team,s,true).experiencePlan;
+        return {index,team,score:plan.score,attacker:team[plan.attackerIndex].id};
+      });
+      const bestScore=Math.max(...options.map(o=>o.score));
+      for (const option of options) {
+        const ratio=bestScore>0 ? option.score/bestScore : 1;
+        option.loss=ratio>=1-1e-12 ? 0 : 100*(1-ratio);
+      }
+      return {from,to,bestScore,options};
+    });
+
+    // Multiset distance counts individual replacements, ignoring permutations.
+    function unmatched(before,after,key) {
+      const pool=before.map(key);
+      for (const entry of after.map(key)) {
+        const match=pool.indexOf(entry);
+        if (match>=0) pool.splice(match,1);
+      }
+      return pool.length;
+    }
+    const placement=(slot,i)=>JSON.stringify([slot.id,slot.level,slot.tile,slot.combatStyle||'grandMaster',
+      slot.locked || i===target ? i : null]);
+    const transitions=teams.map(before=>teams.map(after=>({
+      swaps:unmatched(before,after,slot=>slot.id),moves:unmatched(before,after,placement)
+    })));
+    function preferable(a,b) {
+      if (!b) return true;
+      if (a.swaps!==b.swaps) return a.swaps<b.swaps;
+      if (a.moves!==b.moves) return a.moves<b.moves;
+      return a.loss<b.loss;
+    }
+    // Dynamic programming keeps the cheapest path to each ending setup.
+    // Only use level-weighted XP loss to break ties after swaps and moves.
+    return function routeForLimit(maxLoss) {
+      const limit=Number.isFinite(maxLoss)?Math.min(100,Math.max(0,maxLoss)):0;
+      let paths=[{option:null,swaps:0,moves:0,loss:0}];
+      for (const {from,to,options} of candidates) {
+        const next=[];
+        for (const option of options) {
+          if (option.loss>limit+1e-10) continue;
+          let best;
+          for (const prev of paths) {
+            const before=prev.option;
+            const change=before && transitions[before.index][option.index];
+            const path={option,prev,swaps:prev.swaps+(change?.swaps??0),
+              moves:prev.moves+(change?.moves??0)+(before && before.attacker!==option.attacker?1:0),
+              loss:prev.loss+option.loss*(to-from+1)};
+            if (preferable(path,best)) best=path;
+          }
+          next.push(best);
+        }
+        paths=next;
+      }
+      let winner=paths.reduce((a,b)=>preferable(b,a)?b:a);
+      const swaps=winner.swaps;
+      const chosen=[];
+      while (winner.option) { chosen.push(winner.option); winner=winner.prev; }
+      chosen.reverse();
+      const rows=[];
+      for (const [i,option] of chosen.entries()) {
+        const {from,to,bestScore}=candidates[i];
+        const replay=team=>suggestionResult(team,s,'experience',stages[i].evaluated,stages[i].skillMethod);
+        let result=replay(option.team);
+        if (i>0) {
+          // Preserve slots if changing the order does not affect rounding or
+          // which copy supplies the active skill. Rebuild the payout details.
+          const aligned=alignExperienceSlots(rows[i-1].team,option.team,target);
+          const trial=replay(aligned);
+          if (Math.abs(trial.score-result.score)<=result.score*1e-12 &&
+              trial.experiencePlan.styleId===result.experiencePlan.styleId &&
+              aligned[trial.attackerIndex].id===option.attacker) result=trial;
+        }
+        rows.push({...result,from,to,style:result.experiencePlan.styleId,bestScore,xpLoss:option.loss});
+      }
+      return {rows,swaps};
+    };
+  }
+  function alignExperienceSlots(previous,team,target) {
+    const aligned=team.slice();
+    const free=team.map((slot,i)=>i).filter(i=>i!==target && !team[i].locked);
+    const pool=free.slice();
+    // Only reorder unlocked supports within a bought level.
+    for (const exact of [true,false]) for (const i of [...free]) {
+      const j=pool.find(j=>team[j].level===team[i].level && previous[i].id===team[j].id &&
+        (!exact || previous[i].tile===team[j].tile));
+      if (j===undefined) continue;
+      aligned[i]=team[j];
+      free.splice(free.indexOf(i),1);
+      pool.splice(pool.indexOf(j),1);
+    }
+    for (const i of free) {
+      const j=pool.findIndex(j=>team[j].level===team[i].level);
+      aligned[i]=team[pool.splice(j,1)[0]];
+    }
+    return aligned;
+  }
   function groupExperienceRanges(stages) {
     const groups = [];
     let previous;
@@ -3072,5 +3186,5 @@
     }
     return groups;
   }
-  root.HeroEngine = {availableHeroIds,heroCopyLimit,evaluate,experienceRollPayout,rankMilestoneSupport,rankExperienceLevelers,createExperienceClimb,rankExperienceClimb,experienceRankThreshold,normalizeHeroAscensionCounts:normalizeHeroIntegerMap,xpRankingReference,damageRankingReference,optimizeTeam,optimizePlacements,optimizeExperienceSupportStyles,experienceRanges,suggestExperienceRange,groupExperienceRanges,experienceStyles,experienceTierLevels,experienceSkillsFor,compareExperienceAttackers,compareExperienceAttackerTiles,compareExperienceLevelerTiles:compareExperienceAttackerTiles,normalizeExperienceReference,captureExperienceReference,defaultExperienceReference,upgradeExperienceReference,normalizeDamageCritAmounts,normalizeDamageCritRanks,heroCritChances,normalizeAccountExperience,normalizeAccountMapTiles,normalizeGoldGameProfile,normalizeExperienceSkillPowerProfile,normalizeChanceReference,defaultChanceReferences,captureChanceReference,chanceDetailsFor,compareGoldAttackerTiles,compareDamageAttackerTiles,damageSkillDefinitions,damageSupportDefinitions,statMode,canonicalType,teamSynergyCheck,synergyActive,synergyPartnersNeeded,cleanTeam,settingsFor,normalizeHeroAscensions,ascensionLevelCaps,ascensionFactors,makeScorer,defaults,merge,styleFor,mapFor,scalesFor,tierScale,milestoneValue,synergyValue,chances,normalizeAccountEnergy,damageSkillFor,damageSupportFor,tagFocuses,effectiveSkillPower};
+  root.HeroEngine = {availableHeroIds,heroCopyLimit,evaluate,experienceRollPayout,rankMilestoneSupport,rankExperienceLevelers,createExperienceClimb,rankExperienceClimb,experienceRankThreshold,normalizeHeroAscensionCounts:normalizeHeroIntegerMap,xpRankingReference,damageRankingReference,optimizeTeam,optimizePlacements,optimizeExperienceSupportStyles,experienceRanges,suggestExperienceRange,prepareExperienceRoute,groupExperienceRanges,experienceStyles,experienceTierLevels,experienceSkillsFor,compareExperienceAttackers,compareExperienceAttackerTiles,compareExperienceLevelerTiles:compareExperienceAttackerTiles,normalizeExperienceReference,captureExperienceReference,defaultExperienceReference,upgradeExperienceReference,normalizeDamageCritAmounts,normalizeDamageCritRanks,heroCritChances,normalizeAccountExperience,normalizeAccountMapTiles,normalizeGoldGameProfile,normalizeExperienceSkillPowerProfile,normalizeChanceReference,defaultChanceReferences,captureChanceReference,chanceDetailsFor,compareGoldAttackerTiles,compareDamageAttackerTiles,damageSkillDefinitions,damageSupportDefinitions,statMode,canonicalType,teamSynergyCheck,synergyActive,synergyPartnersNeeded,cleanTeam,settingsFor,normalizeHeroAscensions,ascensionLevelCaps,ascensionFactors,makeScorer,defaults,merge,styleFor,mapFor,scalesFor,tierScale,milestoneValue,synergyValue,chances,normalizeAccountEnergy,damageSkillFor,damageSupportFor,tagFocuses,effectiveSkillPower};
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -46,6 +46,7 @@
 
 #damage-support-profile-fields h4{font-size:11px;color:var(--teal);margin:16px 0 10px}#damage-support-breakdown td{white-space:normal;min-width:155px}#damage-support-breakdown th:first-child{min-width:180px}#damage-support-breakdown .subline{line-height:1.65}
 .xp-roadmap {
+  container: xp-planner / inline-size;
   margin: 0 0 28px;
   border: 1px solid #34514c;
   border-radius: 11px;
@@ -68,6 +69,18 @@
 }
 .xp-plan-heading p { margin-top: 5px; max-width: 640px; }
 .xp-plan-heading button { flex-shrink: 0; }
+.xp-route-settings {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 20px;
+  padding: 12px 20px; border-bottom: 1px solid var(--border); font-size: 12px;
+}
+.xp-route-settings .check-label { margin: 0; font-size: 13px; font-weight: 600; }
+.xp-loss-limit { display: flex; align-items: center; gap: 8px; }
+#xp-max-loss { width: 6em; }
+#xp-route-help { flex-basis: 100%; margin: 0; line-height: 1.5; color: var(--muted); }
+.xp-roadmap .xp-loss { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.xp-loss .subline { display: flex; justify-content: space-between; gap: 8px; }
+.xp-loss strong { color: var(--teal); }
+.xp-roadmap .xp-loss-detail { color: var(--teal); margin-top: 6px; }
 .xp-plan-settings {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
@@ -88,7 +101,7 @@
 #xp-plan-status:not(:empty) { padding: 4px 20px 14px; color: var(--teal); }
 .xp-roadmap table { min-width: 680px; width: 100%; }
 .xp-roadmap th[scope=row] { background: transparent; position: static; font-size: 12px; font-weight: 600; letter-spacing: 0; color: var(--text); text-transform: none; }
-.xp-roadmap th[scope=row] .subline { display: block; margin-top: 2px; color: var(--muted); font-size: 10px; font-weight: 400; }
+.xp-roadmap th[scope=row] .subline { display: block; margin-top: 2px; color: var(--muted); font-size: 10px; font-weight: 400; white-space: normal; }
 .xp-roadmap td, .xp-roadmap th { vertical-align: top; }
 .xp-roadmap .xp-current { background: #192923; }
 .xp-roadmap .xp-current th[scope=row] { border-left: 2px solid var(--teal); }
@@ -907,6 +920,7 @@
   .comparison-column :is(.gold-comparison, .xp-roadmap) .xp-plan-settings { grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); gap: 10px; padding: 12px 14px; }
   .comparison-column :is(.xp-plan-settings, .xp-compare-heading) label { min-width: 0; font-size: 13px; }
   .comparison-column .xp-plan-heading { padding: 14px; }
+  .comparison-column .xp-route-settings { padding: 12px 14px; font-size: 13px; }
   .comparison-column .xp-plan-heading button { width: 100%; white-space: normal; }
   .comparison-column #xp-reference-fields > .check-label { padding-inline: 14px; }
   .comparison-column #chance-reference-fields .inline-actions button { flex: 1 1 140px; white-space: normal; }
@@ -940,6 +954,10 @@
   #immortal-breakdown tbody :is(td, th) { top: auto; }
   #immortal-breakdown thead th:nth-child(-n + 2) { z-index: 2; }
 
+}
+
+/* The planner may be in a narrow comparison column on a wide screen. */
+@container xp-planner (max-width: 860px) {
   #xp-plan-results > .table-scroll { max-height: none; overflow: visible; }
   .xp-roadmap .xp-ranges, .xp-ranges > tbody { display: block; min-width: 0; }
   .xp-ranges > thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -952,7 +970,8 @@
   .xp-ranges th .xp-range-label { display: inline; color: inherit; font-size: inherit; }
   .xp-ranges > tbody > tr > th[scope="row"] { grid-column: 1 / -1; font-size: 15px; }
   .xp-ranges .xp-current th[scope="row"] { border: 0; color: var(--accent); }
-  .xp-ranges > tbody > tr > td.numeric { grid-column: 1 / -1; }
+  .xp-ranges > tbody > tr > td.numeric:not(:has(+ .xp-loss)) { grid-column: 1 / -1; }
+  .xp-loss .subline { max-width: 230px; }
   .xp-ranges .xp-compare-button { display: inline-block; margin: 0 0 0 8px; }
   .xp-ranges details summary { align-content: center; }
   .xp-ranges [data-xp-apply] { width: 100%; }
@@ -961,4 +980,7 @@
   .xp-roadmap .xp-payout-table { overflow-x: auto; }
   .xp-roadmap .xp-payout-table table { min-width: 440px; }
   .xp-roadmap .xp-compare-heading input { width: 6em; }
+}
+@container xp-planner (max-width: 450px) {
+  .xp-ranges > tbody > tr > :is(td.numeric, td.xp-loss) { grid-column: 1 / -1; }
 }

@@ -108,6 +108,14 @@ The attacker tile table compares XP, Normal, Milestone, Synergy and Skill
 power. Suggest tiles and the leveling plan also compare other placements.
 Changing the leveling target keeps the tile on its current occupant.
 
+For any hero, open Experience > Leveling plan and check Minimize lineup
+changes. This optional setting minimizes hero replacements across the
+climb, then favors fewer rearrangements. Max XP loss (%) starts at 7,
+keeping at least 93% of the best XP per boss found for each level range.
+XP loss shows the actual difference at the same level. Choose a limit
+from 0 to 100. Uncheck the box to restore the original recommendations.
+Both controls update a completed plan immediately.
+
 For Immortal Boss Damage, choose Skill damage, Melee, Mage, or Ranged.
 All four bosses prioritize 100% passive Ultra Crit on every attacker whose
 hits can roll crits. If the search falls short, it reports the best chance

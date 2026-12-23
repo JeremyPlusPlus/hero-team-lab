@@ -372,7 +372,7 @@ Gladiator,4000,23,percent,Ultra Gold Chance,Personal,8,Ultra Gold Chance,Persona
 Gladiator,5000,56,percent,Super Crit Chance,Personal,20,Super Crit Chance,Personal,consistent,source/milestone-review/images/gladiator.png
 Gladiator,6000,225,percent,Attack Speed,Personal,80,Attack Speed,Personal,consistent,source/milestone-review/images/gladiator.png
 Gladiator,7500,352,percent,Super Crit Damage,Global,125,Super Crit Damage,Global,consistent,source/milestone-review/images/gladiator.png
-Gladiator,10000,844,percent,Ultra Crit Damage,Personal,,,,new-level,source/milestone-review/images/gladiator.png
+Gladiator,10000,984,percent,Ultra Crit Damage,Personal,,,,new-level,source/milestone-review/images/gladiator.png
 Spelldancer,25,-14,percent,Skill Cooldown,Personal,5,Skill Cooldown,Personal,consistent,source/milestone-review/images/spelldancer.png
 Spelldancer,75,20,percent,Range,Personal,7,Range,Personal,consistent,source/milestone-review/images/spelldancer.png
 Spelldancer,150,6,flat,Skill Duration,Personal,2,Skill Duration,Personal,consistent,source/milestone-review/images/spelldancer.png

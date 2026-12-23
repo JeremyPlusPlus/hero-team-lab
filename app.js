@@ -89,6 +89,7 @@
   const statName = type => type.replace(/\bExp\b/g, 'XP');
   const scoreFormat = value => value >= 1e12 ? value.toExponential(2) : number(value);
   const defaults = { maxTier: 9, milestoneScale: ENGINE.defaults.milestoneScale, defaultMilestoneLevel: ENGINE.defaults.defaultMilestoneLevel, synergyScale: 1, milestoneRunLevel: defaultRunLevel, suggestOnMilestoneChange: false,
+    experienceMinimizeChanges:false, experienceMaxLoss:7,
     tournamentMilestoneBonus: ENGINE.defaults.tournamentMilestoneBonus, prestigeSynergyBonus: ENGINE.defaults.prestigeSynergyBonus, accountSynergyBoosts: true, synergyGlobalBonus1: 5, synergyGlobalBonus2: 5, synergyGlobalBonus3: 5, tier12Scale: 6.25, tier34Scale: 2.5, heroSynergyDefault: ENGINE.defaults.heroSynergyDefault, heroSynergyCrusader: ENGINE.defaults.heroSynergyCrusader, heroSynergyWarden: ENGINE.defaults.heroSynergyWarden, overflowRate: 5, baseOverflow: 0, baseEnergy: 10000, requirementReduction: ENGINE.defaults.requirementReduction, ultraExpMode: 'exclude', grandMaster: true, grandMasterStacking: 'multiply', synergyGrandMasterStacking: 'multiply', snowFort: true, mapT56: 115, mapT7: 77, mapMastery: 33, mapAttackSpeed: -20 };
   const inheritedAscensionKeys = ['defaultMilestoneLevel', 'heroSynergyDefault', 'heroSynergyCrusader', 'heroSynergyWarden', 'requirementReduction'];
   const accountSynergyFields = [['account-global-1', 'synergyGlobalBonus1', 10000], ['account-global-2', 'synergyGlobalBonus2', 10000], ['account-global-3', 'synergyGlobalBonus3', 10000], ['account-tier12', 'tier12Scale', 100], ['account-tier34', 'tier34Scale', 100], ['account-hero-default', 'heroSynergyDefault', 10000], ['account-hero-crusader', 'heroSynergyCrusader', 10000], ['account-hero-warden', 'heroSynergyWarden', 10000]];
@@ -366,6 +367,8 @@
     Object.assign(clean.settings, savedMilestoneSettings(s, legacyAscensions));
     clean.settings.synergyScale = clamp(s.synergyScale ?? 1, 0, 100, 1);
     clean.settings.suggestOnMilestoneChange = s.suggestOnMilestoneChange === true;
+    clean.settings.experienceMinimizeChanges = s.experienceMinimizeChanges === true;
+    clean.settings.experienceMaxLoss = clamp(s.experienceMaxLoss ?? defaults.experienceMaxLoss,0,100,defaults.experienceMaxLoss);
     clean.settings.milestoneRunLevel = milestoneLevels.includes(s.milestoneRunLevel) ? s.milestoneRunLevel : defaultRunLevel;
     for (const key of ['tournamentMilestoneBonus','prestigeSynergyBonus']) {
       clean.settings[key] = clamp(s[key] ?? defaults[key], 0, defaults[key], defaults[key]);
@@ -1338,15 +1341,15 @@
     const signed = (value, unit) => (value >= 0 ? '+' : '') + number(value) + (unit === 'percent' ? '%' : '');
     const rows = selected.milestones.map(row => {
       const previous = history.find(item => item.level === row.level);
-      const change = row.priorValue != null ? 'Was ' + signed(row.priorValue, row.unit) : row.level > 10000 ? 'New' : '';
+      const change = row.priorValue != null ? 'Earlier estimate ' + signed(row.priorValue, row.unit) : row.level > 10000 ? 'New' : '';
       const observed = previous ? signed(previous.signedValue ?? previous.displayedValue, previous.unit)
         : Number.isFinite(row.displayedSignedValue) ? signed(row.displayedSignedValue, row.unit) : '—';
       return '<tr><td class="numeric">' + number(row.level) + '</td><td>' + esc(statName(row.type)) + '</td><td>' + (row.global ? 'Global' : 'Personal')
         + '</td><td class="numeric"><strong>' + signed(row.value, row.unit) + '</strong></td><td class="review-change">' + change
         + '</td><td class="numeric">' + observed + '</td></tr>';
     }).join('');
-    $('review-changes').textContent = 'New milestones unlock at 15,000, 20,000 and 25,000. Previous screenshots include the bonuses active at capture.';
-    $('review-table').innerHTML = '<div class="table-scroll"><table><thead><tr><th class="numeric">Level</th><th>Effect</th><th>Scope</th><th class="numeric">Current base</th><th>Change</th><th class="numeric">Previous screenshot</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+    $('review-changes').textContent = 'New milestones unlock at 15,000, 20,000 and 25,000. Earlier estimates use the bonuses recorded when the screenshots were taken. A difference alone cannot date a game change.';
+    $('review-table').innerHTML = '<div class="table-scroll"><table><thead><tr><th class="numeric">Level</th><th>Effect</th><th>Scope</th><th class="numeric">Current base</th><th>Notes</th><th class="numeric">Previous screenshot</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
   }
   function renderLevelingControl(key) {
     const team = comparison().teams[key], target = comparison().levelingTargets[key], slot = team[target];
@@ -1438,6 +1441,50 @@
   function stageAtLevel(group, level) {
     return group.stages.find(stage => level >= stage.from && level <= stage.to) || group.stages[0];
   }
+  function lossLabel(loss) {
+    if (loss===0) return '0%';
+    return loss<0.01 ? '&lt;0.01%' : number(loss)+'%';
+  }
+  function renderXpLoss(group) {
+    const spans=[];
+    for (const stage of group.stages) {
+      const label=lossLabel(stage.xpLoss);
+      if (spans.at(-1)?.label===label) spans.at(-1).to=stage.to;
+      else spans.push({label,from:stage.from,to:stage.to});
+    }
+    const body=spans.length===1 ? '<strong>'+spans[0].label+'</strong>' :
+      spans.map(span=>'<span class="subline">'+number(span.from)+'–'+number(span.to)+' <strong>'+span.label+'</strong></span>').join('');
+    return '<td class="xp-loss"><span class="xp-range-label">XP loss</span>'+body+'</td>';
+  }
+  function rosterDelta(before,after) {
+    const removed=before.map(slot=>slot.id);
+    const added=[];
+    for (const {id} of after) {
+      const i=removed.indexOf(id);
+      if (i<0) added.push(id);
+      else removed.splice(i,1);
+    }
+    const names=ids=>ids.map(id=>byId.get(id).name).join(', ');
+    return {count:added.length,label:added.length ? names(removed)+' → '+names(added) : ''};
+  }
+  function refreshRoute() {
+    if (!roadmap || roadmap.running || roadmap.error) return;
+    roadmap.compareIndex=null;
+    roadmap.previewLevel=null;
+    roadmap.route=null;
+    if (state.settings.experienceMinimizeChanges) {
+      roadmap.selectRoute ??= ENGINE.prepareExperienceRoute(roadmap.rows,roadmap.settings);
+      roadmap.route=roadmap.selectRoute(state.settings.experienceMaxLoss);
+    }
+    roadmap.groups=ENGINE.groupExperienceRanges(roadmap.route?.rows ?? roadmap.rows);
+  }
+  function routeSummary() {
+    const {rows,swaps}=roadmap.route;
+    const original=roadmap.rows.reduce((n,row,i)=>i ? n+rosterDelta(roadmap.rows[i-1].team,row.team).count : 0,0);
+    const peak=Math.max(...rows.map(row=>row.xpLoss));
+    return swaps+' hero swap'+(swaps===1?'':'s')+' across the climb · Original plan '+original+
+      ' · Highest XP loss '+(peak>0 && peak<0.01?'<0.01%':number(peak)+'%')+' per boss';
+  }
   function renderBossComparison(range, index, group, level) {
     const comparison = range.attackerComparison;
     const rows = comparison.rows;
@@ -1475,9 +1522,10 @@
       }
     }
     const headers = shown.map(row => `<th scope="col">${esc(row.name)} · Slot ${row.index + 1}<span class="subline">${row.shared ? 'Via Exp Share' : 'Leveler attacks'}</span></th>`).join('');
-    return `<tr data-xp-comparison="${index}"><td colspan="6" class="xp-compare-panel"><div id="xp-payout-${index}">
+    return `<tr data-xp-comparison="${index}"><td colspan="${range.bestScore==null ? 6 : 7}" class="xp-compare-panel"><div id="xp-payout-${index}">
       <div class="xp-compare-heading"><h3>Boss kills at levels ${number(range.from)}–${number(range.to)}</h3>
       ${group.stages.length > 1 ? `<label>Compare at level <input data-xp-preview="${index}" type="number" min="${group.from}" max="${group.to}" value="${level}" step="1"></label>` : ''}</div><p>${summary}</p>
+      ${range.bestScore==null ? '' : `<p class="xp-loss-detail">XP per boss · This plan ${scoreFormat(range.score)} · Best found ${scoreFormat(range.bestScore)} · XP loss ${lossLabel(range.xpLoss)}</p>`}
       <div class="xp-payout-table" role="region" tabindex="0" aria-label="Payout factors by attacker"><table aria-label="XP received per boss on this lineup"><thead><tr><th scope="col">Payout factor</th>${headers}</tr></thead><tbody>
       ${td('Personal Boss XP', row => `<strong>${factor(row.personalBossFactor)}</strong><span class="subline">${row.bossSources.map(bossSource).join(' · ')}</span>`)}
       ${td('Total Boss XP', row => factor(row.bossFactor))}
@@ -1538,13 +1586,18 @@
       : 'XP skills and EXP Share are disabled. The leveler must make the kill to earn its own payout.';
     $('xp-rank-base').value = formatRankXp(state.settings.experienceBaseRankXp);
     renderExperienceReference();
+    const minimize=state.settings.experienceMinimizeChanges;
+    $('xp-minimize-changes').checked=minimize;
+    $('xp-max-loss').disabled=!minimize;
+    if (document.activeElement !== $('xp-max-loss')) $('xp-max-loss').value=state.settings.experienceMaxLoss;
     $('xp-plan-build').disabled = !slot;
     $('xp-plan-build').textContent = roadmap?.running ? 'Cancel search' : roadmap?.rows.length ? 'Rebuild plan' : 'Plan levels 1–4,500';
     const groups = roadmap?.groups || [];
     $('xp-plan-status').textContent = roadmap?.error || (roadmap?.running ? `Checking unlock ${Math.min(roadmap.rows.length + 1, roadmap.total)} of ${roadmap.total}…`
+      : roadmap?.route ? routeSummary()
       : groups.length ? `${groups.length} recommendation${groups.length === 1 ? '' : 's'} · Relative XP received per boss at the same kill rate.`
       : slot ? '' : `Choose a hero to level in Team ${key.toUpperCase()}.`);
-    if (!roadmap?.rows.length || !slot) { $('xp-plan-results').innerHTML = ''; return; }
+    if (!roadmap?.rows.length || !slot || (minimize && !roadmap.route)) { $('xp-plan-results').innerHTML = ''; return; }
     const container = $('xp-plan-results');
     const openLineups = new Set(Array.from(container.querySelectorAll?.('details[open]') || [], details => Number(details.dataset.range)));
     const scrollLeft = container.firstElementChild?.scrollLeft || 0;
@@ -1557,15 +1610,19 @@
       const scores = group.stages.map(stage => stage.score);
       const low = scoreFormat(Math.min(...scores)), high = scoreFormat(Math.max(...scores));
       const payout = low === high ? low : `${low}–${high}`;
-      const changes = group.changes.map(key => changeNames[key]).join(' · ');
+      const replacement = roadmap.route && index ? rosterDelta(groups[index-1].stages.at(-1).team,row.team).label : '';
+      const changes = group.changes.map(key => {
+        if (key!=='lineup' || !roadmap.route) return changeNames[key];
+        return replacement ? esc(replacement) : 'Support setup';
+      }).join(' · ');
       const name = i => esc(byId.get(row.team[i].id).name);
       const lineup = row.team.map((member, i) => `<li><strong>${name(i)}</strong>${member.id === row.team[leveler].id ? ' · leveler' : ''}${i === row.attackerIndex ? ' · attacker' : ''}<span>${tileNames[member.tile]} tile${member.id === row.team[leveler].id ? '' : ' · ' + esc((member.combatStyle || 'grandMaster') === 'grandMaster' && !state.settings.grandMaster ? 'No style' : supportStyleNames[member.combatStyle || 'grandMaster'])}</span></li>`).join('');
       return `<tr role="row"${current ? ' class="xp-current" aria-current="step"' : ''}><th role="rowheader" scope="row"><span class="xp-range-label" aria-hidden="true">Levels </span>${number(group.from)}–${number(group.to)}${changes ? `<span class="subline">Changed · ${changes}</span>` : ''}</th>
-        <td><span class="xp-range-label" aria-hidden="true">Leveler style</span>${esc(styleName(row.style))}</td><td><span class="xp-range-label" aria-hidden="true">Boss attacker</span>${name(row.attackerIndex)}<span class="subline">${row.attackerIndex === leveler ? 'Leveler attacks' : 'Via Veteran’s Exp Share'}</span></td>
-        <td class="numeric"><span class="xp-range-label" aria-hidden="true">XP / boss</span>${payout}<button class="text-button xp-compare-button" data-xp-compare="${index}" aria-expanded="${expanded}"${expanded ? ` aria-controls="xp-payout-${index}"` : ''}>Compare payouts</button></td><td><details data-range="${group.from}" ${openLineups.has(group.from) ? 'open' : ''}><summary>View lineup</summary><ol>${lineup}</ol></details></td>
+        <td><span class="xp-range-label" aria-hidden="true">Leveler style</span>${esc(styleName(row.style))}</td><td><span class="xp-range-label" aria-hidden="true">Boss attacker</span>${name(row.attackerIndex)}<span class="subline">${(row.experiencePlan.shared ?? (row.attackerIndex !== leveler)) ? 'Via Veteran’s Exp Share' : 'Leveler attacks'}</span></td>
+        <td class="numeric"><span class="xp-range-label" aria-hidden="true">XP / boss</span>${payout}<button class="text-button xp-compare-button" data-xp-compare="${index}" aria-expanded="${expanded}"${expanded ? ` aria-controls="xp-payout-${index}"` : ''}>Compare payouts</button></td>${roadmap.route ? renderXpLoss(group) : ''}<td><details data-range="${group.from}" ${openLineups.has(group.from) ? 'open' : ''}><summary>View lineup</summary><ol>${lineup}</ol></details></td>
         <td><button class="button ghost small" data-xp-apply="${index}" aria-label="Use levels ${group.from} to ${group.to} lineup for Team ${key.toUpperCase()}">Use in ${key.toUpperCase()}</button></td></tr>${expanded ? renderBossComparison(row, index, group, level) : ''}`;
     }).join('');
-    container.innerHTML = `<div class="table-scroll"><table class="xp-ranges" role="table" aria-label="Leveling recommendations"><thead role="rowgroup"><tr><th>Level range</th><th>Leveler style</th><th>Boss attacker</th><th class="numeric">XP / boss</th><th>Team &amp; tiles</th><th>Apply</th></tr></thead><tbody role="rowgroup">${rows}</tbody></table></div>`;
+    container.innerHTML = `<div class="table-scroll"><table class="xp-ranges" role="table" aria-label="Leveling recommendations"><thead role="rowgroup"><tr><th>Level range</th><th>Leveler style</th><th>Boss attacker</th><th class="numeric">XP / boss</th>${roadmap.route ? '<th scope="col">XP loss</th>' : ''}<th>Team &amp; tiles</th><th>Apply</th></tr></thead><tbody role="rowgroup">${rows}</tbody></table></div>`;
     if (scrollLeft) container.firstElementChild.scrollLeft = scrollLeft;
   }
   // The offline bundle carries the engine source for its background worker.
@@ -1575,7 +1632,7 @@
     const panel = comparison(), key = panel.showTeamB ? 'b' : 'a';
     const team = panel.teams[key].map(slot => ({...slot})), settings = teamSettings(key);
     const allowed = [...state.allowed], ranges = ENGINE.experienceRanges(team, settings);
-    const active = {rows: [], groups: [], total: ranges.length, running: true};
+    const active = {rows: [], groups: [], settings, total: ranges.length, running: true};
     roadmap = active;
     renderRoadmap();
     function receive(message) {
@@ -1587,6 +1644,7 @@
       if (message.error || active.rows.length === active.total) {
         active.error = message.error || '';
         active.running = false;
+        refreshRoute();
         roadmapWorker?.terminate();
         roadmapWorker = null;
       }
@@ -2585,6 +2643,21 @@
     return 'Search heroes and placements for the selected team. Locked heroes keep their slots and levels.';
   }
   function edited(keepRoadmap = false) { if (!keepRoadmap) clearRoadmap(); $('immortal-search-status').textContent = ''; $('suggestion-note').textContent = ''; alert(''); update(); }
+  function updateRoutePreference() {
+    refreshRoute();
+    renderRoadmap();
+    save();
+  }
+  $('xp-minimize-changes').addEventListener('change', event => {
+    state.settings.experienceMinimizeChanges=event.target.checked;
+    updateRoutePreference();
+  });
+  $('xp-max-loss').addEventListener('change', event => {
+    const value=event.target.value;
+    state.settings.experienceMaxLoss=value.trim()==='' ? defaults.experienceMaxLoss : clamp(value,0,100,defaults.experienceMaxLoss);
+    event.target.value=state.settings.experienceMaxLoss;
+    updateRoutePreference();
+  });
   $('xp-plan-build').addEventListener('click', () => {
     if (state.focus !== 'experience' || !comparison().teams[comparison().showTeamB ? 'b' : 'a'].length) return;
     startRoadmap();

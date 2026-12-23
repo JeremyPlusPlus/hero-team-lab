@@ -10,12 +10,15 @@ The Windows installation of **Idle Hero TD 17.10**, Steam build **27529388**, su
 
 Scores and rankings update immediately. Enable **Suggest Team A on change** to automatically search for a new Team A in the current focus whenever you select a preset. This option starts off. Choose **Suggest team A** or **Suggest team B** to run a fresh search. The search respects the selected focus, locks, required heroes, roster and available copies. It can find different winners at different levels. It uses a heuristic, so other legal lineups can score higher.
 
-Each of the 42 heroes has 20 milestones. The three new thresholds add 126 effects. Five personal effects at 10,000 also changed from the earlier screenshot data.
+Each of the 42 heroes has 20 milestones. The three new thresholds add 126 effects.
 
-| Hero | Stat at 10,000 | Previous base | Current base |
-| --- | --- | ---: | ---: |
-| Gladiator | Ultra Crit Damage | +300% | +350% |
-| Battlemage, Spelldancer, Forester, Sovereign | Skill Power | +30 | +25 |
+### Checking the level 10,000 screenshots
+
+**Gladiator** has a base of +350% personal Ultra Crit Damage. The November 2 screenshot shows +984% after applying the account multiplier of 2.8125 and rounding. An earlier transcription recorded +844%, which led to an incorrect estimate of +300%. The corrected screenshot agrees with the current game.
+
+**Battlemage, Spelldancer, Forester and Sovereign** each have +25 personal Skill Power at 10,000 in the installed build. The game uses the same base for the milestone display and combat. Each November screenshot shows +84, consistent with a base of +30 under the recorded multiplier. A base of +25 would display as +70 under those conditions. A 20% tile could reproduce +84 in isolation, but would disagree with 59 of the 64 earlier milestones across the four heroes. All 64 match without the tile.
+
+Earlier and later milestones contribute separately. Spelldancer adds global Skill Power at 15,000 and Battlemage at 20,000. Neither changes the level 10,000 entry. The [Steam update notes](https://steamcommunity.com/app/2897580/allnews/) describe the new levels but do not identify a change to these four entries. The screenshots alone cannot establish when or why the values diverged.
 
 ### Permanent upgrades and rounding
 
