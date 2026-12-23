@@ -2531,6 +2531,42 @@ test('the route groups score-only changes and applies a recommendation outside t
   assert.equal(app.evaluationCalls.at(-1).result.metrics.experience, expected.score);
 });
 
+test('the leveling plan carries a skipped swap into previews and Apply, then shows the gain against the retained team', async () => {
+  const saved=levelingFixture(), panel=saved.focusTeams.experience;
+  Object.assign(saved.settings,{experienceSkills:false,experienceBaseRankXp:100,defaultMilestoneLevel:0});
+  const team=(rank,id)=>[slot('militia',rank),slot(id,500),slot('archer',0,true),slot('ballista',0,true),slot('veteran',0,true)];
+  panel.teams.b=team(30,'wizard');
+  const app=load(saved), results=app.elements.get('xp-plan-results');
+  const stages=[
+    {from:1,to:14,id:'scout'}, {from:15,to:49,id:'wizard'},
+    {from:50,to:499,id:'templar'}, {from:500,to:999,id:'templar'}
+  ];
+  app.engine.experienceRanges=()=>stages;
+  app.engine.suggestExperienceRange=(_seed,settings,_allowed,rank)=>{
+    const {from,to,id}=stages.find(s=>s.from===rank);
+    const lineup=team(rank,id);
+    const result=app.engine.evaluate(lineup,{...settings,experienceStyle:'none',experienceAttacker:'self'});
+    return {from,to,team:lineup,attackerIndex:0,style:'none',score:result.metrics.experience,
+      experiencePlan:result.experiencePlan,attackerComparison:app.engine.compareExperienceAttackers(result)};
+  };
+  await app.click('xp-plan-build');
+  await app.step(); await app.step();
+  assert.match(results.innerHTML,/1–49/);
+  assert.doesNotMatch(results.innerHTML,/Wizard|xp-change-gain/);
+  await app.flush();
+  assert.match(app.elements.get('xp-plan-intro').textContent,/3%/);
+  assert.equal((results.innerHTML.match(/xp-change-gain/g)||[]).length,1);
+  assert.match(results.innerHTML,/Scout → Templar/);
+  assert.match(results.innerHTML,/\+8% XP at 50</);
+  await app.click('xp-plan-results',{xpCompare:'1'});
+  await app.change('xp-plan-results',{xpPreview:'1'},600);
+  assert.match(results.innerHTML,/At rank 50, keeping the previous setup earns/);
+  assert.match(results.innerHTML,/Boss kills at levels 500–999/);
+  assert.match(results.innerHTML,/\+8% XP at 50</);
+  await app.click('xp-plan-results',{xpApply:'0'});
+  assert.deepEqual(app.state().focusTeams.experience.teams.b,team(30,'scout'));
+});
+
 test('fewer lineup changes starts off for existing setups and preserves a custom XP loss limit on export and import', async () => {
   const saved = levelingFixture();
   delete saved.settings.experienceMinimizeChanges;

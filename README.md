@@ -59,9 +59,11 @@ To bring a lineup into the editor as well, open your game save from **Experience
 
 ### Level any hero with fewer swaps
 
-In **Experience → Leveling plan**, choose **Plan levels 1–4,500**. Check **Minimize lineup changes** to minimize hero replacements across the climb. Among plans with the same number of replacements, the planner favors fewer rearrangements. This option starts off.
+In **Experience → Leveling plan**, choose **Plan levels 1–4,500**. Each change shows the XP gain per boss compared with keeping the previous setup at the new rank. Open **Compare payouts** to see both numbers. Automatic rank bonuses count on both sides.
 
-**Max XP loss (%)** defaults to **7**. That keeps at least 93% of the best XP per boss found in **each** level range. **XP loss** shows the actual difference from the best team at the same level. Set the limit anywhere from 0 to 100, or clear the checkbox to see the original recommendations. Both controls update a completed plan immediately.
+The planner swaps heroes only when the new lineup earns **at least 3% more XP** than the current lineup can earn at that rank. It checks again at each unlock. You can still see smaller gains from changing styles, attackers or tiles without replacing a hero.
+
+Check **Minimize lineup changes** to reduce hero swaps further. **Max XP loss (%)** defaults to **7**, keeping at least 93% of the best XP per boss found in each range. **XP loss** measures the difference from that best team. If your limit conflicts with the 3% swap rule, the planner flags the conflict and shows the smallest achievable peak loss. Both controls update a completed plan immediately.
 
 **XP per boss** averages the payouts for Normal, Super only, Ultra only and Divine. Gold, Energy and XP roll Super first, then Ultra on a Super success, then Divine on an Ultra success. Damage begins with an additional Crit roll. At 50% each for Super, Ultra and Divine, the XP outcomes are 50% Normal, 25% Super only, 12.5% Ultra only and 12.5% Divine. Each chance point above 100% adds 5% to that tier’s amount by default. Later successes carry the earlier amount forward. If you capture your in-game totals with a team deployed, Team Lab uses the change from that team when comparing candidates.
 

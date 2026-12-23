@@ -1506,6 +1506,15 @@
     if (loss===0) return '0%';
     return loss<0.01 ? '&lt;0.01%' : number(loss)+'%';
   }
+  function gainLabel(stage) {
+    const gain=stage.xpGain;
+    if (gain===null) return 'XP starts';
+    if (Math.abs(gain)<1e-10) return 'Same XP';
+    return (gain>0?'+':'−')+lossLabel(Math.abs(gain))+' XP';
+  }
+  function gainSummary(stage) {
+    return `At rank ${number(stage.from)}, keeping the previous setup earns ${scoreFormat(stage.previousScore)} XP per boss. This setup earns ${scoreFormat(stage.score)}.`;
+  }
   function renderXpLoss(group) {
     const spans=[];
     for (const stage of group.stages) {
@@ -1537,16 +1546,19 @@
       roadmap.selectRoute ??= ENGINE.prepareExperienceRoute(roadmap.rows,roadmap.settings);
       roadmap.route=roadmap.selectRoute(state.settings.experienceMaxLoss);
     }
-    roadmap.groups=ENGINE.groupExperienceRanges(roadmap.route?.rows ?? roadmap.rows);
+    roadmap.groups=ENGINE.groupExperienceRanges(roadmap.route?.rows ?? roadmap.standard);
   }
   function routeSummary() {
-    const {rows,swaps}=roadmap.route;
-    const original=roadmap.rows.reduce((n,row,i)=>i ? n+rosterDelta(roadmap.rows[i-1].team,row.team).count : 0,0);
+    const {rows,swaps,minimumLoss}=roadmap.route;
+    const original=roadmap.standard.reduce((n,row,i)=>i ? n+rosterDelta(roadmap.standard[i-1].team,row.team).count : 0,0);
     const peak=Math.max(...rows.map(row=>row.xpLoss));
-    return swaps+' hero swap'+(swaps===1?'':'s')+' across the climb · Original plan '+original+
+    const conflict=minimumLoss>state.settings.experienceMaxLoss+1e-10
+      ? `The ${ENGINE.minimumSwapGain}% swap rule requires a higher XP loss limit. Showing the lowest possible loss. ` : '';
+    return conflict+swaps+' hero swap'+(swaps===1?'':'s')+' across the climb · Original plan '+original+
       ' · Highest XP loss '+(peak>0 && peak<0.01?'<0.01%':number(peak)+'%')+' per boss';
   }
   function renderBossComparison(range, index, group, level) {
+    const start=group.stages[0];
     const comparison = range.attackerComparison;
     const rows = comparison.rows;
     const strongest = candidates => candidates.reduce((best, row) => !best || row.score > best.score ? row : best, null);
@@ -1586,6 +1598,7 @@
     return `<tr data-xp-comparison="${index}"><td colspan="${range.bestScore==null ? 6 : 7}" class="xp-compare-panel"><div id="xp-payout-${index}">
       <div class="xp-compare-heading"><h3>Boss kills at levels ${number(range.from)}–${number(range.to)}</h3>
       ${group.stages.length > 1 ? `<label>Compare at level <input data-xp-preview="${index}" type="number" min="${group.from}" max="${group.to}" value="${level}" step="1"></label>` : ''}</div><p>${summary}</p>
+      ${index ? `<p class="xp-loss-detail">${gainSummary(start)} <strong>${gainLabel(start)}</strong></p>` : ''}
       ${range.bestScore==null ? '' : `<p class="xp-loss-detail">XP per boss · This plan ${scoreFormat(range.score)} · Best found ${scoreFormat(range.bestScore)} · XP loss ${lossLabel(range.xpLoss)}</p>`}
       <div class="xp-payout-table" role="region" tabindex="0" aria-label="Payout factors by attacker"><table aria-label="XP received per boss on this lineup"><thead><tr><th scope="col">Payout factor</th>${headers}</tr></thead><tbody>
       ${td('Personal Boss XP', row => `<strong>${factor(row.personalBossFactor)}</strong><span class="subline">${row.bossSources.map(bossSource).join(' · ')}</span>`)}
@@ -1638,7 +1651,7 @@
     const panel = comparison(), key = panel.showTeamB ? 'b' : 'a';
     const leveler = panel.levelingTargets[key], slot = panel.teams[key][leveler];
     $('xp-plan-title').textContent = slot ? byId.get(slot.id).name + ' leveling plan' : 'Leveling plan';
-    $('xp-plan-intro').textContent = `Each row shows when to change combat style, attacker, lineup, or tiles. The plan compares boss kills and Veteran’s Exp Share using Team ${key.toUpperCase()}’s roster and locks.`;
+    $('xp-plan-intro').textContent = `XP gains compare each change with keeping the previous setup at the same rank. The planner swaps heroes only for at least ${ENGINE.minimumSwapGain}% more XP per boss. It uses Team ${key.toUpperCase()}’s roster and locks.`;
     $('xp-veteran-stacks').value = state.settings.experienceVeteranStacks;
     const shareChance = state.settings.experienceSkillPowerMode === 'lineup' ? 'Veteran’s share chance uses each lineup’s Skill Power.'
       : `Veteran’s captured share chance is ${number(state.settings.experienceVeteranShareChance)}% before tiles.`;
@@ -1671,14 +1684,16 @@
       const scores = group.stages.map(stage => stage.score);
       const low = scoreFormat(Math.min(...scores)), high = scoreFormat(Math.max(...scores));
       const payout = low === high ? low : `${low}–${high}`;
-      const replacement = roadmap.route && index ? rosterDelta(groups[index-1].stages.at(-1).team,row.team).label : '';
+      const start = group.stages[0];
+      const gain = index ? `<span class="xp-change-gain" title="${gainSummary(start)}">${gainLabel(start)} at ${number(group.from)}</span>` : '';
+      const replacement = index ? rosterDelta(groups[index-1].stages.at(-1).team,start.team).label : '';
       const changes = group.changes.map(key => {
-        if (key!=='lineup' || !roadmap.route) return changeNames[key];
+        if (key!=='lineup') return changeNames[key];
         return replacement ? esc(replacement) : 'Support setup';
       }).join(' · ');
       const name = i => esc(byId.get(row.team[i].id).name);
       const lineup = row.team.map((member, i) => `<li><strong>${name(i)}</strong>${member.id === row.team[leveler].id ? ' · leveler' : ''}${i === row.attackerIndex ? ' · attacker' : ''}<span>${tileNames[member.tile]} tile${member.id === row.team[leveler].id ? '' : ' · ' + esc((member.combatStyle || 'grandMaster') === 'grandMaster' && !state.settings.grandMaster ? 'No style' : supportStyleNames[member.combatStyle || 'grandMaster'])}</span></li>`).join('');
-      return `<tr role="row"${current ? ' class="xp-current" aria-current="step"' : ''}><th role="rowheader" scope="row"><span class="xp-range-label" aria-hidden="true">Levels </span>${number(group.from)}–${number(group.to)}${changes ? `<span class="subline">Changed · ${changes}</span>` : ''}</th>
+      return `<tr role="row"${current ? ' class="xp-current" aria-current="step"' : ''}><th role="rowheader" scope="row"><span class="xp-range-label" aria-hidden="true">Levels </span>${number(group.from)}–${number(group.to)}${changes ? `<span class="subline">Changed · ${changes}</span>` : ''}${gain}</th>
         <td><span class="xp-range-label" aria-hidden="true">Leveler style</span>${esc(styleName(row.style))}</td><td><span class="xp-range-label" aria-hidden="true">Boss attacker</span>${name(row.attackerIndex)}<span class="subline">${(row.experiencePlan.shared ?? (row.attackerIndex !== leveler)) ? 'Via Veteran’s Exp Share' : 'Leveler attacks'}</span></td>
         <td class="numeric"><span class="xp-range-label" aria-hidden="true">XP / boss</span>${payout}<button class="text-button xp-compare-button" data-xp-compare="${index}" aria-expanded="${expanded}"${expanded ? ` aria-controls="xp-payout-${index}"` : ''}>Compare payouts</button></td>${roadmap.route ? renderXpLoss(group) : ''}<td><details data-range="${group.from}" ${openLineups.has(group.from) ? 'open' : ''}><summary>View lineup</summary><ol>${lineup}</ol></details></td>
         <td><button class="button ghost small" data-xp-apply="${index}" aria-label="Use levels ${group.from} to ${group.to} lineup for Team ${key.toUpperCase()}">Use in ${key.toUpperCase()}</button></td></tr>${expanded ? renderBossComparison(row, index, group, level) : ''}`;
@@ -1693,14 +1708,15 @@
     const panel = comparison(), key = panel.showTeamB ? 'b' : 'a';
     const team = panel.teams[key].map(slot => ({...slot})), settings = teamSettings(key);
     const allowed = [...state.allowed], ranges = ENGINE.experienceRanges(team, settings);
-    const active = {rows: [], groups: [], settings, total: ranges.length, running: true};
+    const active = {rows: [], standard: [], groups: [], settings, total: ranges.length, running: true};
     roadmap = active;
     renderRoadmap();
     function receive(message) {
       if (roadmap !== active) return;
       if (message.row) {
         active.rows.push(message.row);
-        active.groups = ENGINE.groupExperienceRanges(active.rows);
+        active.standard.push(ENGINE.experiencePlanStep(active.standard.at(-1), message.row, settings));
+        active.groups = ENGINE.groupExperienceRanges(active.standard);
       }
       if (message.error || active.rows.length === active.total) {
         active.error = message.error || '';

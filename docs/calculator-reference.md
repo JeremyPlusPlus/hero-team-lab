@@ -177,6 +177,12 @@ The Immortal applies log₁₀ to each hit’s real damage, with the highest cri
 
 ## Experience leveling from 1 to 4,500
 
+Each change in the leveling plan shows **100 × (new XP per boss ÷ previous setup’s XP per boss − 1)**. Both scores use the first rank of the new row. The previous setup keeps its attacker, combat style, support heroes and tiles. All copies of the leveling hero advance together. **Compare payouts** shows these two scores even when the preview is set later in the range.
+
+Replacing a hero, including a duplicate, requires at least **3%** more XP per boss before rounding. The planner first checks how much the retained lineup can earn with its existing tiles and the best available attacker and leveler style. A style unlock alone cannot justify a hero swap. At each new unlock it compares against the last lineup kept, including after a skipped swap. Style, attacker and tile changes on the same roster can appear below 3%.
+
+**Minimize lineup changes** uses the same swap rule when choosing a path through the candidate lineups. Its **XP loss** is relative to the best XP per boss found at each rank. If no path meets the requested loss limit, the planner reports the conflict and uses the lowest possible maximum loss among those paths.
+
 In **Experience**, pick the hero to level for Team A or Team B. A newly selected hero starts at level 1 with no combat style. All deployed copies of that hero share its current level and combat style; two copies leave at most eight Grand Masters on a full team, and three leave at most seven; support heroes can use other styles. Enter its actual level if the climb is already underway. An existing teammate can become the leveler, or a new hero can fill a free slot or replace the last unlocked slot. Switching targets restores all former leveler copies to the saved support level. Choosing another copy of the same hero preserves its progression and style. The bulk level control sets support levels on both XP teams.
 
 With Snow Fort enabled, the **XP +20%** tile multiplies its occupant’s kill reward by **1.20**. Veteran’s Exp Share passes that boosted reward to each eligible hero. For example, with guaranteed sharing, a 100 XP kill by a hero on the tile gives the leveling hero 120 XP. A leveling hero standing on the tile receives 100 XP when a teammate makes the same kill off the tile. Any one Experience slot can hold the tile, including a maxed attacker or a duplicate.

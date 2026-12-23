@@ -102,6 +102,7 @@
 .xp-roadmap table { min-width: 680px; width: 100%; }
 .xp-roadmap th[scope=row] { background: transparent; position: static; font-size: 12px; font-weight: 600; letter-spacing: 0; color: var(--text); text-transform: none; }
 .xp-roadmap th[scope=row] .subline { display: block; margin-top: 2px; color: var(--muted); font-size: 10px; font-weight: 400; white-space: normal; }
+.xp-change-gain { display: block; margin-top: 4px; color: var(--teal); font-variant-numeric: tabular-nums; white-space: normal; }
 .xp-roadmap td, .xp-roadmap th { vertical-align: top; }
 .xp-roadmap .xp-current { background: #192923; }
 .xp-roadmap .xp-current th[scope=row] { border-left: 2px solid var(--teal); }

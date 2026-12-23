@@ -111,6 +111,7 @@
 .xp-roadmap table { min-width: 680px; width: 100%; }
 .xp-roadmap th[scope=row] { background: transparent; position: static; font-size: 12px; font-weight: 600; letter-spacing: 0; color: var(--text); text-transform: none; }
 .xp-roadmap th[scope=row] .subline { display: block; margin-top: 2px; color: var(--muted); font-size: 10px; font-weight: 400; white-space: normal; }
+.xp-change-gain { display: block; margin-top: 4px; color: var(--teal); font-variant-numeric: tabular-nums; white-space: normal; }
 .xp-roadmap td, .xp-roadmap th { vertical-align: top; }
 .xp-roadmap .xp-current { background: #192923; }
 .xp-roadmap .xp-current th[scope=row] { border-left: 2px solid var(--teal); }
@@ -1347,7 +1348,7 @@
           <div class="xp-route-settings">
             <label class="check-label"><input id="xp-minimize-changes" type="checkbox" aria-describedby="xp-route-help">Minimize lineup changes</label>
             <label class="xp-loss-limit">Max XP loss (%) <input id="xp-max-loss" type="number" min="0" max="100" step="any" value="7" disabled aria-describedby="xp-route-help"></label>
-            <p id="xp-route-help">Keep heroes across levels when possible. The limit applies to XP per boss in each range versus the best team found at that level.</p>
+            <p id="xp-route-help">Style, attacker and tile changes can still appear below 3%. To reduce swaps further, choose how much XP per boss you can give up compared with the best team found at each rank.</p>
           </div>
           <div class="xp-plan-settings"><label>XP account context <select id="xp-reference-mode"><option value="reference">Recorded team totals</option><option id="xp-baseline-option" value="manual">Manual pre-team baseline</option></select></label><label id="xp-rank-base-field">Base Rank XP before team bonuses <input id="xp-rank-base" type="text" value="100" aria-describedby="xp-plan-assumptions"></label><label>Veteran mastery kill stacks <input id="xp-veteran-stacks" type="number" min="0" max="100" step="1" value="100"></label><span id="xp-plan-assumptions">Exp Share is active and all heroes are in range. On a successful share, each hero receives the attacker’s kill reward, including the XP tile bonus if the attacker occupies it.</span></div>
           <p id="xp-imported-baseline" class="hint" hidden></p>
@@ -5060,6 +5061,41 @@ window.HERO_DATA = {"meta":{"sourceURL":"https://docs.google.com/spreadsheets/d/
     const plan=result.experiencePlan;
     return {...result,...stage,style:plan.styleId,attackerIndex:plan.attackerIndex};
   }
+  // A swap must beat the retained heroes at this rank, including styles and
+  // attackers they can already use. Test before rounding for display.
+  const minimumSwapGain=3;
+  function worthSwapping(proposed,kept) {
+    return proposed>kept && proposed/kept >= 1+minimumSwapGain/100-1e-12;
+  }
+  function teamAtRank(previous,rank) {
+    const team=copyTeam(previous.team), target=previous.experiencePlan.levelerIndex;
+    team[target].level=rank;
+    return syncLevelingCopies(team,target);
+  }
+  // The displayed gain covers every action shown, including changes of
+  // attacker and style. Automatic rank unlocks apply to both payouts.
+  function withExperienceGain(previous,row,settings) {
+    if (!previous) return row;
+    const kept=teamAtRank(previous,row.from);
+    const previousScore=evaluate(kept,{...settings,experienceStyle:previous.style,
+      experienceAttacker:previous.attackerIndex},true).metrics.experience;
+    const xpGain=previousScore>0 ? 100*(row.score/previousScore-1) : row.score>0 ? null : 0;
+    return {...row,previousScore,xpGain};
+  }
+  function experiencePlanStep(previous,proposed,settings) {
+    if (!previous) return proposed;
+    let row=proposed;
+    const before=countsFor(previous.team), after=countsFor(proposed.team);
+    if (proposed.team.length!==previous.team.length || Object.keys(after).some(id=>before[id]!==after[id])) {
+      const kept=teamAtRank(previous,proposed.from);
+      const result=suggestionResult(kept,{...settings,experienceStyle:'auto',experienceAttacker:'best'},
+        'experience',proposed.evaluated,proposed.skillMethod);
+      if (!worthSwapping(proposed.score,result.score)) {
+        row={...result,from:proposed.from,to:proposed.to,style:result.experiencePlan.styleId};
+      }
+    }
+    return withExperienceGain(previous,row,settings);
+  }
   // Re-score the ordinary planner's legal teams at every unlock. A good
   // late-game roster can work earlier too, with a different killer or style.
   function prepareExperienceRoute(stages, settings) {
@@ -5103,6 +5139,19 @@ window.HERO_DATA = {"meta":{"sourceURL":"https://docs.google.com/spreadsheets/d/
     const transitions=teams.map(before=>teams.map(after=>({
       swaps:unmatched(before,after,slot=>slot.id),moves:unmatched(before,after,placement)
     })));
+    // Build legal transitions once. A very tight loss budget can conflict
+    // with the swap floor. Find the smallest feasible peak loss for the UI.
+    let peaks=teams.map(()=>0);
+    for (const [i,{options}] of candidates.entries()) {
+      peaks=options.map(option=>{
+        if (!i) return option.loss;
+        option.allowedFrom=options.map(before=>!transitions[before.index][option.index].swaps ||
+          worthSwapping(option.score,before.score));
+        const reachable=peaks.filter((_,j)=>option.allowedFrom[j]);
+        return Math.max(option.loss,Math.min(...reachable));
+      });
+    }
+    const minimumLoss=Math.min(...peaks);
     function preferable(a,b) {
       if (!b) return true;
       if (a.swaps!==b.swaps) return a.swaps<b.swaps;
@@ -5112,7 +5161,7 @@ window.HERO_DATA = {"meta":{"sourceURL":"https://docs.google.com/spreadsheets/d/
     // Dynamic programming keeps the cheapest path to each ending setup.
     // Only use level-weighted XP loss to break ties after swaps and moves.
     return function routeForLimit(maxLoss) {
-      const limit=Number.isFinite(maxLoss)?Math.min(100,Math.max(0,maxLoss)):0;
+      const limit=Math.max(minimumLoss,Number.isFinite(maxLoss)?Math.min(100,Math.max(0,maxLoss)):0);
       let paths=[{option:null,swaps:0,moves:0,loss:0}];
       for (const {from,to,options} of candidates) {
         const next=[];
@@ -5121,13 +5170,14 @@ window.HERO_DATA = {"meta":{"sourceURL":"https://docs.google.com/spreadsheets/d/
           let best;
           for (const prev of paths) {
             const before=prev.option;
+            if (before && !option.allowedFrom[before.index]) continue;
             const change=before && transitions[before.index][option.index];
             const path={option,prev,swaps:prev.swaps+(change?.swaps??0),
               moves:prev.moves+(change?.moves??0)+(before && before.attacker!==option.attacker?1:0),
               loss:prev.loss+option.loss*(to-from+1)};
             if (preferable(path,best)) best=path;
           }
-          next.push(best);
+          if (best) next.push(best);
         }
         paths=next;
       }
@@ -5150,9 +5200,10 @@ window.HERO_DATA = {"meta":{"sourceURL":"https://docs.google.com/spreadsheets/d/
               trial.experiencePlan.styleId===result.experiencePlan.styleId &&
               aligned[trial.attackerIndex].id===option.attacker) result=trial;
         }
-        rows.push({...result,from,to,style:result.experiencePlan.styleId,bestScore,xpLoss:option.loss});
+        const row={...result,from,to,style:result.experiencePlan.styleId,bestScore,xpLoss:option.loss};
+        rows.push(withExperienceGain(rows.at(-1),row,s));
       }
-      return {rows,swaps};
+      return {rows,swaps,minimumLoss};
     };
   }
   function alignExperienceSlots(previous,team,target) {
@@ -5214,7 +5265,7 @@ window.HERO_DATA = {"meta":{"sourceURL":"https://docs.google.com/spreadsheets/d/
     }
     return groups;
   }
-  root.HeroEngine = {availableHeroIds,heroCopyLimit,evaluate,experienceRollPayout,rankMilestoneSupport,rankExperienceLevelers,createExperienceClimb,rankExperienceClimb,experienceRankThreshold,normalizeHeroAscensionCounts:normalizeHeroIntegerMap,xpRankingReference,damageRankingReference,optimizeTeam,optimizePlacements,optimizeExperienceSupportStyles,experienceRanges,suggestExperienceRange,prepareExperienceRoute,groupExperienceRanges,experienceStyles,experienceTierLevels,experienceSkillsFor,compareExperienceAttackers,compareExperienceAttackerTiles,compareExperienceLevelerTiles:compareExperienceAttackerTiles,normalizeExperienceReference,captureExperienceReference,defaultExperienceReference,upgradeExperienceReference,normalizeDamageCritAmounts,normalizeDamageCritRanks,heroCritChances,normalizeAccountExperience,normalizeAccountMapTiles,normalizeGoldGameProfile,normalizeExperienceSkillPowerProfile,normalizeChanceReference,defaultChanceReferences,captureChanceReference,chanceDetailsFor,compareGoldAttackerTiles,compareDamageAttackerTiles,damageSkillDefinitions,damageSupportDefinitions,statMode,canonicalType,teamSynergyCheck,synergyActive,synergyPartnersNeeded,cleanTeam,settingsFor,normalizeHeroAscensions,ascensionLevelCaps,ascensionFactors,makeScorer,defaults,merge,styleFor,mapFor,scalesFor,tierScale,milestoneValue,synergyValue,chances,normalizeAccountEnergy,damageSkillFor,damageSupportFor,tagFocuses,effectiveSkillPower};
+  root.HeroEngine = {availableHeroIds,heroCopyLimit,evaluate,experienceRollPayout,rankMilestoneSupport,rankExperienceLevelers,createExperienceClimb,rankExperienceClimb,experienceRankThreshold,normalizeHeroAscensionCounts:normalizeHeroIntegerMap,xpRankingReference,damageRankingReference,optimizeTeam,optimizePlacements,optimizeExperienceSupportStyles,experienceRanges,suggestExperienceRange,experiencePlanStep,minimumSwapGain,prepareExperienceRoute,groupExperienceRanges,experienceStyles,experienceTierLevels,experienceSkillsFor,compareExperienceAttackers,compareExperienceAttackerTiles,compareExperienceLevelerTiles:compareExperienceAttackerTiles,normalizeExperienceReference,captureExperienceReference,defaultExperienceReference,upgradeExperienceReference,normalizeDamageCritAmounts,normalizeDamageCritRanks,heroCritChances,normalizeAccountExperience,normalizeAccountMapTiles,normalizeGoldGameProfile,normalizeExperienceSkillPowerProfile,normalizeChanceReference,defaultChanceReferences,captureChanceReference,chanceDetailsFor,compareGoldAttackerTiles,compareDamageAttackerTiles,damageSkillDefinitions,damageSupportDefinitions,statMode,canonicalType,teamSynergyCheck,synergyActive,synergyPartnersNeeded,cleanTeam,settingsFor,normalizeHeroAscensions,ascensionLevelCaps,ascensionFactors,makeScorer,defaults,merge,styleFor,mapFor,scalesFor,tierScale,milestoneValue,synergyValue,chances,normalizeAccountEnergy,damageSkillFor,damageSupportFor,tagFocuses,effectiveSkillPower};
 })(typeof window !== 'undefined' ? window : globalThis);
 
 </script>
@@ -7749,6 +7800,15 @@ window.MILESTONE_REVIEW = {"status":"active-calibrated","expectedHeroes":60,"cap
     if (loss===0) return '0%';
     return loss<0.01 ? '&lt;0.01%' : number(loss)+'%';
   }
+  function gainLabel(stage) {
+    const gain=stage.xpGain;
+    if (gain===null) return 'XP starts';
+    if (Math.abs(gain)<1e-10) return 'Same XP';
+    return (gain>0?'+':'−')+lossLabel(Math.abs(gain))+' XP';
+  }
+  function gainSummary(stage) {
+    return `At rank ${number(stage.from)}, keeping the previous setup earns ${scoreFormat(stage.previousScore)} XP per boss. This setup earns ${scoreFormat(stage.score)}.`;
+  }
   function renderXpLoss(group) {
     const spans=[];
     for (const stage of group.stages) {
@@ -7780,16 +7840,19 @@ window.MILESTONE_REVIEW = {"status":"active-calibrated","expectedHeroes":60,"cap
       roadmap.selectRoute ??= ENGINE.prepareExperienceRoute(roadmap.rows,roadmap.settings);
       roadmap.route=roadmap.selectRoute(state.settings.experienceMaxLoss);
     }
-    roadmap.groups=ENGINE.groupExperienceRanges(roadmap.route?.rows ?? roadmap.rows);
+    roadmap.groups=ENGINE.groupExperienceRanges(roadmap.route?.rows ?? roadmap.standard);
   }
   function routeSummary() {
-    const {rows,swaps}=roadmap.route;
-    const original=roadmap.rows.reduce((n,row,i)=>i ? n+rosterDelta(roadmap.rows[i-1].team,row.team).count : 0,0);
+    const {rows,swaps,minimumLoss}=roadmap.route;
+    const original=roadmap.standard.reduce((n,row,i)=>i ? n+rosterDelta(roadmap.standard[i-1].team,row.team).count : 0,0);
     const peak=Math.max(...rows.map(row=>row.xpLoss));
-    return swaps+' hero swap'+(swaps===1?'':'s')+' across the climb · Original plan '+original+
+    const conflict=minimumLoss>state.settings.experienceMaxLoss+1e-10
+      ? `The ${ENGINE.minimumSwapGain}% swap rule requires a higher XP loss limit. Showing the lowest possible loss. ` : '';
+    return conflict+swaps+' hero swap'+(swaps===1?'':'s')+' across the climb · Original plan '+original+
       ' · Highest XP loss '+(peak>0 && peak<0.01?'<0.01%':number(peak)+'%')+' per boss';
   }
   function renderBossComparison(range, index, group, level) {
+    const start=group.stages[0];
     const comparison = range.attackerComparison;
     const rows = comparison.rows;
     const strongest = candidates => candidates.reduce((best, row) => !best || row.score > best.score ? row : best, null);
@@ -7829,6 +7892,7 @@ window.MILESTONE_REVIEW = {"status":"active-calibrated","expectedHeroes":60,"cap
     return `<tr data-xp-comparison="${index}"><td colspan="${range.bestScore==null ? 6 : 7}" class="xp-compare-panel"><div id="xp-payout-${index}">
       <div class="xp-compare-heading"><h3>Boss kills at levels ${number(range.from)}–${number(range.to)}</h3>
       ${group.stages.length > 1 ? `<label>Compare at level <input data-xp-preview="${index}" type="number" min="${group.from}" max="${group.to}" value="${level}" step="1"></label>` : ''}</div><p>${summary}</p>
+      ${index ? `<p class="xp-loss-detail">${gainSummary(start)} <strong>${gainLabel(start)}</strong></p>` : ''}
       ${range.bestScore==null ? '' : `<p class="xp-loss-detail">XP per boss · This plan ${scoreFormat(range.score)} · Best found ${scoreFormat(range.bestScore)} · XP loss ${lossLabel(range.xpLoss)}</p>`}
       <div class="xp-payout-table" role="region" tabindex="0" aria-label="Payout factors by attacker"><table aria-label="XP received per boss on this lineup"><thead><tr><th scope="col">Payout factor</th>${headers}</tr></thead><tbody>
       ${td('Personal Boss XP', row => `<strong>${factor(row.personalBossFactor)}</strong><span class="subline">${row.bossSources.map(bossSource).join(' · ')}</span>`)}
@@ -7881,7 +7945,7 @@ window.MILESTONE_REVIEW = {"status":"active-calibrated","expectedHeroes":60,"cap
     const panel = comparison(), key = panel.showTeamB ? 'b' : 'a';
     const leveler = panel.levelingTargets[key], slot = panel.teams[key][leveler];
     $('xp-plan-title').textContent = slot ? byId.get(slot.id).name + ' leveling plan' : 'Leveling plan';
-    $('xp-plan-intro').textContent = `Each row shows when to change combat style, attacker, lineup, or tiles. The plan compares boss kills and Veteran’s Exp Share using Team ${key.toUpperCase()}’s roster and locks.`;
+    $('xp-plan-intro').textContent = `XP gains compare each change with keeping the previous setup at the same rank. The planner swaps heroes only for at least ${ENGINE.minimumSwapGain}% more XP per boss. It uses Team ${key.toUpperCase()}’s roster and locks.`;
     $('xp-veteran-stacks').value = state.settings.experienceVeteranStacks;
     const shareChance = state.settings.experienceSkillPowerMode === 'lineup' ? 'Veteran’s share chance uses each lineup’s Skill Power.'
       : `Veteran’s captured share chance is ${number(state.settings.experienceVeteranShareChance)}% before tiles.`;
@@ -7914,14 +7978,16 @@ window.MILESTONE_REVIEW = {"status":"active-calibrated","expectedHeroes":60,"cap
       const scores = group.stages.map(stage => stage.score);
       const low = scoreFormat(Math.min(...scores)), high = scoreFormat(Math.max(...scores));
       const payout = low === high ? low : `${low}–${high}`;
-      const replacement = roadmap.route && index ? rosterDelta(groups[index-1].stages.at(-1).team,row.team).label : '';
+      const start = group.stages[0];
+      const gain = index ? `<span class="xp-change-gain" title="${gainSummary(start)}">${gainLabel(start)} at ${number(group.from)}</span>` : '';
+      const replacement = index ? rosterDelta(groups[index-1].stages.at(-1).team,start.team).label : '';
       const changes = group.changes.map(key => {
-        if (key!=='lineup' || !roadmap.route) return changeNames[key];
+        if (key!=='lineup') return changeNames[key];
         return replacement ? esc(replacement) : 'Support setup';
       }).join(' · ');
       const name = i => esc(byId.get(row.team[i].id).name);
       const lineup = row.team.map((member, i) => `<li><strong>${name(i)}</strong>${member.id === row.team[leveler].id ? ' · leveler' : ''}${i === row.attackerIndex ? ' · attacker' : ''}<span>${tileNames[member.tile]} tile${member.id === row.team[leveler].id ? '' : ' · ' + esc((member.combatStyle || 'grandMaster') === 'grandMaster' && !state.settings.grandMaster ? 'No style' : supportStyleNames[member.combatStyle || 'grandMaster'])}</span></li>`).join('');
-      return `<tr role="row"${current ? ' class="xp-current" aria-current="step"' : ''}><th role="rowheader" scope="row"><span class="xp-range-label" aria-hidden="true">Levels </span>${number(group.from)}–${number(group.to)}${changes ? `<span class="subline">Changed · ${changes}</span>` : ''}</th>
+      return `<tr role="row"${current ? ' class="xp-current" aria-current="step"' : ''}><th role="rowheader" scope="row"><span class="xp-range-label" aria-hidden="true">Levels </span>${number(group.from)}–${number(group.to)}${changes ? `<span class="subline">Changed · ${changes}</span>` : ''}${gain}</th>
         <td><span class="xp-range-label" aria-hidden="true">Leveler style</span>${esc(styleName(row.style))}</td><td><span class="xp-range-label" aria-hidden="true">Boss attacker</span>${name(row.attackerIndex)}<span class="subline">${(row.experiencePlan.shared ?? (row.attackerIndex !== leveler)) ? 'Via Veteran’s Exp Share' : 'Leveler attacks'}</span></td>
         <td class="numeric"><span class="xp-range-label" aria-hidden="true">XP / boss</span>${payout}<button class="text-button xp-compare-button" data-xp-compare="${index}" aria-expanded="${expanded}"${expanded ? ` aria-controls="xp-payout-${index}"` : ''}>Compare payouts</button></td>${roadmap.route ? renderXpLoss(group) : ''}<td><details data-range="${group.from}" ${openLineups.has(group.from) ? 'open' : ''}><summary>View lineup</summary><ol>${lineup}</ol></details></td>
         <td><button class="button ghost small" data-xp-apply="${index}" aria-label="Use levels ${group.from} to ${group.to} lineup for Team ${key.toUpperCase()}">Use in ${key.toUpperCase()}</button></td></tr>${expanded ? renderBossComparison(row, index, group, level) : ''}`;
@@ -7936,14 +8002,15 @@ window.MILESTONE_REVIEW = {"status":"active-calibrated","expectedHeroes":60,"cap
     const panel = comparison(), key = panel.showTeamB ? 'b' : 'a';
     const team = panel.teams[key].map(slot => ({...slot})), settings = teamSettings(key);
     const allowed = [...state.allowed], ranges = ENGINE.experienceRanges(team, settings);
-    const active = {rows: [], groups: [], settings, total: ranges.length, running: true};
+    const active = {rows: [], standard: [], groups: [], settings, total: ranges.length, running: true};
     roadmap = active;
     renderRoadmap();
     function receive(message) {
       if (roadmap !== active) return;
       if (message.row) {
         active.rows.push(message.row);
-        active.groups = ENGINE.groupExperienceRanges(active.rows);
+        active.standard.push(ENGINE.experiencePlanStep(active.standard.at(-1), message.row, settings));
+        active.groups = ENGINE.groupExperienceRanges(active.standard);
       }
       if (message.error || active.rows.length === active.total) {
         active.error = message.error || '';
