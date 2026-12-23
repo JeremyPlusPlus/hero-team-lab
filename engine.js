@@ -115,7 +115,7 @@
     requirementReduction: 0, damageHero: null, goldHero: null, experienceHero: null, experienceVeteranStacks: 100, experienceBaseRankXp: 100, milestoneRunLevel: 10000, experienceSupportLevel: 10000, experienceReference: null, chanceReferences: null, requiredHeroes: [], ultraExpMode: 'exclude', grandMaster: true, grandMasterStacking: 'multiply', synergyGrandMasterStacking: 'multiply',
     experienceOptimizeSupportStyles:false, experienceTile:20, experienceMilestoneTilePercent:20, experienceSynergyTilePercent:10,
     experienceSkills:true, experienceSkillPowerMode:null, experienceSkillPowerProfile:null, experienceSkillPowerSpell:false, accountExperience:null,
-    heroAscensionCounts:{}, experienceArcherBonus:13240, experienceArcherMasteryPerWave:0.65, experienceWave:75000, experienceArcherCoverage:100,
+    heroAscensionCounts:{}, experienceArcherBonus:13240, experienceArcherMasteryPerWave:0.65, experienceWave:85000, experienceArcherCoverage:100,
     experienceBallistaBonus:3865, experienceBallistaMasteryPerStack:6.5, experienceBallistaStacks:100,
     experienceVeteranSuperChance:149.2, experienceVeteranShareChance:365.5, experienceVeteranSuperAmountPerStack:16.26,
     accountSynergyBoosts: true, tournamentMilestoneBonus: 15, prestigeSynergyBonus: 10, accountEnergy: null, tier12Scale: 6.25, tier34Scale: 2.5,
@@ -164,7 +164,7 @@
   }
   const supportStyleIds=['grandMaster','tycoon','magnate'];
   function usesPermanentXpRanks(s) {
-    return s.experienceLevelerRank!=null || !!s.accountExperience;
+    return s.experienceLevelerRank!=null || !!s.accountExperience || s.accountClimb===true;
   }
   function xpPermanentRank(slot,levelerId,s,levelerRank) {
     if (slot.id===levelerId) return s.experienceLevelerRank ?? levelerRank ?? slot.level;
@@ -508,7 +508,7 @@
     if (s.experienceLevelerRank!=null && (!Number.isInteger(s.experienceLevelerRank) || s.experienceLevelerRank<1)) {
       throw new Error('Choose a positive permanent rank for the leveling hero.');
     }
-    if (s.accountExperience || s.experienceLevelerRank!=null) {
+    if (usesPermanentXpRanks(s)) {
       s.heroRanks=normalizeHeroIntegerMap(s.heroRanks);
       s.experienceMasteryCompletions=Object.fromEntries(Object.entries(normalizeHeroIntegerMap(s.experienceMasteryCompletions))
         .map(([id,count])=>[id,Math.min(10,count)]));
@@ -1303,11 +1303,13 @@
     return captured+perPower*tileLevels;
   }
   // Wave mastery scales the whole Archer mark and uses account Mastery Power.
+  function archerWaveFactor(s,masteryFraction) {
+    return 1+s.experienceWave*s.experienceArcherMasteryPerWave*masteryFraction/100;
+  }
   function archerMarkedRewardBonus(s,activePercent,masteryFraction) {
     if (!activePercent || !s.experienceArcherCoverage) return 0;
     const activeFactor=1+activePercent/100;
-    const waveFactor=1+s.experienceWave*s.experienceArcherMasteryPerWave*masteryFraction/100;
-    return (activeFactor*waveFactor-1)*s.experienceArcherCoverage;
+    return (activeFactor*archerWaveFactor(s,masteryFraction)-1)*s.experienceArcherCoverage;
   }
   function experienceSkillsFor(rawTeam,settings={}) {
     const s=settingsFor(settings);
@@ -1505,7 +1507,7 @@
       allGrandMasters?null:levelerStyle,allGrandMasters?0:levelerCount,allGrandMasters?{}:supportContext?.counts,styleOrder), map=mapFor(s);
     const slotScales=team.map(slot=>scalesFor(slot,style,map,s,true));
     const tier = leveler === null ? s.maxTier : levelerTier(s.experienceLevelerRank ?? team[leveler].level,s.maxTier);
-    const permanentCounts=s.accountExperience || (leveler!==null && s.experienceLevelerRank!=null) ? xpEligibleCounts(team,levelerId,s) : null;
+    const permanentCounts=usesPermanentXpRanks(s) ? xpEligibleCounts(team,levelerId,s) : null;
     const upperTierCounts = {...rosterCounts};
     if (leveler !== null) upperTierCounts[levelerId] = 0;
     const global = {synergy: {}, milestone: {}, style: {}, map:{}, placement:{}, skill:{}, ascension:{}, rank:{}, total: {}};
@@ -2722,14 +2724,20 @@
     const withoutCandidate={...countsFor(team),[id]:0};
     const otherRanks=usesPermanentXpRanks(s) ? xpEligibleCounts(team.filter(slot=>slot.id!==id),id,s) : null;
     const skillOwners=new Set(result.experienceSkills.skills.map(skill=>skill.ownerIndex));
-    const synergies=result.effects.filter(e=>e.kind==='synergy' && (e.xpSkillPower!==undefined
+    const affectsXp=e=>e.xpSkillPower!==undefined
       ? skillOwners.size>0 && (e.global||skillOwners.has(e.ownerIndex))
-      : xpChannel(e.type)>=0 && (e.global || e.ownerIndex===plan.attackerIndex))).map(e=>({
+      : xpChannel(e.type)>=0 && (e.global || e.ownerIndex===plan.attackerIndex);
+    const milestones=result.effects.filter(e=>e.kind==='milestone' && e.ownerId===id && affectsXp(e))
+      .map(({ownerIndex,level,type,global,unit,baseValue,value})=>({ownerIndex,level,type,global,unit,baseValue,value}));
+    const synergies=result.effects.filter(e=>e.kind==='synergy' && affectsXp(e)).map(e=>({
         ownerId:e.ownerId,ownerIndex:e.ownerIndex,tier:e.tier,type:e.type,value:e.xpSkillPower??e.value,global:e.global,
         requires:e.requires.slice(),candidateOwned:e.ownerId===id,
         candidateEnabled:e.ownerId!==id && !synergyActive(e.ownerId,e,otherRanks?.[e.tier-1] ?? withoutCandidate,s)
       }));
-    return {score:plan.score,team,levelerIndex:index,levelerTile:team[index].tile,changedSlot,
+    const skill=result.experienceSkills.skills.find(skill=>skill.id===id);
+    const mastery=skill ? {fraction:xpMasteryFraction(team,skill.ownerIndex,s)} : null;
+    if (mastery && id==='archer' && skill.effects[0].value>0) mastery.waveFactor=archerWaveFactor(s,mastery.fraction);
+    return {score:plan.score,team,levelerIndex:index,levelerTile:team[index].tile,changedSlot,milestones,mastery,
       attackerIndex:plan.attackerIndex,attackerId:attacker.id,attackerTile:attacker.tile,
       styleId:plan.styleId,supportStyles:plan.supportStyles,shared:plan.shared,shareChance:plan.shareChance,
       recipientCopies:plan.recipientCopies,recipientFactor:plan.recipientFactor,killScore:plan.killScore,synergies};
@@ -2874,6 +2882,10 @@
     if (!['suggest','permanent'].includes(levelMode)) throw new Error('Choose Suggest team levels or permanent ranks for the climb.');
     const scope=options.scope ?? 'team', account=scope==='account';
     if (!account && scope!=='team') throw new Error('Choose an account or team XP climb.');
+    const standard=options.costMode==='standard';
+    if (standard && (!account || options.levelCosts!=null || options.costForLevel!=null)) {
+      throw new Error('The standard comparison uses the shared account climb and its post-ascension XP costs.');
+    }
     const addedHeroLevel=options.addedHeroLevel ?? settings.milestoneRunLevel ?? defaults.milestoneRunLevel;
     if (!Number.isInteger(addedHeroLevel)||addedHeroLevel<1||addedHeroLevel>1e6) throw new Error('Choose an added hero level between 1 and 1,000,000.');
     const required=[...new Set([...(settings.requiredHeroes||[]),...['archer','ballista','veteran'].filter(id=>heroMap.has(id))])];
@@ -2881,10 +2893,15 @@
       required.sort();
       for (const id of required) if (!heroMap.has(id)) throw new Error(`Unknown required hero: ${String(id)}.`);
     }
-    const accountRoles=account ? {experienceLeveler:0,experienceHero:'best',experienceAttacker:'best',
+    // Account climbs always restore skills by rank, even with no save and
+    // when the candidate's bought level is explicitly set to follow rank.
+    const accountRoles=account ? {accountClimb:true,experienceLeveler:0,experienceHero:'best',experienceAttacker:'best',
       experienceStyle:'auto',experienceOptimizeSupportStyles:true,experienceSupportLevel:addedHeroLevel} : {};
     const from=account?1500:1, to=4500, {levelCosts,costForLevel}=options;
     const s=settingsFor({...settings,...accountRoles,requiredHeroes:required,experienceLevelerRank:levelMode==='permanent'?from:null});
+    // A recently reset support should not change how fast every other hero
+    // ranks. The candidate still uses the rank at the start of each range.
+    if (standard) s.heroRanks=Object.fromEntries(DATA.heroes.map(hero=>[hero.id,to]));
     // A full curve can be shared with the team planner. A local cost table
     // starts at the account study's first rank instead.
     const costTableStart=levelCosts?.length===to-1?1:from;
@@ -2906,7 +2923,7 @@
     const eligible=new Set(availableHeroIds([...allowedIds,...required,...baseTeam.map(slot=>slot.id)],s,[...required,...Object.keys(fixed)],fixed));
     const candidates=DATA.heroes.filter(hero=>eligible.has(hero.id)), candidateIds=candidates.map(hero=>hero.id);
     const ranges=new Map(candidates.map(hero=>[hero.id,experienceUnlockRanges(hero,s,to-1,candidates,from)]));
-    const costMode=costForLevel || levelCosts ? 'custom' : 'game';
+    const costMode=standard ? 'standard' : costForLevel || levelCosts ? 'custom' : 'game';
     function targetTeam(id) {
       if (account) {
         // The starting placement is reproducible for every account roster.
@@ -2947,7 +2964,10 @@
     function* stagesFor(id) {
       if (!ranges.has(id)) throw new Error('Choose an eligible hero for the XP climb.');
       const ascensionKnown=Object.hasOwn(s.heroAscensionCounts,id), ascensionCount=s.heroAscensionCounts[id] ?? 0;
-      const row={id,name:heroMap.get(id).name,ascensionCount,ascensionKnown,effort:null,relativeEffort:null,
+      // All post-ascension curves have the same shape. Use the first one as
+      // a common scale so the ascension multiplier cancels in relative effort.
+      const costAscensionCount=standard ? 1 : ascensionCount;
+      const row={id,name:heroMap.get(id).name,ascensionCount,ascensionKnown,costAscensionCount,effort:null,relativeEffort:null,
         rank:null,reason:null,stages:[]};
       const target=targetTeam(id);
       if (!target) {
@@ -2979,8 +2999,8 @@
           return row;
         }
         let xpCost=0;
-        if (costMode==='game') {
-          xpCost=experienceRankThreshold(last+1,ascensionCount)-experienceRankThreshold(first,ascensionCount);
+        if (costMode!=='custom') {
+          xpCost=experienceRankThreshold(last+1,costAscensionCount)-experienceRankThreshold(first,costAscensionCount);
         } else {
           for (let level=first;level<=last;level++) {
             const cost=levelCosts ? levelCosts[level-costTableStart] : costForLevel(level,id);

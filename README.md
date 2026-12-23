@@ -45,9 +45,17 @@ In **Set your progression → Milestones reached**, new setups start at **10k**.
 
 On desktop, progression and account settings are on the left, **Global support rankings** are in the middle, and your team is on the right. **Bonus breakdown** spans the first two columns beneath progression and rankings. The rankings start with all candidates for your focus. Select Team A or B and enable the lineup filter to see only heroes deployed on that team. Selecting a ranked hero shows its contribution.
 
-In **Experience → Who to level next**, choose **Climb effort · 1,500–4,500** to compare the boss kills each hero needs to reach rank 4,500 from rank 1,500. Bonuses unlocked by 1,500 apply from the first boss. Team Lab builds each candidate’s team from your suggestion roster and account ascensions, filling all ten slots when the roster allows. Team A and Team B can be empty. Set the ranking’s **Support run level** (default **10,000**). **Match Suggest team** gives the candidate its current comparison level. **Keep bought run levels** gives it the configured run level for milestones while its permanent rank rises. Select a hero and a rank range to see its recommended team, tiles and killer. A score of **1.25×** means about 25% more boss kills than the fastest hero at the same kill rate.
+### Compare the same climb for every hero
 
-To bring a lineup into the editor as well, open your game save from **Experience**, select a Snow Fort XP preset and choose **Load XP Team A**. This also brings in the preset’s bought levels, attribute loadouts and tiles. You can enter counts and ranks under **My ascensions**. For a reset you plan to make, **Ascend rank-5,000+ heroes first** previews one extra ascension for each eligible candidate with the current upgrade allocation.
+Import a game save and open **Experience → Who to level next → Climb effort · 1,500–4,500**. The default **Same XP cost** comparison gives every hero the same post-ascension XP requirements. Each candidate starts at permanent rank 1,500 and finishes at 4,500. Supports use rank 4,500, so resetting a hero leaves the comparison stable. The ranking keeps your roster, purchased upgrades, attributes and mastery completions. Refresh your save when those change. An ascension count change alone needs no update.
+
+Choose **10k**, **15k**, **20k** or **25k** under **Milestones reached**. The preset gives the leveling hero and every support the same run level throughout the climb. At 15k, Paladin starts with its +50% base Divine XP Amount. Archer keeps its active mark and recovers wave mastery in stages from permanent rank 2,000 through 3,500. Set **Boss kill wave** under **Archer, Ballista and Veteran XP skills**. The default is 85,000. For a separate experiment, **Follow rank** limits the leveling hero’s milestones to its permanent rank. Selecting a preset restores **Use run level**.
+
+Team Lab searches your roster for a team at each relevant unlock. Both team editors can be empty. It divides the XP needed in each range by the XP per boss, then adds the results. A score of **1.25×** means about 25% more boss kills than the fastest hero at the same kill rate. Select a hero and open **Breakdown by rank range** to inspect the XP cost, mastery, share of effort and recommended lineup.
+
+Choose **Current ascension** to include each hero’s actual XP requirements and saved support ranks. A star in the **Asc.** column marks a missing count, which defaults to zero. You can enter counts and ranks under **My ascensions**. **Ascend rank-5,000+ heroes first** previews one extra ascension for each eligible candidate with the current upgrade allocation.
+
+To bring a lineup into the editor as well, open your game save from **Experience**, select a Snow Fort XP preset and choose **Load XP Team A**. This also brings in the preset’s bought levels, attribute loadouts and tiles.
 
 ### Level any hero with fewer swaps
 

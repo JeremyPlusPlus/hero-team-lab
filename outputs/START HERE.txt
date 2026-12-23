@@ -33,9 +33,15 @@ The calculator runs offline. No installation, account or server is needed.
 All required code, styling and hero data are inside the HTML file.
 
 In Experience, open Who to level next and choose Climb effort · 1,500–4,500.
-The ranking uses your account roster and the bonuses unlocked by rank 1,500.
-The first hero needs the fewest estimated boss kills for the next 3,000 ranks.
-Select a hero and rank range to see its suggested team and XP synergies.
+Same XP cost gives every hero the same post-ascension XP requirements.
+It keeps your upgrades and uses rank 4,500 for supports. You can ascend
+a hero without updating this comparison. Choose Current ascension to
+include saved counts and support ranks. Missing counts show 0*.
+Pick a milestone preset to give all heroes the same run level.
+At 15k, Paladin starts with its Divine XP Amount bonus. Skills recover
+mastery by permanent rank. Archer's wave bonus starts at rank 2,000.
+Each hero earns the 3,000 ranks from 1,500 to 4,500. The fastest is 1.00x.
+Select a hero and rank range to see its XP costs, milestones and team.
 On Windows, double-click Export-IdleHeroTD.cmd in the extracted folder.
 It writes your .reg export next to the script and prints the filename.
 On Mac, use the IdleHeroTD .plist file from ~/Library/Preferences/.
@@ -196,8 +202,9 @@ carry that increase forward.
 
 XP skill settings recalculate Skill Power for each lineup by default. Choose
 Use captured tooltips to use the no-tile captures for active abilities.
-The supplied captures give Archer +13,240% with wave-75,000 mastery and full
-boss-tag coverage, Ballista +3,865% plus 6.5% per mastery stack, and Veteran
+The supplied captures give Archer +13,240% before mastery. The calculator
+defaults to wave 85,000 with full boss-tag coverage. Ballista gets +3,865%
+plus 6.5% per mastery stack. Veteran gets
 +149.2 Super EXP chance points and +1,626% Super EXP amount at 100 stacks.
 Default mastery stacks are 100 for warmed-up farming.
 Change Ballista to 68 stacks to reproduce the screenshot's +442% mastery.

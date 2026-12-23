@@ -49,8 +49,8 @@
   const defaultRunLevel = milestoneLevels[0];
   const supportDefaults = {
     xpMode: 'climb',
-    xpClimbCycle: 'current',
-    xpClimbLevelMode: 'suggest',
+    xpClimbCycle: 'standard',
+    xpClimbLevelMode: 'permanent',
     xpClimbSupportLevel: defaultRunLevel,
     xpAssumeReduction: true,
     level: defaultRunLevel, grandMasterCount: 10, tile: 'normal', team: 'a', lineupOnly: false, slot: 0, selectedHero: null,
@@ -68,7 +68,7 @@
   const experienceSkillFields = [
     ['experienceArcherBonus', 'Archer', 'Marked-enemy XP bonus without a tile (%)',13240,0,1e9],
     ['experienceArcherMasteryPerWave', 'Archer', 'Wave mastery bonus per wave (%)',0.65,0,1e6],
-    ['experienceWave', 'Archer', 'Current wave',75000,0,1e9],
+    ['experienceWave', 'Archer', 'Boss kill wave',ENGINE.defaults.experienceWave,0,1e9],
     ['experienceArcherCoverage', 'Archer', 'Rewarded XP from marked enemies (%)',100,0,100],
     ['experienceBallistaBonus', 'Ballista', 'Active XP aura bonus (%)',3865,0,1e9],
     ['experienceBallistaMasteryPerStack', 'Ballista', 'Mastery XP bonus per stack (%)',6.5,0,1e9],
@@ -221,7 +221,7 @@
     const rate = Number(value);
     return Number.isFinite(rate) && rate >= 0 ? rate : null;
   }
-  const setupVersion = 22;
+  const setupVersion = 23;
   let ascensionHero = 'hunter';
   let ascensionScope = 'account';
   const ascensionFields = [
@@ -311,6 +311,7 @@
     const legacy = candidate.version === undefined || candidate.version === 1;
     const previousVersion = candidate.version === undefined || candidate.version < 3;
     const legacyAscensions = (candidate.version ?? 1) < 21;
+    const legacyClimb = (candidate.version ?? 1) < 23;
     const clean = { version: setupVersion, immortal: newImmortalSetup(), focus: Object.hasOwn(focusNames, candidate.focus) ? candidate.focus : 'energy', settings: { ...defaults }, supportRanking: { ...supportDefaults }, focusTeams: {}, allowed: [] };
     const s = candidate.settings || {};
     for (const tag of Object.values(tagFocuses)) clean.settings[tag.baseSetting] = clamp(s[tag.baseSetting] ?? 0, 0, 1e9, 0);
@@ -350,6 +351,7 @@
     for (const [,key,initial] of xpOwnerTiles) clean.settings[key] = clamp(s[key] ?? initial, 0, 10000, initial);
     for (const [key,,,fallback,min,max] of experienceSkillFields) clean.settings[key] = clamp(s[key] ?? fallback,min,max,fallback);
     for (const key of ['experienceWave','experienceBallistaStacks','experienceVeteranStacks']) clean.settings[key] = Math.floor(clean.settings[key]);
+    if (legacyClimb && clean.settings.experienceWave === 75000) clean.settings.experienceWave = defaults.experienceWave;
     clean.settings.experienceBaseRankXp = clamp(s.experienceBaseRankXp ?? 100, 1, 1e100, 100);
     clean.settings.experienceReference = Object.hasOwn(s, 'experienceReference')
       ? ENGINE.normalizeExperienceReference(ENGINE.upgradeExperienceReference(s.experienceReference))
@@ -485,11 +487,17 @@
     clean.allowed = Array.isArray(candidate.allowed) ? [...new Set(candidate.allowed.filter(id => byId.has(id)))] : DATA.heroes.map(hero => hero.id);
     const ranking = candidate.supportRanking || {};
     clean.supportRanking.xpMode = ['milestones','team'].includes(ranking.xpMode) ? ranking.xpMode : 'climb';
-    clean.supportRanking.xpClimbCycle = ranking.xpClimbCycle === 'nextEligible' ? 'nextEligible' : 'current';
-    clean.supportRanking.xpClimbLevelMode = ranking.xpClimbLevelMode === 'permanent' ? 'permanent' : 'suggest';
-    clean.supportRanking.xpClimbSupportLevel = Math.round(clamp(ranking.xpClimbSupportLevel ?? supportDefaults.xpClimbSupportLevel, 1, 1000000, supportDefaults.xpClimbSupportLevel));
+    clean.supportRanking.xpClimbCycle = !legacyClimb && ['current','nextEligible'].includes(ranking.xpClimbCycle)
+      ? ranking.xpClimbCycle : 'standard';
+    // Older setups saved the editor's level mode even when the player only
+    // picked a milestone preset. Start those climbs with the selected preset.
+    clean.supportRanking.xpClimbLevelMode = !legacyClimb && ranking.xpClimbLevelMode === 'suggest' ? 'suggest' : 'permanent';
+    const runLevel = clean.settings.milestoneRunLevel;
+    const climbLevel = legacyClimb && ranking.xpClimbLevelMode !== 'permanent' && milestoneLevels.includes(ranking.xpClimbSupportLevel)
+      ? runLevel : ranking.xpClimbSupportLevel;
+    clean.supportRanking.xpClimbSupportLevel = Math.round(clamp(climbLevel ?? runLevel, 1, 1000000, runLevel));
     clean.supportRanking.xpAssumeReduction = ranking.xpAssumeReduction !== false;
-    clean.supportRanking.level = Math.round(clamp(ranking.level ?? supportDefaults.level, 0, 1000000, supportDefaults.level));
+    clean.supportRanking.level = Math.round(clamp(ranking.level ?? runLevel, 0, 1000000, runLevel));
     clean.supportRanking.grandMasterCount = Math.round(clamp(ranking.grandMasterCount ?? supportDefaults.grandMasterCount, 0, 10, supportDefaults.grandMasterCount));
     clean.supportRanking.tile = ['milestone', 'skill'].includes(ranking.tile) ? ranking.tile : 'normal';
     if (ranking.includeGlobalAscensions === false) clean.supportRanking.includeGlobalAscensions = false;
@@ -511,7 +519,10 @@
     chanceReferenceDrafts = {};
     const previousVersion = candidate.version !== setupVersion;
     $('migration-notice').hidden = !previousVersion;
-    if (candidate.version === 21) {
+    if (candidate.version === 22) {
+      $('migration-title').textContent = 'Climb effort uses your milestone level';
+      $('migration-description').textContent = `Each hero faces the same XP costs at run level ${number(state.supportRanking.xpClimbSupportLevel)} and boss wave ${number(state.settings.experienceWave)}. Mastery unlocks as permanent rank rises. Choose Current ascension to compare with each hero’s saved XP costs.`;
+    } else if (candidate.version === 21) {
       $('migration-title').textContent = 'Milestones through 25k and Divine rewards';
       $('migration-description').textContent = 'Your teams keep their saved levels. Choose a milestone preset to update unlocked heroes. Tournament milestones start at +15% and Prestige synergies at +10%. Import a current save for your own permanent upgrades and Divine chances.';
     } else if (candidate.version === 20) {
@@ -611,7 +622,9 @@
   }
   function renderSupportTable(rows, label, formatValue, rosterLabel = 'Full roster', sortDirection = 'descending') {
     const options = state.supportRanking;
-    const filterByLineup = options.lineupOnly && !(state.focus === 'experience' && options.xpMode === 'climb');
+    const climb = state.focus === 'experience' && options.xpMode === 'climb';
+    const showAscensions = climb && options.xpClimbCycle !== 'standard';
+    const filterByLineup = options.lineupOnly && !climb;
     let pool = rows, scope = rosterLabel;
     if (filterByLineup) {
       const key = rankingTeam(), deployed = new Set(comparison().teams[key].map(slot => slot.id));
@@ -625,11 +638,13 @@
     $('support-roster-count').textContent = `${number(visible.length)} of ${number(pool.length)} heroes · ${scope} · ${label}`;
     const body = visible.map(row => `<tr class="${row === selected ? 'support-selected-row' : ''}">
       <td class="numeric support-rank">${row.rank ?? '—'}</td><th scope="row"><button class="support-hero-button" data-support-hero="${esc(row.id)}" data-hero-class="${immortalEngine.typeOf(row.id)}" aria-pressed="${row === selected}" title="${esc(immortalModes[immortalEngine.typeOf(row.id)])}">${heroPortrait(row.id)}<span>${esc(row.name)}</span></button></th>
+      ${showAscensions ? `<td class="numeric">${number(row.ascensionCount)}${row.ascensionKnown === false ? '*' : ''}</td>` : ''}
       ${immortal ? `<td class="numeric">${row.result?.attackingHeroes ? ultraPercent(row.result.lowestPassiveUltraProbability) : '—'}</td>` : ''}
       <td class="numeric support-sorted-value" title="${esc(row.reason || precise(row.value))}">${row.reason ? '—' : formatValue(row.value)}</td></tr>`).join('');
     const empty = query ? 'No heroes match this search.' : filterByLineup ? 'No heroes to rank in this lineup.' : 'No heroes to rank.';
     const heading = immortal ? `<th class="numeric" aria-sort="descending">Lowest passive Ultra</th><th class="numeric">${esc(label)}</th>` : `<th class="numeric" aria-sort="${sortDirection}">${esc(label)}</th>`;
-    $('support-table').innerHTML = `<table><caption class="sr-only">${esc(label)} rankings</caption><thead><tr><th class="numeric">Rank</th><th>Hero</th>${heading}</tr></thead><tbody>${body || `<tr><td colspan="${immortal ? 4 : 3}" class="table-empty">${empty}</td></tr>`}</tbody></table>`;
+    const ascension = showAscensions ? '<th class="numeric"><abbr title="Ascension count">Asc.</abbr></th>' : '';
+    $('support-table').innerHTML = `<table><caption class="sr-only">${esc(label)} rankings</caption><thead><tr><th class="numeric">Rank</th><th>Hero</th>${ascension}${heading}</tr></thead><tbody>${body || `<tr><td colspan="${immortal || showAscensions ? 4 : 3}" class="table-empty">${empty}</td></tr>`}</tbody></table>`;
     if (!selected) $('support-hero-details').innerHTML = '';
     return selected;
   }
@@ -876,23 +891,39 @@
     const others = [...groups.values()].filter(({effect}) => !effect.candidateOwned && !effect.candidateEnabled);
     const links = linked.length ? synergyTable(linked) : '<p class="support-empty">This hero supplies or unlocks no active XP synergy on this lineup.</p>';
     const otherLinks = others.length ? `<details class="ranking-reference"><summary>Other active team XP synergies</summary>${synergyTable(others)}</details>` : '';
-    return `<p>${placement} · ${esc(tileNames[row.levelerTile])} tile · ${esc(styleName(row.styleId))}. ${attack}</p><h4>XP synergies supplied or unlocked</h4>${links}${otherLinks}`;
+    return `<p>${placement} · ${esc(tileNames[row.levelerTile])} tile · ${esc(styleName(row.styleId))}. ${attack}</p>${renderXpMilestones(hero,row)}<h4>XP synergies supplied or unlocked</h4>${links}${otherLinks}`;
+  }
+  function renderXpMilestones(hero, row) {
+    if (!row.milestones?.length) return '';
+    const levels = new Map();
+    for (const effect of row.milestones) {
+      if (!levels.has(effect.level)) levels.set(effect.level, []);
+      levels.get(effect.level).push(effect);
+    }
+    const rows = [...levels].map(([level,effects]) => {
+      const effect = effects[0];
+      const applied = effects.map(e => `Slot ${e.ownerIndex + 1} · ${effectFormat(e)}`).join('<br>');
+      return `<tr><th scope="row">${number(level)}</th><td>${esc(statName(effect.type))}<span class="subline">${effect.global ? 'Global' : 'Personal'}</span></td><td class="numeric">${effectFormat({...effect,value:effect.baseValue})}</td><td class="numeric">${applied}</td></tr>`;
+    }).join('');
+    return `<h4>${esc(hero.name)}’s XP milestones</h4><div class="support-effect-scroll"><table><thead><tr><th>Level</th><th>Effect</th><th class="numeric">Base</th><th class="numeric">After boosts</th></tr></thead><tbody>${rows}</tbody></table></div>`;
   }
   function climbEffort(value) {
     if (!Number.isFinite(value)) return '—';
     return (value >= 10000 ? value.toExponential(2) : value.toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:3})) + '×';
   }
   function stageRange(stage) { return number(stage.from) + ' → ' + number(stage.to + 1); }
-  function renderClimbLineup(stage, settings, permanent) {
+  function renderClimbLineup(stage, settings, report) {
     const levelerId = stage.team[stage.levelerIndex].id;
     const rows = stage.team.map((slot,i) => {
       const leveler = slot.id === levelerId;
       const style = stage.supportStyles[slot.id];
       const combat = leveler ? styleName(stage.styleId) : style === 'grandMaster' && !settings.grandMaster ? 'No style' : supportStyleNames[style] || 'No style';
       const roles = [leveler ? 'Leveling hero' : '', i === stage.attackerIndex ? 'Boss attacker' : ''].filter(Boolean);
+      const rank = leveler ? stage.from : report.costMode === 'standard' ? report.to : settings.heroRanks[slot.id];
+      if (rank) roles.push('Rank ' + number(rank));
       return `<tr><td>${i+1}</td><th scope="row">${esc(byId.get(slot.id).name)}${roles.length ? '<span class="subline">' + roles.join(' · ') + '</span>' : ''}</th><td>${esc(tileNames[slot.tile])}</td><td>${esc(combat)}</td><td class="numeric">${number(slot.level)}</td></tr>`;
     }).join('');
-    return `<h4>Suggested team at rank ${number(stage.from)}</h4><div class="support-effect-scroll"><table><thead><tr><th>Slot</th><th>Hero</th><th>Tile</th><th>Style</th><th class="numeric">${permanent?'Run level':'Level'}</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    return `<h4>Suggested team at rank ${number(stage.from)}</h4><div class="support-effect-scroll"><table><thead><tr><th>Slot</th><th>Hero</th><th>Tile</th><th>Style</th><th class="numeric">Run level</th></tr></thead><tbody>${rows}</tbody></table></div>`;
   }
   function renderXpRankingDetails(row, report, climb, settings) {
     const title = `<div class="support-detail-heading"><h3>${esc(row.name)}</h3></div>`;
@@ -906,7 +937,15 @@
     xpStageSelection = {hero:row.id, index};
     const stage = row.stages[index];
     const options = row.stages.map((s,i) => `<option value="${i}"${i === index ? ' selected' : ''}>${stageRange(s)}</option>`).join('');
-    const stageShare = s => number(100 * s.effort / row.effort) + '%';
+    const standard = report.costMode === 'standard';
+    const xpNeeded = row.stages.reduce((total,range) => total + range.xpCost, 0);
+    const share = ratio => ratio < 0.0001 ? '&lt;0.01%' : number(100 * ratio) + '%';
+    const stageShare = s => share(s.effort / row.effort);
+    const mastery = s => {
+      if (!s.mastery) return '';
+      const wave = s.mastery.waveFactor == null ? '' : ` · Mark ×${number(s.mastery.waveFactor)} from wave mastery`;
+      return `Mastery ${number(10 * s.mastery.fraction)}/10${wave}`;
+    };
     let previousLinks = new Map();
     const ranges = row.stages.map(s => {
       const active = new Map();
@@ -921,14 +960,20 @@
         if (added > 0) gained.push(esc(label) + (added > 1 ? ' ×' + added : ''));
       }
       previousLinks = active;
-      return `<tr><th scope="row">${stageRange(s)}</th><td class="numeric">${scoreFormat(s.score)}</td><td class="numeric">${stageShare(s)}</td><td>${gained.join('<br>') || '—'}</td></tr>`;
+      const unlocks = [mastery(s), ...gained].filter(Boolean);
+      const cost = standard ? share(s.xpCost / xpNeeded) : scoreFormat(s.xpCost);
+      return `<tr><th scope="row">${stageRange(s)}</th><td class="numeric">${cost}</td><td class="numeric">${scoreFormat(s.score)}</td><td class="numeric">${stageShare(s)}</td><td>${unlocks.join('<br>') || '—'}</td></tr>`;
     }).join('');
     const currentRank = state.settings.heroRanks[row.id];
-    const rankLabel = currentRank ? ` · Current rank ${number(currentRank)}` : '';
-    return `${title}<p class="support-detail-label">${climbEffort(row.relativeEffort)} the effort of the fastest hero · Ascension ${number(row.ascensionCount)}${rankLabel}</p>
-      <details class="ranking-reference"><summary>Breakdown by rank range</summary><div class="support-effect-scroll"><table><thead><tr><th>From → to rank</th><th class="numeric">XP per boss index</th><th class="numeric">Share of effort</th><th>Starting or newly active XP links</th></tr></thead><tbody>${ranges}</tbody></table></div></details>
+    const rankLabel = standard ? 'Same XP cost for every hero'
+      : `Ascension ${number(row.ascensionCount)}` + (currentRank ? ` · Current rank ${number(currentRank)}` : '');
+    const total = standard ? '' : `Total XP needed · ${scoreFormat(xpNeeded)}<br>`;
+    const masteryLabel = stage.mastery ? `<p class="support-detail-label">${mastery(stage)}</p>` : '';
+    return `${title}<p class="support-detail-label">${climbEffort(row.relativeEffort)} the effort of the fastest hero · ${rankLabel}</p>
+      <p class="support-detail-label">${total}Average XP per boss index · ${scoreFormat(xpNeeded / row.effort)}</p>
+      <details class="ranking-reference"><summary>Breakdown by rank range</summary><div class="support-effect-scroll"><table><thead><tr><th>From → to rank</th><th class="numeric">${standard ? 'Share of XP' : 'XP needed'}</th><th class="numeric">XP per boss index</th><th class="numeric">Share of effort</th><th>Mastery and new XP links</th></tr></thead><tbody>${ranges}</tbody></table></div></details>
       <label class="field xp-stage-field">Inspect a rank range<select id="support-xp-stage">${options}</select></label>
-      <p class="support-detail-label">Rank ${stageRange(stage)} · ${stageShare(stage)} of climb effort · ${scoreFormat(stage.score)} XP per boss index</p>${renderClimbLineup(stage, settings, state.supportRanking.xpClimbLevelMode === 'permanent')}${renderXpPlacement(row, stage, report, settings, true)}`;
+      <p class="support-detail-label">Rank ${stageRange(stage)} · ${stageShare(stage)} of climb effort · ${scoreFormat(stage.score)} XP per boss index</p>${masteryLabel}${renderClimbLineup(stage, settings, report)}${renderXpPlacement(row, stage, report, settings, true)}`;
   }
   function renderXpTeamRankings(team, key, climb) {
     const level = Math.max(1, state.supportRanking.level), side = key.toUpperCase();
@@ -936,6 +981,7 @@
     const settings = climb ? {...state.settings, requiredHeroes:experienceRequiredHeroes, experienceLeveler:null,
       experienceStyle:'auto', experienceAttacker:'best', experienceOptimizeSupportStyles:true} : teamSettings(key);
     settings.assumeAllSynergyReductions = state.supportRanking.xpAssumeReduction;
+    const standard = climb && state.supportRanking.xpClimbCycle === 'standard';
     const nextEligible = climb && state.supportRanking.xpClimbCycle === 'nextEligible';
     if (nextEligible) {
       const counts = {...settings.heroAscensionCounts};
@@ -944,6 +990,7 @@
     }
     const input = {team:climb ? [] : team, settings, allowed:state.allowed, method:climb ? 'rankExperienceClimb' : 'rankExperienceLevelers', level:climb ? undefined : level};
     if (climb) input.options = {scope:'account', levelMode:state.supportRanking.xpClimbLevelMode, addedHeroLevel:state.supportRanking.xpClimbSupportLevel};
+    if (standard) input.options.costMode = 'standard';
     const cacheKey = JSON.stringify(input);
     if (xpRankingJob?.cacheKey !== cacheKey) startXpRanking(cacheKey, input);
     const {report, error, running} = xpRankingJob;
@@ -957,9 +1004,22 @@
       for (const id of ['support-table','support-hero-details','support-roster-count','support-xp-base-lineup']) $(id).textContent = '';
       return;
     }
-    $('support-context').textContent = climb
-      ? `Account roster · Rank ${number(report.from)} → ${number(report.to)}. Each hero starts with the bonuses unlocked by rank ${number(report.from)}. Team Lab searches again at each relevant unlock. ${state.supportRanking.xpClimbLevelMode === 'permanent' ? 'All slots use the support run level for milestones. Synergies use permanent ranks.' : 'The leveling hero’s level advances at each unlock.'} ${running ? 'Ranks are provisional among completed heroes.' : 'The fastest climb is 1.00×.'} Effort sums the XP needed in each range divided by XP per boss, assuming equal kill rates. ${nextEligible ? 'A candidate with a recorded rank of at least 5,000 starts one ascension higher.' : 'Each candidate uses its current ascension.'} Unentered ascension counts use 0.`
-      : `Using Team ${side} as the starting point, compare each hero at level ${number(level)}. A higher XP per boss index means faster leveling at equal XP requirements and kill rates.`;
+    if (climb) {
+      const runLevel = number(input.options.addedHeroLevel);
+      const milestones = input.options.levelMode === 'permanent'
+        ? `All heroes use run level ${runLevel} for milestones.`
+        : `Supports use run level ${runLevel}. The leveling hero’s milestones follow its rank.`;
+      const skills = settings.experienceSkills ? `Boss wave ${number(settings.experienceWave)} · Mastery returns by rank.` : 'XP skills are off.';
+      const ascensions = standard ? 'All heroes face the same post-ascension XP costs. Supports use rank 4,500. Your purchased upgrades still apply.'
+        : nextEligible ? 'Heroes at rank 5,000 or higher gain one ascension for this comparison.'
+        : 'Each hero uses its current ascension.';
+      const missing = !standard && report.rows.some(hero => hero.ascensionKnown === false)
+        ? ' * Missing counts use ascension 0. Import your save or enter counts in My ascensions.' : '';
+      const status = running ? 'Ranks are provisional among completed heroes.' : 'The fastest climb is 1.00×.';
+      $('support-context').textContent = `Rank ${number(report.from)} → ${number(report.to)}. ${milestones} ${skills} ${ascensions}${missing} Effort adds up XP needed ÷ XP per boss across rank ranges. ${status}`;
+    } else {
+      $('support-context').textContent = `Using Team ${side} as the starting point, compare each hero at level ${number(level)}. A higher XP per boss index means faster leveling at equal XP requirements and kill rates.`;
+    }
     if (nextEligible && !running) {
       const ready = report.rows.filter(hero => hero.rank != null && settings.heroRanks[hero.id] >= 5000);
       if (ready.length) {
@@ -1012,6 +1072,7 @@
     $('xp-climb-level-mode-field').hidden = !climb;
     $('xp-climb-level-mode').value = options.xpClimbLevelMode;
     $('xp-climb-support-level-field').hidden = !climb;
+    $('xp-climb-level-label').textContent = options.xpClimbLevelMode === 'permanent' ? 'Run level for all heroes' : 'Support run level';
     if (document.activeElement !== $('xp-climb-support-level')) $('xp-climb-support-level').value = options.xpClimbSupportLevel;
     $('support-xp-progress').hidden = true;
     $('support-xp-team-level-field').hidden = !experience || options.xpMode !== 'team';
@@ -3179,6 +3240,7 @@
     state.settings.milestoneRunLevel = level;
     $('all-level').value = level;
     state.supportRanking.level = state.supportRanking.xpClimbSupportLevel = level;
+    state.supportRanking.xpClimbLevelMode = 'permanent';
     for (const panel of [...Object.values(state.focusTeams), ...Object.values(state.immortal.teams)]) {
       for (const key of ['a', 'b']) {
         const team = panel.teams[key];
@@ -3495,11 +3557,11 @@
     renderSupportRankings(); save();
   });
   $('xp-climb-cycle').addEventListener('change', event => {
-    state.supportRanking.xpClimbCycle = event.target.value === 'nextEligible' ? 'nextEligible' : 'current';
+    state.supportRanking.xpClimbCycle = ['current','nextEligible'].includes(event.target.value) ? event.target.value : 'standard';
     renderSupportRankings(); save();
   });
   $('xp-climb-level-mode').addEventListener('change', event => {
-    state.supportRanking.xpClimbLevelMode = event.target.value === 'permanent' ? 'permanent' : 'suggest';
+    state.supportRanking.xpClimbLevelMode = event.target.value === 'suggest' ? 'suggest' : 'permanent';
     renderSupportRankings(); save();
   });
   $('xp-climb-support-level').addEventListener('change', event => {
@@ -3632,7 +3694,8 @@
         const {normalChance, superChance, ultraChance, divineChance=0} = data.accountDamage;
         state.supportRanking.damageReference = ENGINE.damageRankingReference({critChance:normalChance, superChance, ultraChance, divineChance});
       }
-      state.supportRanking.xpAssumeReduction = false;
+      Object.assign(state.supportRanking, {xpAssumeReduction:false, xpMode:'climb', xpClimbCycle:'standard',
+        xpClimbLevelMode:'permanent', xpClimbSupportLevel:state.settings.milestoneRunLevel});
       if (accountExperience) {
         state.settings.experienceReference = null;
         lastExperienceReference = null;
@@ -3653,7 +3716,7 @@
           for (const slot of team) if (slot.id === leveler.id) { slot.level = leveler.rank; delete slot.combatStyle; }
           panel.levelingTargets.a = index;
           panel.experienceOptions.a = {...xpOptions(leveler.level), optimizeSupportStyles:false};
-          Object.assign(state.supportRanking, {team:'a', xpMode:'climb'});
+          state.supportRanking.team = 'a';
         } else {
           Object.assign(state.settings, {grandMasterStacking:'multiply', synergyGrandMasterStacking:'multiply', synergyScale:1});
           panel.attackers.a = preset.attackerIndex;

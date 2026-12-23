@@ -12,6 +12,22 @@ function load(others={}) {
   vm.runInNewContext(engine,{window});
   return window.HeroEngine;
 }
+function loadGame() {
+  const window={};
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'..','data.js'),'utf8'),{window});
+  vm.runInNewContext(engine,{window});
+  return window.HeroEngine;
+}
+function finishCandidate(climb,id) {
+  const stages=climb.stagesFor(id);
+  let result=stages.next();
+  while (!result.done) result=stages.next();
+  assert.ok(result.value.effort>0,result.value.reason);
+  return result.value;
+}
+function accountCandidate(E,id,settings) {
+  return finishCandidate(E.createExperienceClimb([],settings,[id],{scope:'account'}),id);
+}
 const slot=(id,level=5000,locked=false)=>({id,level,locked,tile:'normal'});
 const board=[slot('target',1),slot('archer',5000,true),slot('ballista',5000,true),slot('veteran',5000,true)];
 const bare={experienceLeveler:0,experienceSupportLevel:3300,experienceAttacker:'self',experienceStyle:'none',
@@ -264,6 +280,95 @@ test('account-wide climbs default to 10,000 bought support levels and respect ca
   assert.ok(upgraded.score>unlocked.score);
 });
 
+test('standard climbs use a shared ascension-1 curve and rank-4500 supports while retaining purchased bonuses',()=>{
+  const E=load({target:{milestones:[{level:15000,type:'Super Exp Amount',value:20,global:true}]}});
+  const settings={...bare,milestoneRunLevel:15000,experienceSkills:true,experienceWave:85000,
+    heroCopies:{archer:1,ballista:1,veteran:1,target:1},heroAscensions:{target:{milestoneLevel:5}},
+    experienceMasteryCompletions:{archer:2,ballista:0,veteran:0}};
+  const baseline=E.rankExperienceClimb([],{...settings,
+    heroRanks:{archer:4500,ballista:4500,veteran:4500,target:4500},
+    heroAscensionCounts:{archer:1,ballista:1,veteran:1,target:1}},['target'],{scope:'account'});
+  assert.equal(at(get(baseline,'target'),1500).milestones[0].value,30);
+  assert.equal(at(get(baseline,'archer'),3500).mastery.fraction,0.2);
+  for (const [heroRanks,heroAscensionCounts] of [
+    [{archer:1,ballista:5,veteran:50,target:120},{archer:6,ballista:1,veteran:0,target:3}],
+    [{archer:5000,ballista:2200,veteran:4600,target:15},{archer:0,ballista:5,veteran:3,target:0}]
+  ]) {
+    const climb=E.createExperienceClimb([],{...settings,heroRanks,heroAscensionCounts},['target'],
+      {scope:'account',costMode:'standard'});
+    const report=climb.report(climb.candidateIds.map(id=>finishCandidate(climb,id)));
+    assert.equal(report.costMode,'standard');
+    assert.deepEqual(report.rows.map(row=>row.id),baseline.rows.map(row=>row.id));
+    for (const row of report.rows) {
+      const expected=get(baseline,row.id);
+      assert.equal(row.ascensionCount,heroAscensionCounts[row.id]);
+      assert.equal(row.costAscensionCount,1);
+      assert.equal(row.rank,expected.rank);
+      near(row.effort,expected.effort);
+      near(row.relativeEffort,expected.relativeEffort);
+      assert.deepEqual(row.stages,expected.stages);
+      for (const stage of row.stages) {
+        assert.ok(stage.team.every(slot=>slot.level===15000));
+        near(stage.xpCost,E.experienceRankThreshold(stage.to+1,1)-E.experienceRankThreshold(stage.from,1));
+      }
+    }
+  }
+});
+
+test('the selected run milestone gives Paladin its 15k Divine XP bonus from the first rank of an account climb',()=>{
+  const E=loadGame();
+  // Compare each hero with the same three supports. Guaranteed Divine rolls
+  // and zero overflow isolate the amount bonus from changes in chance.
+  function candidate(id,milestoneRunLevel) {
+    const settings={...bare,maxTier:0,overflowRate:0,milestoneRunLevel,
+      heroCopies:{archer:1,ballista:1,veteran:1,[id]:1},
+      experienceReference:{superChance:100,ultraChance:100,divineChance:100,rankBonus:0,
+        rankFlat:0,rankMultiplier:1,modeledSuperChance:0,modeledUltraChance:0}};
+    return accountCandidate(E,id,settings);
+  }
+  for (const level of [10000,14999,15000]) {
+    const paladin=candidate('paladin',level),witch=candidate('witch',level);
+    const amount=level>=15000?1.5:1;
+    assert.equal(paladin.stages[0].from,1500);
+    for (const stage of paladin.stages) {
+      assert.ok(stage.team.every(slot=>slot.level===level));
+      const divine=stage.milestones.find(effect=>effect.type==='Divine Exp Amount');
+      assert.equal(divine?.value,level>=15000?50:undefined);
+      near(stage.score,at(witch,stage.from).score*amount);
+    }
+    near(paladin.effort,witch.effort/amount);
+  }
+});
+
+test('two 15k Archers share one mark whose wave 85k mastery recovers with permanent rank',()=>{
+  const E=loadGame();
+  const settings={...bare,experienceSkills:true,experienceSkillPowerMode:'lineup',experienceWave:85000,
+    experienceArcherMasteryPerWave:0.65,milestoneRunLevel:15000,heroAscensionCounts:{archer:1},
+    heroCopies:{archer:2,ballista:1,veteran:1}};
+  const row=accountCandidate(E,'archer',settings);
+  for (const [rank,factor] of [[1500,1],[1999,1],[2000,56.25],[3499,498.25],[3500,553.5]]) {
+    const stage=at(row,rank);
+    assert.equal(stage.team.filter(slot=>slot.id==='archer' && slot.level===15000).length,2);
+    near(stage.mastery.waveFactor,factor);
+    const replay={...settings,experienceLeveler:stage.levelerIndex,experienceLevelerRank:rank,experienceAttacker:'best',
+      experienceStyle:stage.styleId,experienceWave:0};
+    const baseMark=E.evaluate(stage.team,replay).metrics.experience;
+    near(stage.score,baseMark*factor);
+  }
+  near(row.effort,row.stages.reduce((sum,stage)=>sum+stage.xpCost/stage.score,0));
+});
+
+test('following rank for milestones still gates account mastery without an XP save profile',()=>{
+  const E=load(),settings={...bare,experienceSkills:true,experienceWave:85000,
+    heroCopies:{archer:1,ballista:1,veteran:1},experienceMasteryCompletions:{archer:1}};
+  const options={scope:'account',levelMode:'suggest',addedHeroLevel:15000};
+  const archer=get(E.rankExperienceClimb([],settings,[],options),'archer');
+  assert.equal(at(archer,1999).mastery.fraction,0);
+  assert.equal(at(archer,2000).mastery.fraction,0.1);
+  assert.equal(at(archer,3500).mastery.fraction,0.1);
+  near(at(archer,2000).score/at(archer,1999).score,56.25);
+});
+
 test('permanent rank gates both sides of Veteran links while bought levels, locks and fixed attacker stay put',()=>{
   const E=load({warlord:{},rogue:{},veteran:{synergies:[{tier:4,requires:['warlord'],type:'Super Exp Amount',value:100,global:true}]}});
   const settings={...bare,experienceAttacker:3,experienceSkills:true,experienceVeteranShareChance:100,
@@ -298,10 +403,7 @@ test('permanent rank gates both sides of Veteran links while bought levels, lock
 });
 
 test('Druid in Match Suggest team follows editor levels while both modes charge the same permanent rank costs',()=>{
-  const window={};
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'..','data.js'),'utf8'),{window});
-  vm.runInNewContext(engine,{window});
-  const E=window.HeroEngine;
+  const E=loadGame();
   const team=['druid','archer','ballista','veteran'].map((id,i)=>slot(id,i===0?1:5000,true));
   const settings={...bare,experienceSupportLevel:6000,experienceBaseRankXp:100,
     requiredHeroes:['archer','ballista','veteran'],heroAscensionCounts:{druid:2},
@@ -390,10 +492,7 @@ test('support combat styles follow saved ranks and duplicate slots keep independ
 });
 
 test('Dicemaster VII adds one owner effect while reduced Ranger and Ballista links stay active',()=>{
-  const window={};
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'..','data.js'),'utf8'),{window});
-  vm.runInNewContext(engine,{window});
-  const E=window.HeroEngine;
+  const E=loadGame();
   const team=['dicemaster','archer','ballista','ranger','veteran','templar'].map(id=>slot(id,5000,true));
   const settings={...bare,requirementReduction:1};
   const dice=extra=>get(E.rankExperienceClimb(team,{...settings,...extra},[]),'dicemaster');

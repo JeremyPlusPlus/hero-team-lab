@@ -12,7 +12,7 @@ function load(heroes=['trainee','archer','ballista','veteran','other'].map(id=>(
 const slot=(id,tile='normal',level=1)=>({id,tile,level});
 const plain={experienceLeveler:0,experienceStyle:'none',experienceAttacker:'self',experienceSkills:true,
   tournamentMilestoneBonus:0, prestigeSynergyBonus:0, milestoneScale:1,synergyScale:1,grandMaster:false,accountSynergyBoosts:false,snowFort:false,
-  goldSkills:false,damageSkills:false,damageSupportSkills:false,baseOverflow:0,overflowRate:5};
+  goldSkills:false,damageSkills:false,damageSupportSkills:false,baseOverflow:0,overflowRate:5,experienceWave:75000};
 // +13,240% on the reference Archer corresponds to 652 Skill Power.
 const archer=(wave=75000,skillPower=652,coverage=100)=>
   1+((3+.2*skillPower)*(1+wave*.65/100)-1)*coverage/100;
@@ -64,7 +64,7 @@ test('Archer mark uses integer Skill Power and wave mastery scales the full mark
   near(archer(0),133.4,'base mark plus scaled Skill Power');
   near(archer(0,782),159.4,'Skill tile rounds 782.4 Skill Power to 782');
   near(archer(),65165.9,'wave 75000 marked payout');
-  for(const wave of [0,1,75000]) for(const coverage of [0,50,100]) {
+  for(const wave of [0,1,75000,85000]) for(const coverage of [0,50,100]) {
     const s={...plain,snowFort:true,experienceWave:wave,experienceArcherCoverage:coverage};
     check(E,team,s,archer(wave,652,coverage));
     check(E,tiled,s,archer(wave,782,coverage));
