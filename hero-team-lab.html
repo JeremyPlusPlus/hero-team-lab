@@ -84,7 +84,7 @@
 }
 .xp-route-settings .check-label { margin: 0; font-size: 13px; font-weight: 600; }
 .xp-loss-limit { display: flex; align-items: center; gap: 8px; }
-#xp-max-loss { width: 6em; }
+#xp-min-gain, #xp-max-loss { width: 6em; }
 #xp-route-help { flex-basis: 100%; margin: 0; line-height: 1.5; color: var(--muted); }
 .xp-roadmap .xp-loss { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .xp-loss .subline { display: flex; justify-content: space-between; gap: 8px; }
@@ -1346,9 +1346,10 @@
         <section id="experience-roadmap" class="xp-roadmap" role="tabpanel" data-report-tab="Leveling plan" tabindex="0" hidden>
           <div class="xp-plan-heading"><div><h2 id="xp-plan-title">Leveling plan</h2><p id="xp-plan-intro"></p></div><button id="xp-plan-build" class="button primary">Plan levels 1–4,500</button></div>
           <div class="xp-route-settings">
+            <label class="xp-loss-limit">Minimum XP gain (%) <input id="xp-min-gain" type="number" min="0" step="any" value="5" aria-describedby="xp-plan-intro xp-route-help"></label>
             <label class="check-label"><input id="xp-minimize-changes" type="checkbox" aria-describedby="xp-route-help">Minimize lineup changes</label>
             <label class="xp-loss-limit">Max XP loss (%) <input id="xp-max-loss" type="number" min="0" max="100" step="any" value="7" disabled aria-describedby="xp-route-help"></label>
-            <p id="xp-route-help">The same threshold applies to heroes, styles, attackers and tiles. To reduce swaps further, choose how much XP per boss you can give up compared with the best team found at each rank.</p>
+            <p id="xp-route-help">Raise the minimum for fewer changes to heroes, styles, attackers and tiles. Set it to 0 to allow any improvement. Max XP loss limits how much XP per boss you can give up compared with the best team found at each rank.</p>
           </div>
           <div class="xp-plan-settings"><label>XP account context <select id="xp-reference-mode"><option value="reference">Recorded team totals</option><option id="xp-baseline-option" value="manual">Manual pre-team baseline</option></select></label><label id="xp-rank-base-field">Base Rank XP before team bonuses <input id="xp-rank-base" type="text" value="100" aria-describedby="xp-plan-assumptions"></label><label>Veteran mastery kill stacks <input id="xp-veteran-stacks" type="number" min="0" max="100" step="1" value="100"></label><span id="xp-plan-assumptions">Exp Share is active and all heroes are in range. On a successful share, each hero receives the attacker’s kill reward, including the XP tile bonus if the attacker occupies it.</span></div>
           <p id="xp-imported-baseline" class="hint" hidden></p>
@@ -5062,9 +5063,17 @@ window.HERO_DATA = {"meta":{"sourceURL":"https://docs.google.com/spreadsheets/d/
     return {...result,...stage,style:plan.styleId,attackerIndex:plan.attackerIndex};
   }
   const minimumPlanGain=5;
-  function worthChanging(proposed,kept) {
-    // Compare before display rounding. Treat floating-point noise at 5% as a tie.
-    return proposed>kept && proposed/kept > 1+minimumPlanGain/100+8*Number.EPSILON;
+  function normalizeExperienceMinGain(value) {
+    if (typeof value==='string' && value.trim()) value=Number(value);
+    return Number.isFinite(value)?Math.max(0,value):minimumPlanGain;
+  }
+  function planGainRatio(value) {
+    const gain=normalizeExperienceMinGain(value);
+    // Protect strict equality from roundoff at the cutoff. Zero allows any improvement.
+    return gain===0 ? 1 : 1+gain/100+8*Number.EPSILON*Math.max(1,gain/100);
+  }
+  function worthChanging(proposed,kept,ratio) {
+    return proposed>kept && (ratio===1 || proposed/kept>ratio);
   }
   const xpRosterKey=team=>team.map(slot=>slot.id).sort().join(',');
   function teamAtRank(previous,rank) {
@@ -5079,8 +5088,9 @@ window.HERO_DATA = {"meta":{"sourceURL":"https://docs.google.com/spreadsheets/d/
     const xpGain=previousScore>0 ? 100*(row.score/previousScore-1) : row.score>0 ? null : 0;
     return {...row,previousScore,xpGain};
   }
-  function experiencePlanStep(previous,proposed,settings,history=[]) {
+  function experiencePlanStep(previous,proposed,settings,history=[],minimumGain=settings?.experienceMinGain) {
     if (!previous) return proposed;
+    const ratio=planGainRatio(minimumGain);
     const {from,to,evaluated,skillMethod}=proposed;
     function replay(stage,style,attacker) {
       const result=suggestionResult(teamAtRank(stage,from),{...settings,experienceStyle:style,
@@ -5088,7 +5098,7 @@ window.HERO_DATA = {"meta":{"sourceURL":"https://docs.google.com/spreadsheets/d/
       return {...result,from,to,style:result.experiencePlan.styleId};
     }
     const kept=replay(previous,previous.style,previous.attackerIndex);
-    if (!worthChanging(proposed.score,kept.score)) {
+    if (!worthChanging(proposed.score,kept.score,ratio)) {
       // Interchangeable slots can move without changing the player's setup.
       const equivalent=groupExperienceRanges([previous,proposed]).length===1;
       return withExperienceGain(equivalent ? proposed : kept,kept.score);
@@ -5108,8 +5118,8 @@ window.HERO_DATA = {"meta":{"sourceURL":"https://docs.google.com/spreadsheets/d/
         const alternative=replay(stage,'auto','best');
         if (alternative.score>sameHeroes.score) sameHeroes=alternative;
       }
-      if (!worthChanging(proposed.score,sameHeroes.score))
-        row=worthChanging(sameHeroes.score,kept.score) ? sameHeroes : kept;
+      if (!worthChanging(proposed.score,sameHeroes.score,ratio))
+        row=worthChanging(sameHeroes.score,kept.score,ratio) ? sameHeroes : kept;
     }
     return withExperienceGain(row,kept.score);
   }
@@ -5172,24 +5182,6 @@ window.HERO_DATA = {"meta":{"sourceURL":"https://docs.google.com/spreadsheets/d/
     const transitions=teams.map(before=>teams.map(after=>({
       swaps:unmatched(before,after,slot=>slot.id),moves:unmatched(before,after,placement)
     })));
-    // Build legal transitions once. A very tight loss budget can conflict
-    // with the minimum gain. Find the smallest feasible peak loss for the UI.
-    let peaks=[];
-    for (const [i,{options,bestByRoster}] of candidates.entries()) {
-      peaks=options.map(option=>{
-        if (!i) return option.loss;
-        option.allowedFrom=peaks.map((_,id)=>{
-          if (id===option.id) return true;
-          const before=options[id];
-          const baseline=transitions[before.index][option.index].swaps
-            ? bestByRoster.get(rosters[before.index]) : before.score;
-          return worthChanging(option.score,baseline);
-        });
-        const reachable=peaks.filter((_,j)=>option.allowedFrom[j]);
-        return Math.max(option.loss,Math.min(...reachable));
-      });
-    }
-    const minimumLoss=Math.min(...peaks);
     function preferable(a,b) {
       if (!b) return true;
       if (a.swaps!==b.swaps) return a.swaps<b.swaps;
@@ -5198,17 +5190,40 @@ window.HERO_DATA = {"meta":{"sourceURL":"https://docs.google.com/spreadsheets/d/
     }
     // Dynamic programming keeps the cheapest path to each ending setup.
     // Only use level-weighted XP loss to break ties after swaps and moves.
-    return function routeForLimit(maxLoss) {
+    return function routeForLimit(maxLoss,minimumGain=s.experienceMinGain) {
+      const ratio=planGainRatio(minimumGain);
+      // Reuse the scores at each unlock when either setting changes.
+      function canFollow(stage,id,option) {
+        if (id===option.id) return true;
+        const before=stage.options[id];
+        const baseline=transitions[before.index][option.index].swaps
+          ? stage.bestByRoster.get(rosters[before.index]) : before.score;
+        return worthChanging(option.score,baseline,ratio);
+      }
+      // A tight loss budget can conflict with the requested gain. Find
+      // the smallest feasible peak loss under this call's change rules.
+      let peaks=candidates[0]?.options.map(option=>option.loss)??[];
+      for (const stage of candidates.slice(1)) {
+        peaks=stage.options.map(option=>{
+          let best=Infinity;
+          for (let id=0;id<peaks.length;id++) {
+            if (peaks[id]<best && canFollow(stage,id,option)) best=peaks[id];
+          }
+          return Math.max(option.loss,best);
+        });
+      }
+      const minimumLoss=Math.min(...peaks);
       const limit=Math.max(minimumLoss,Number.isFinite(maxLoss)?Math.min(100,Math.max(0,maxLoss)):0);
       let paths=[{option:null,swaps:0,moves:0,loss:0}];
-      for (const {from,to,options} of candidates) {
+      for (const stage of candidates) {
+        const {from,to,options}=stage;
         const next=[];
         for (const option of options) {
           if (option.loss>limit+1e-10) continue;
           let best;
           for (const prev of paths) {
             const before=prev.option;
-            if (before && !option.allowedFrom[before.id]) continue;
+            if (before && !canFollow(stage,before.id,option)) continue;
             const change=before && transitions[before.index][option.index];
             const path={option,prev,swaps:prev.swaps+(change?.swaps??0),
               moves:prev.moves+(change?.moves??0)+(before && before.attacker!==option.attacker?1:0),
@@ -5304,7 +5319,7 @@ window.HERO_DATA = {"meta":{"sourceURL":"https://docs.google.com/spreadsheets/d/
     }
     return groups;
   }
-  root.HeroEngine = {availableHeroIds,heroCopyLimit,evaluate,experienceRollPayout,rankMilestoneSupport,rankExperienceLevelers,createExperienceClimb,rankExperienceClimb,experienceRankThreshold,normalizeHeroAscensionCounts:normalizeHeroIntegerMap,xpRankingReference,damageRankingReference,optimizeTeam,optimizePlacements,optimizeExperienceSupportStyles,experienceRanges,suggestExperienceRange,experiencePlanStep,minimumPlanGain,prepareExperienceRoute,groupExperienceRanges,experienceStyles,experienceTierLevels,experienceSkillsFor,compareExperienceAttackers,compareExperienceAttackerTiles,compareExperienceLevelerTiles:compareExperienceAttackerTiles,normalizeExperienceReference,captureExperienceReference,defaultExperienceReference,upgradeExperienceReference,normalizeDamageCritAmounts,normalizeDamageCritRanks,heroCritChances,normalizeAccountExperience,normalizeAccountMapTiles,normalizeGoldGameProfile,normalizeExperienceSkillPowerProfile,normalizeChanceReference,defaultChanceReferences,captureChanceReference,chanceDetailsFor,compareGoldAttackerTiles,compareDamageAttackerTiles,damageSkillDefinitions,damageSupportDefinitions,statMode,canonicalType,teamSynergyCheck,synergyActive,synergyPartnersNeeded,cleanTeam,settingsFor,normalizeHeroAscensions,ascensionLevelCaps,ascensionFactors,makeScorer,defaults,merge,styleFor,mapFor,scalesFor,tierScale,milestoneValue,synergyValue,chances,normalizeAccountEnergy,damageSkillFor,damageSupportFor,tagFocuses,effectiveSkillPower};
+  root.HeroEngine = {availableHeroIds,heroCopyLimit,evaluate,experienceRollPayout,rankMilestoneSupport,rankExperienceLevelers,createExperienceClimb,rankExperienceClimb,experienceRankThreshold,normalizeHeroAscensionCounts:normalizeHeroIntegerMap,xpRankingReference,damageRankingReference,optimizeTeam,optimizePlacements,optimizeExperienceSupportStyles,experienceRanges,suggestExperienceRange,experiencePlanStep,minimumPlanGain,normalizeExperienceMinGain,prepareExperienceRoute,groupExperienceRanges,experienceStyles,experienceTierLevels,experienceSkillsFor,compareExperienceAttackers,compareExperienceAttackerTiles,compareExperienceLevelerTiles:compareExperienceAttackerTiles,normalizeExperienceReference,captureExperienceReference,defaultExperienceReference,upgradeExperienceReference,normalizeDamageCritAmounts,normalizeDamageCritRanks,heroCritChances,normalizeAccountExperience,normalizeAccountMapTiles,normalizeGoldGameProfile,normalizeExperienceSkillPowerProfile,normalizeChanceReference,defaultChanceReferences,captureChanceReference,chanceDetailsFor,compareGoldAttackerTiles,compareDamageAttackerTiles,damageSkillDefinitions,damageSupportDefinitions,statMode,canonicalType,teamSynergyCheck,synergyActive,synergyPartnersNeeded,cleanTeam,settingsFor,normalizeHeroAscensions,ascensionLevelCaps,ascensionFactors,makeScorer,defaults,merge,styleFor,mapFor,scalesFor,tierScale,milestoneValue,synergyValue,chances,normalizeAccountEnergy,damageSkillFor,damageSupportFor,tagFocuses,effectiveSkillPower};
 })(typeof window !== 'undefined' ? window : globalThis);
 
 </script>
@@ -6422,7 +6437,7 @@ window.MILESTONE_REVIEW = {"status":"active-calibrated","expectedHeroes":60,"cap
   const statName = type => type.replace(/\bExp\b/g, 'XP');
   const scoreFormat = value => value >= 1e12 ? value.toExponential(2) : number(value);
   const defaults = { maxTier: 9, milestoneScale: ENGINE.defaults.milestoneScale, defaultMilestoneLevel: ENGINE.defaults.defaultMilestoneLevel, synergyScale: 1, milestoneRunLevel: defaultRunLevel, suggestOnMilestoneChange: false,
-    experienceMinimizeChanges:false, experienceMaxLoss:7,
+    experienceMinGain:ENGINE.minimumPlanGain, experienceMinimizeChanges:false, experienceMaxLoss:7,
     tournamentMilestoneBonus: ENGINE.defaults.tournamentMilestoneBonus, prestigeSynergyBonus: ENGINE.defaults.prestigeSynergyBonus, accountSynergyBoosts: true, synergyGlobalBonus1: 5, synergyGlobalBonus2: 5, synergyGlobalBonus3: 5, tier12Scale: 6.25, tier34Scale: 2.5, heroSynergyDefault: ENGINE.defaults.heroSynergyDefault, heroSynergyCrusader: ENGINE.defaults.heroSynergyCrusader, heroSynergyWarden: ENGINE.defaults.heroSynergyWarden, overflowRate: 5, baseOverflow: 0, baseEnergy: 10000, requirementReduction: ENGINE.defaults.requirementReduction, ultraExpMode: 'exclude', grandMaster: true, grandMasterStacking: 'multiply', synergyGrandMasterStacking: 'multiply', snowFort: true, mapT56: 115, mapT7: 77, mapMastery: 33, mapAttackSpeed: -20 };
   const inheritedAscensionKeys = ['defaultMilestoneLevel', 'heroSynergyDefault', 'heroSynergyCrusader', 'heroSynergyWarden', 'requirementReduction'];
   const accountSynergyFields = [['account-global-1', 'synergyGlobalBonus1', 10000], ['account-global-2', 'synergyGlobalBonus2', 10000], ['account-global-3', 'synergyGlobalBonus3', 10000], ['account-tier12', 'tier12Scale', 100], ['account-tier34', 'tier34Scale', 100], ['account-hero-default', 'heroSynergyDefault', 10000], ['account-hero-crusader', 'heroSynergyCrusader', 10000], ['account-hero-warden', 'heroSynergyWarden', 10000]];
@@ -6702,6 +6717,7 @@ window.MILESTONE_REVIEW = {"status":"active-calibrated","expectedHeroes":60,"cap
     Object.assign(clean.settings, savedMilestoneSettings(s, legacyAscensions));
     clean.settings.synergyScale = clamp(s.synergyScale ?? 1, 0, 100, 1);
     clean.settings.suggestOnMilestoneChange = s.suggestOnMilestoneChange === true;
+    clean.settings.experienceMinGain = ENGINE.normalizeExperienceMinGain(s.experienceMinGain);
     clean.settings.experienceMinimizeChanges = s.experienceMinimizeChanges === true;
     clean.settings.experienceMaxLoss = clamp(s.experienceMaxLoss ?? defaults.experienceMaxLoss,0,100,defaults.experienceMaxLoss);
     clean.settings.milestoneRunLevel = milestoneLevels.includes(s.milestoneRunLevel) ? s.milestoneRunLevel : defaultRunLevel;
@@ -7313,6 +7329,8 @@ window.MILESTONE_REVIEW = {"status":"active-calibrated","expectedHeroes":60,"cap
     $('support-xp-team-level').value = level;
     const settings = climb ? {...state.settings, requiredHeroes:experienceRequiredHeroes, experienceLeveler:null,
       experienceStyle:'auto', experienceAttacker:'best', experienceOptimizeSupportStyles:true} : teamSettings(key);
+    // Plan preferences don't change the XP earned or the hero ranking cache.
+    delete settings.experienceMinGain;
     settings.assumeAllSynergyReductions = state.supportRanking.xpAssumeReduction;
     const standard = climb && state.supportRanking.xpClimbCycle === 'standard';
     const nextEligible = climb && state.supportRanking.xpClimbCycle === 'nextEligible';
@@ -7842,9 +7860,10 @@ window.MILESTONE_REVIEW = {"status":"active-calibrated","expectedHeroes":60,"cap
   function gainLabel(stage) {
     const gain=stage.xpGain;
     if (gain===null) return 'XP starts';
-    // A qualifying gain just above the cutoff can round to exactly 5%.
-    const label=number(gain)===String(ENGINE.minimumPlanGain) ? precise(gain) : number(gain);
-    return label===String(ENGINE.minimumPlanGain) ? `&gt;${label}% XP` : `+${label}% XP`;
+    // Avoid rounding a qualifying gain down to or below the player's cutoff.
+    const cutoff=state.settings.experienceMinGain;
+    if (Math.round(gain*100)/100>cutoff) return `+${number(gain)}% XP`;
+    return Number(gain.toPrecision(7))>cutoff ? `+${precise(gain)}% XP` : `&gt;${cutoff}% XP`;
   }
   function gainSummary(stage) {
     return `At rank ${number(stage.from)}, keeping the previous setup earns ${scoreFormat(stage.previousScore)} XP per boss. This setup earns ${scoreFormat(stage.score)}.`;
@@ -7871,14 +7890,28 @@ window.MILESTONE_REVIEW = {"status":"active-calibrated","expectedHeroes":60,"cap
     const names=ids=>ids.map(id=>byId.get(id).name).join(', ');
     return {count:added.length,label:added.length ? names(removed)+' → '+names(added) : ''};
   }
+  // Replay only the unlocks already searched, in order. A different cutoff
+  // can change which setup every subsequent recommendation compares against.
+  function updateStandardPlan(plan) {
+    const gain=state.settings.experienceMinGain;
+    if (plan.gain!==gain) {
+      plan.gain=gain;
+      plan.standard=[];
+    }
+    const {standard,rows,settings}=plan;
+    for (let i=standard.length;i<rows.length;i++) {
+      standard.push(ENGINE.experiencePlanStep(standard.at(-1),rows[i],settings,rows.slice(0,i),gain));
+    }
+  }
   function refreshRoute() {
-    if (!roadmap || roadmap.running || roadmap.error) return;
+    if (!roadmap) return;
+    updateStandardPlan(roadmap);
     roadmap.compareIndex=null;
     roadmap.previewLevel=null;
     roadmap.route=null;
-    if (state.settings.experienceMinimizeChanges) {
+    if (state.settings.experienceMinimizeChanges && !roadmap.running && !roadmap.error) {
       roadmap.selectRoute ??= ENGINE.prepareExperienceRoute(roadmap.rows,roadmap.settings);
-      roadmap.route=roadmap.selectRoute(state.settings.experienceMaxLoss);
+      roadmap.route=roadmap.selectRoute(state.settings.experienceMaxLoss,state.settings.experienceMinGain);
     }
     roadmap.groups=ENGINE.groupExperienceRanges(roadmap.route?.rows ?? roadmap.standard);
   }
@@ -7887,7 +7920,7 @@ window.MILESTONE_REVIEW = {"status":"active-calibrated","expectedHeroes":60,"cap
     const original=roadmap.standard.reduce((n,row,i)=>i ? n+rosterDelta(roadmap.standard[i-1].team,row.team).count : 0,0);
     const peak=Math.max(...rows.map(row=>row.xpLoss));
     const conflict=minimumLoss>state.settings.experienceMaxLoss+1e-10
-      ? `Requiring gains above ${ENGINE.minimumPlanGain}% conflicts with your XP loss limit. Showing the lowest possible loss. ` : '';
+      ? `Requiring gains above ${state.settings.experienceMinGain}% conflicts with your XP loss limit. Showing the lowest possible loss. ` : '';
     return conflict+swaps+' hero swap'+(swaps===1?'':'s')+' across the climb · Original plan '+original+
       ' · Highest XP loss '+(peak>0 && peak<0.01?'<0.01%':number(peak)+'%')+' per boss';
   }
@@ -7985,7 +8018,9 @@ window.MILESTONE_REVIEW = {"status":"active-calibrated","expectedHeroes":60,"cap
     const panel = comparison(), key = panel.showTeamB ? 'b' : 'a';
     const leveler = panel.levelingTargets[key], slot = panel.teams[key][leveler];
     $('xp-plan-title').textContent = slot ? byId.get(slot.id).name + ' leveling plan' : 'Leveling plan';
-    $('xp-plan-intro').textContent = `Each change must increase XP per boss by more than ${ENGINE.minimumPlanGain}%. Gains compare the new setup with keeping the previous one at the same rank, using Team ${key.toUpperCase()}’s roster and locks.`;
+    const gain=state.settings.experienceMinGain;
+    $('xp-plan-intro').textContent = `Each change must increase XP per boss by more than ${gain}%. Gains compare the new setup with keeping the previous one at the same rank, using Team ${key.toUpperCase()}’s roster and locks.`;
+    if (document.activeElement !== $('xp-min-gain')) $('xp-min-gain').value=gain;
     $('xp-veteran-stacks').value = state.settings.experienceVeteranStacks;
     const shareChance = state.settings.experienceSkillPowerMode === 'lineup' ? 'Veteran’s share chance uses each lineup’s Skill Power.'
       : `Veteran’s captured share chance is ${number(state.settings.experienceVeteranShareChance)}% before tiles.`;
@@ -8049,7 +8084,7 @@ window.MILESTONE_REVIEW = {"status":"active-calibrated","expectedHeroes":60,"cap
       if (roadmap !== active) return;
       if (message.row) {
         active.rows.push(message.row);
-        active.standard.push(ENGINE.experiencePlanStep(active.standard.at(-1), message.row, settings, active.rows));
+        updateStandardPlan(active);
         active.groups = ENGINE.groupExperienceRanges(active.standard);
       }
       if (message.error || active.rows.length === active.total) {
@@ -9059,6 +9094,11 @@ window.MILESTONE_REVIEW = {"status":"active-calibrated","expectedHeroes":60,"cap
     renderRoadmap();
     save();
   }
+  $('xp-min-gain').addEventListener('change', event => {
+    state.settings.experienceMinGain=ENGINE.normalizeExperienceMinGain(event.target.value);
+    event.target.value=state.settings.experienceMinGain;
+    updateRoutePreference();
+  });
   $('xp-minimize-changes').addEventListener('change', event => {
     state.settings.experienceMinimizeChanges=event.target.checked;
     updateRoutePreference();

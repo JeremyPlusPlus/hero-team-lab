@@ -357,9 +357,10 @@
         <section id="experience-roadmap" class="xp-roadmap" role="tabpanel" data-report-tab="Leveling plan" tabindex="0" hidden>
           <div class="xp-plan-heading"><div><h2 id="xp-plan-title">Leveling plan</h2><p id="xp-plan-intro"></p></div><button id="xp-plan-build" class="button primary">Plan levels 1–4,500</button></div>
           <div class="xp-route-settings">
+            <label class="xp-loss-limit">Minimum XP gain (%) <input id="xp-min-gain" type="number" min="0" step="any" value="5" aria-describedby="xp-plan-intro xp-route-help"></label>
             <label class="check-label"><input id="xp-minimize-changes" type="checkbox" aria-describedby="xp-route-help">Minimize lineup changes</label>
             <label class="xp-loss-limit">Max XP loss (%) <input id="xp-max-loss" type="number" min="0" max="100" step="any" value="7" disabled aria-describedby="xp-route-help"></label>
-            <p id="xp-route-help">The same threshold applies to heroes, styles, attackers and tiles. To reduce swaps further, choose how much XP per boss you can give up compared with the best team found at each rank.</p>
+            <p id="xp-route-help">Raise the minimum for fewer changes to heroes, styles, attackers and tiles. Set it to 0 to allow any improvement. Max XP loss limits how much XP per boss you can give up compared with the best team found at each rank.</p>
           </div>
           <div class="xp-plan-settings"><label>XP account context <select id="xp-reference-mode"><option value="reference">Recorded team totals</option><option id="xp-baseline-option" value="manual">Manual pre-team baseline</option></select></label><label id="xp-rank-base-field">Base Rank XP before team bonuses <input id="xp-rank-base" type="text" value="100" aria-describedby="xp-plan-assumptions"></label><label>Veteran mastery kill stacks <input id="xp-veteran-stacks" type="number" min="0" max="100" step="1" value="100"></label><span id="xp-plan-assumptions">Exp Share is active and all heroes are in range. On a successful share, each hero receives the attacker’s kill reward, including the XP tile bonus if the attacker occupies it.</span></div>
           <p id="xp-imported-baseline" class="hint" hidden></p>

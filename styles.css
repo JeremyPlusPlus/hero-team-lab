@@ -75,7 +75,7 @@
 }
 .xp-route-settings .check-label { margin: 0; font-size: 13px; font-weight: 600; }
 .xp-loss-limit { display: flex; align-items: center; gap: 8px; }
-#xp-max-loss { width: 6em; }
+#xp-min-gain, #xp-max-loss { width: 6em; }
 #xp-route-help { flex-basis: 100%; margin: 0; line-height: 1.5; color: var(--muted); }
 .xp-roadmap .xp-loss { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .xp-loss .subline { display: flex; justify-content: space-between; gap: 8px; }

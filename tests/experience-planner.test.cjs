@@ -143,6 +143,58 @@ function marginalSwapPlan() {
   return {E,settings,rows};
 }
 
+test('the minimum XP gain accepts fractional percentages and defaults invalid input to 5%', () => {
+  const E=load([]);
+  assert.equal(E.minimumPlanGain,5);
+  for(const value of [undefined,null,false,'','   ','bad',NaN,Infinity,-Infinity]) {
+    assert.equal(E.normalizeExperienceMinGain(value),5);
+  }
+  for(const [value,expected] of [[-2,0],[0,0],['0',0],[' 0.125 ',0.125],[148.5,148.5]]) {
+    assert.equal(E.normalizeExperienceMinGain(value),expected);
+  }
+});
+
+test('the same searched stages can be replayed at different gain limits and restored independently', () => {
+  const {E,settings,rows}=marginalSwapPlan();
+  const custom={...settings,experienceMinGain:10};
+  const select=E.prepareExperienceRoute(rows,custom);
+  const original=select(7);
+  const swapAt=stages=>stages.find(row=>row.team[1].id==='late').from;
+  // The challenger gains 5%, 5.001%, then 15.001% at the three unlocks.
+  for(const [gain,rank] of [[undefined,100],[0,15],[5,50],[5.001,100],[4.999,15],[10,100],[null,50]]) {
+    const plan=[];
+    for(const row of rows) plan.push(E.experiencePlanStep(plan.at(-1),row,custom,plan,gain));
+    assert.equal(swapAt(plan),rank);
+    const route=select(7,gain);
+    assert.equal(swapAt(route.rows),rank);
+    assert.equal(route.minimumLoss===0,rank===15);
+    assert.equal(route.swaps,1);
+  }
+  assert.deepEqual(select(7),original);
+  assert.equal(swapAt(E.prepareExperienceRoute(rows,settings)(7).rows),50);
+});
+
+test('a zero gain threshold still skips equal payouts', () => {
+  const E=load([{id:'target'},{id:'a'},{id:'b'}]);
+  const settings={...neutral,experienceMinGain:0};
+  const [first,next]=['a','b'].map((id,i)=>E.suggestExperienceRange(
+    [slot('target',1),slot(id,1000)],settings,[id],i?15:1));
+  assert.equal(first.score,next.score);
+  assert.equal(E.experiencePlanStep(first,next,settings).team[1].id,'a');
+  assert.equal(E.prepareExperienceRoute([first,next],settings)(0).swaps,0);
+});
+
+test('a gain threshold above 100% still applies strictly to a style unlock', () => {
+  const E=load([{id:'target'}]);
+  const rows=[300,500].map(rank=>E.suggestExperienceRange([slot('target',1)],neutral,[],rank));
+  const select=E.prepareExperienceRoute(rows,neutral);
+  // Exp Factory takes the leveler from 1 to 3.45 XP per boss.
+  for(const [gain,style] of [[245,'none'],[244.99,'expFactory'],[245,'none']]) {
+    assert.equal(E.experiencePlanStep(rows[0],rows[1],neutral,[],gain).style,style);
+    assert.equal(select(0,gain).rows[1].style,style);
+  }
+});
+
 test('the plan rejects exactly 5.000% and accepts the same challenger at 5.001% on the next unlock', () => {
   const {E,settings,rows}=marginalSwapPlan();
   const original=JSON.stringify(rows);
@@ -184,6 +236,7 @@ test('a small duplicate swap cannot claim the gain from a newly unlocked style a
   assert.ok(Math.abs(kept.xpGain-72.5)<1e-10);
   assert.equal(kept.score,E.evaluate(kept.team,settings).metrics.experience);
   assert.equal(kept.attackerComparison.rows[1].score,kept.score);
+  assert.equal(E.experiencePlanStep(first,proposed,settings,[],0).team[3].id,'new');
 });
 
 // Each fixture has a small proposed change at the second unlock. The third

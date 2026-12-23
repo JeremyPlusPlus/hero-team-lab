@@ -61,9 +61,11 @@ To bring a lineup into the editor as well, open your game save from **Experience
 
 In **Experience → Leveling plan**, choose **Plan levels 1–4,500**. Each change shows the XP gain per boss compared with keeping the previous setup at the new rank. Open **Compare payouts** to see both numbers. Automatic rank bonuses count on both sides.
 
-The planner recommends a change only when the increase in XP per boss is **greater than 5%**. This applies to heroes, styles, attackers and tiles, including combinations of those changes. At 5% or less, it keeps your previous setup and checks again at the next unlock.
+Set **Minimum XP gain (%)** to choose how often to switch setups. It defaults to **5**. A change must earn **more than** your setting in extra XP per boss at the same rank. Raise it for fewer switches, use a decimal such as **2.5** for smaller improvements, or enter **0** to see any positive gain. The cutoff applies to heroes, styles, attackers and tiles together. After a skipped change the planner checks again at the next unlock.
 
-Check **Minimize lineup changes** to reduce hero swaps further. **Max XP loss (%)** defaults to **7**, keeping at least 93% of the best XP per boss found in each range. **XP loss** measures the difference from that best team. If your limit conflicts with the 5% threshold, the planner flags the conflict and shows the smallest achievable peak loss. Both controls update a completed plan immediately.
+Check **Minimize lineup changes** to reduce hero swaps further. **Max XP loss (%)** defaults to **7**, keeping at least 93% of the best XP per boss found in each range. **XP loss** measures the difference from that best team. If your limit conflicts with the minimum gain, the planner flags the conflict and shows the smallest achievable peak loss.
+
+Changing either percentage updates the plan without repeating the team search. Your browser and exported setup remember both settings. Clear the minimum gain field to restore 5%.
 
 **XP per boss** averages the payouts for Normal, Super only, Ultra only and Divine. Gold, Energy and XP roll Super first, then Ultra on a Super success, then Divine on an Ultra success. Damage begins with an additional Crit roll. At 50% each for Super, Ultra and Divine, the XP outcomes are 50% Normal, 25% Super only, 12.5% Ultra only and 12.5% Divine. Each chance point above 100% adds 5% to that tier’s amount by default. Later successes carry the earlier amount forward. If you capture your in-game totals with a team deployed, Team Lab uses the change from that team when comparing candidates.
 

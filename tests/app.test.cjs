@@ -2553,8 +2553,15 @@ test('the leveling plan carries a skipped swap into previews and Apply, then sho
   await app.step(); await app.step();
   assert.match(results.innerHTML,/1–49/);
   assert.doesNotMatch(results.innerHTML,/Wizard|xp-change-gain/);
+  await app.change('xp-min-gain',null,0);
+  assert.match(results.innerHTML,/Scout → Wizard.*\+2% XP at 15/);
+  await app.change('xp-min-gain',null,2);
+  assert.doesNotMatch(results.innerHTML,/Wizard|xp-change-gain/,'exactly 2% does not clear 2%');
   await app.flush();
-  assert.match(app.elements.get('xp-plan-intro').textContent,/more than 5%/);
+  assert.match(app.elements.get('xp-plan-intro').textContent,/more than 2%/);
+  await app.change('xp-min-gain',null,8);
+  assert.doesNotMatch(results.innerHTML,/xp-change-gain|Templar|Wizard/);
+  await app.change('xp-min-gain',null,7.999);
   assert.equal((results.innerHTML.match(/xp-change-gain/g)||[]).length,1);
   assert.match(results.innerHTML,/Scout → Templar/);
   assert.match(results.innerHTML,/\+8% XP at 50</);
@@ -2598,6 +2605,31 @@ test('Ballista keeps the previous Veteran and Wizard tiles when a move gains les
   assert.equal(applied[6].level,3600);
   assert.equal(applied[2].tile,'milestone');
   assert.equal(applied[4].tile,'synergy');
+});
+
+test('minimum XP gain defaults to 5 for new and older setups, accepts zero and decimals, and survives reload and import', async () => {
+  const old=levelingFixture();
+  delete old.settings.experienceMinGain;
+  assert.equal(load().state().settings.experienceMinGain,5);
+  const app=load(old), field=app.elements.get('xp-min-gain');
+  assert.equal(Number(field.value),5);
+  assert.equal(field.disabled,false);
+  assert.match(app.elements.get('xp-plan-intro').textContent,/more than 5%/);
+  for (const value of [0,2.75,125]) {
+    await app.change('xp-min-gain',null,value);
+    const saved=await app.export(), imported=load();
+    await imported.import(saved);
+    assert.equal(saved.settings.experienceMinGain,value);
+    for (const restored of [load(saved),imported]) {
+      assert.equal(Number(restored.elements.get('xp-min-gain').value),value);
+      assert.equal(restored.state().settings.experienceMinGain,value);
+      assert.equal(restored.state().settings.experienceMaxLoss,7);
+    }
+  }
+  await app.change('xp-min-gain',null,-1);
+  assert.equal(Number(field.value),0);
+  await app.change('xp-min-gain',null,'');
+  assert.equal(Number(field.value),5);
 });
 
 test('fewer lineup changes starts off for existing setups and preserves a custom XP loss limit on export and import', async () => {
@@ -2681,11 +2713,18 @@ test('Viking shows the loss for each unlock, reuses the search, and applies the 
   assert.match(results.innerHTML, /3\.26%/);
   assert.match(results.innerHTML,/Ranger → Ballista.*\+6\.48% XP at 500/);
   assert.match(app.elements.get('xp-plan-status').textContent,/above 5% conflicts/);
+  await app.change('xp-min-gain',null,0);
+  assert.match(results.innerHTML,/Forester/);
+  assert.doesNotMatch(app.elements.get('xp-plan-status').textContent,/conflicts/);
+  await app.change('xp-min-gain',null,10);
+  assert.doesNotMatch(results.innerHTML,/Forester|Ranger → Ballista/);
+  assert.match(app.elements.get('xp-plan-status').textContent,/above 10% conflicts/);
+  await app.change('xp-min-gain',null,5);
   await app.check('xp-minimize-changes',false); await app.flush();
   assert.equal(results.innerHTML,baseline);
   await app.check('xp-minimize-changes',true);
   await app.change('xp-max-loss',null,7); await app.flush();
-  assert.equal(searches,stages.length,'changing the loss budget uses already searched candidates');
+  assert.equal(searches,stages.length,'changing either threshold uses already searched candidates');
   assert.deepEqual(app.state().focusTeams.experience,original);
   await app.click('xp-plan-results',{xpCompare:'1'});
   assert.match(results.innerHTML,/Boss kills at levels 300–499/);

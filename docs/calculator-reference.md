@@ -179,7 +179,9 @@ The Immortal applies log₁₀ to each hit’s real damage, with the highest cri
 
 Each change in the leveling plan shows **100 × (new XP per boss ÷ previous setup’s XP per boss − 1)**. Both scores use the first rank of the new row. The previous setup keeps its attacker, combat style, support heroes and tiles. All copies of the leveling hero advance together. **Compare payouts** shows these two scores even when the preview is set later in the range.
 
-Every recommended change must increase XP per boss by **more than 5%** before rounding. This covers heroes, styles, attackers and tiles. At 5% or less, the planner keeps the entire previous setup, updates its payout and checks again at the next unlock. A hero replacement must also beat the alternatives found with the same heroes by more than 5%, so a style unlock alone cannot justify a swap.
+The unrounded gain must exceed **Minimum XP gain (%)** for any change to heroes, styles, attackers or tiles. New and older setups without a saved preference start at **5%**. At that setting an exact 5% gain keeps the previous setup, while 5.001% qualifies. At **0%** any positive improvement qualifies. Decimal values and thresholds above 100% are supported. A hero replacement must also beat the alternatives found with the same heroes by more than the selected percentage.
+
+When you change the threshold, the planner replays the searched ranges in order. It keeps the complete setup after a skipped change, updates its payout and checks again at the next unlock. The setting is saved with your setup and has no effect on **Who to level next**.
 
 **Minimize lineup changes** applies the same minimum gain when choosing a path through the candidate lineups. Its **XP loss** is relative to the best XP per boss found at each rank. If no path meets the requested loss limit, the planner reports the conflict and uses the lowest possible maximum loss among those paths.
 

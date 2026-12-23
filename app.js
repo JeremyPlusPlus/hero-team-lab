@@ -89,7 +89,7 @@
   const statName = type => type.replace(/\bExp\b/g, 'XP');
   const scoreFormat = value => value >= 1e12 ? value.toExponential(2) : number(value);
   const defaults = { maxTier: 9, milestoneScale: ENGINE.defaults.milestoneScale, defaultMilestoneLevel: ENGINE.defaults.defaultMilestoneLevel, synergyScale: 1, milestoneRunLevel: defaultRunLevel, suggestOnMilestoneChange: false,
-    experienceMinimizeChanges:false, experienceMaxLoss:7,
+    experienceMinGain:ENGINE.minimumPlanGain, experienceMinimizeChanges:false, experienceMaxLoss:7,
     tournamentMilestoneBonus: ENGINE.defaults.tournamentMilestoneBonus, prestigeSynergyBonus: ENGINE.defaults.prestigeSynergyBonus, accountSynergyBoosts: true, synergyGlobalBonus1: 5, synergyGlobalBonus2: 5, synergyGlobalBonus3: 5, tier12Scale: 6.25, tier34Scale: 2.5, heroSynergyDefault: ENGINE.defaults.heroSynergyDefault, heroSynergyCrusader: ENGINE.defaults.heroSynergyCrusader, heroSynergyWarden: ENGINE.defaults.heroSynergyWarden, overflowRate: 5, baseOverflow: 0, baseEnergy: 10000, requirementReduction: ENGINE.defaults.requirementReduction, ultraExpMode: 'exclude', grandMaster: true, grandMasterStacking: 'multiply', synergyGrandMasterStacking: 'multiply', snowFort: true, mapT56: 115, mapT7: 77, mapMastery: 33, mapAttackSpeed: -20 };
   const inheritedAscensionKeys = ['defaultMilestoneLevel', 'heroSynergyDefault', 'heroSynergyCrusader', 'heroSynergyWarden', 'requirementReduction'];
   const accountSynergyFields = [['account-global-1', 'synergyGlobalBonus1', 10000], ['account-global-2', 'synergyGlobalBonus2', 10000], ['account-global-3', 'synergyGlobalBonus3', 10000], ['account-tier12', 'tier12Scale', 100], ['account-tier34', 'tier34Scale', 100], ['account-hero-default', 'heroSynergyDefault', 10000], ['account-hero-crusader', 'heroSynergyCrusader', 10000], ['account-hero-warden', 'heroSynergyWarden', 10000]];
@@ -369,6 +369,7 @@
     Object.assign(clean.settings, savedMilestoneSettings(s, legacyAscensions));
     clean.settings.synergyScale = clamp(s.synergyScale ?? 1, 0, 100, 1);
     clean.settings.suggestOnMilestoneChange = s.suggestOnMilestoneChange === true;
+    clean.settings.experienceMinGain = ENGINE.normalizeExperienceMinGain(s.experienceMinGain);
     clean.settings.experienceMinimizeChanges = s.experienceMinimizeChanges === true;
     clean.settings.experienceMaxLoss = clamp(s.experienceMaxLoss ?? defaults.experienceMaxLoss,0,100,defaults.experienceMaxLoss);
     clean.settings.milestoneRunLevel = milestoneLevels.includes(s.milestoneRunLevel) ? s.milestoneRunLevel : defaultRunLevel;
@@ -980,6 +981,8 @@
     $('support-xp-team-level').value = level;
     const settings = climb ? {...state.settings, requiredHeroes:experienceRequiredHeroes, experienceLeveler:null,
       experienceStyle:'auto', experienceAttacker:'best', experienceOptimizeSupportStyles:true} : teamSettings(key);
+    // Plan preferences don't change the XP earned or the hero ranking cache.
+    delete settings.experienceMinGain;
     settings.assumeAllSynergyReductions = state.supportRanking.xpAssumeReduction;
     const standard = climb && state.supportRanking.xpClimbCycle === 'standard';
     const nextEligible = climb && state.supportRanking.xpClimbCycle === 'nextEligible';
@@ -1509,9 +1512,10 @@
   function gainLabel(stage) {
     const gain=stage.xpGain;
     if (gain===null) return 'XP starts';
-    // A qualifying gain just above the cutoff can round to exactly 5%.
-    const label=number(gain)===String(ENGINE.minimumPlanGain) ? precise(gain) : number(gain);
-    return label===String(ENGINE.minimumPlanGain) ? `&gt;${label}% XP` : `+${label}% XP`;
+    // Avoid rounding a qualifying gain down to or below the player's cutoff.
+    const cutoff=state.settings.experienceMinGain;
+    if (Math.round(gain*100)/100>cutoff) return `+${number(gain)}% XP`;
+    return Number(gain.toPrecision(7))>cutoff ? `+${precise(gain)}% XP` : `&gt;${cutoff}% XP`;
   }
   function gainSummary(stage) {
     return `At rank ${number(stage.from)}, keeping the previous setup earns ${scoreFormat(stage.previousScore)} XP per boss. This setup earns ${scoreFormat(stage.score)}.`;
@@ -1538,14 +1542,28 @@
     const names=ids=>ids.map(id=>byId.get(id).name).join(', ');
     return {count:added.length,label:added.length ? names(removed)+' → '+names(added) : ''};
   }
+  // Replay only the unlocks already searched, in order. A different cutoff
+  // can change which setup every subsequent recommendation compares against.
+  function updateStandardPlan(plan) {
+    const gain=state.settings.experienceMinGain;
+    if (plan.gain!==gain) {
+      plan.gain=gain;
+      plan.standard=[];
+    }
+    const {standard,rows,settings}=plan;
+    for (let i=standard.length;i<rows.length;i++) {
+      standard.push(ENGINE.experiencePlanStep(standard.at(-1),rows[i],settings,rows.slice(0,i),gain));
+    }
+  }
   function refreshRoute() {
-    if (!roadmap || roadmap.running || roadmap.error) return;
+    if (!roadmap) return;
+    updateStandardPlan(roadmap);
     roadmap.compareIndex=null;
     roadmap.previewLevel=null;
     roadmap.route=null;
-    if (state.settings.experienceMinimizeChanges) {
+    if (state.settings.experienceMinimizeChanges && !roadmap.running && !roadmap.error) {
       roadmap.selectRoute ??= ENGINE.prepareExperienceRoute(roadmap.rows,roadmap.settings);
-      roadmap.route=roadmap.selectRoute(state.settings.experienceMaxLoss);
+      roadmap.route=roadmap.selectRoute(state.settings.experienceMaxLoss,state.settings.experienceMinGain);
     }
     roadmap.groups=ENGINE.groupExperienceRanges(roadmap.route?.rows ?? roadmap.standard);
   }
@@ -1554,7 +1572,7 @@
     const original=roadmap.standard.reduce((n,row,i)=>i ? n+rosterDelta(roadmap.standard[i-1].team,row.team).count : 0,0);
     const peak=Math.max(...rows.map(row=>row.xpLoss));
     const conflict=minimumLoss>state.settings.experienceMaxLoss+1e-10
-      ? `Requiring gains above ${ENGINE.minimumPlanGain}% conflicts with your XP loss limit. Showing the lowest possible loss. ` : '';
+      ? `Requiring gains above ${state.settings.experienceMinGain}% conflicts with your XP loss limit. Showing the lowest possible loss. ` : '';
     return conflict+swaps+' hero swap'+(swaps===1?'':'s')+' across the climb · Original plan '+original+
       ' · Highest XP loss '+(peak>0 && peak<0.01?'<0.01%':number(peak)+'%')+' per boss';
   }
@@ -1652,7 +1670,9 @@
     const panel = comparison(), key = panel.showTeamB ? 'b' : 'a';
     const leveler = panel.levelingTargets[key], slot = panel.teams[key][leveler];
     $('xp-plan-title').textContent = slot ? byId.get(slot.id).name + ' leveling plan' : 'Leveling plan';
-    $('xp-plan-intro').textContent = `Each change must increase XP per boss by more than ${ENGINE.minimumPlanGain}%. Gains compare the new setup with keeping the previous one at the same rank, using Team ${key.toUpperCase()}’s roster and locks.`;
+    const gain=state.settings.experienceMinGain;
+    $('xp-plan-intro').textContent = `Each change must increase XP per boss by more than ${gain}%. Gains compare the new setup with keeping the previous one at the same rank, using Team ${key.toUpperCase()}’s roster and locks.`;
+    if (document.activeElement !== $('xp-min-gain')) $('xp-min-gain').value=gain;
     $('xp-veteran-stacks').value = state.settings.experienceVeteranStacks;
     const shareChance = state.settings.experienceSkillPowerMode === 'lineup' ? 'Veteran’s share chance uses each lineup’s Skill Power.'
       : `Veteran’s captured share chance is ${number(state.settings.experienceVeteranShareChance)}% before tiles.`;
@@ -1716,7 +1736,7 @@
       if (roadmap !== active) return;
       if (message.row) {
         active.rows.push(message.row);
-        active.standard.push(ENGINE.experiencePlanStep(active.standard.at(-1), message.row, settings, active.rows));
+        updateStandardPlan(active);
         active.groups = ENGINE.groupExperienceRanges(active.standard);
       }
       if (message.error || active.rows.length === active.total) {
@@ -2726,6 +2746,11 @@
     renderRoadmap();
     save();
   }
+  $('xp-min-gain').addEventListener('change', event => {
+    state.settings.experienceMinGain=ENGINE.normalizeExperienceMinGain(event.target.value);
+    event.target.value=state.settings.experienceMinGain;
+    updateRoutePreference();
+  });
   $('xp-minimize-changes').addEventListener('change', event => {
     state.settings.experienceMinimizeChanges=event.target.checked;
     updateRoutePreference();
