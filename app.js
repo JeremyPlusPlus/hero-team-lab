@@ -1509,8 +1509,9 @@
   function gainLabel(stage) {
     const gain=stage.xpGain;
     if (gain===null) return 'XP starts';
-    if (Math.abs(gain)<1e-10) return 'Same XP';
-    return (gain>0?'+':'−')+lossLabel(Math.abs(gain))+' XP';
+    // A qualifying gain just above the cutoff can round to exactly 5%.
+    const label=number(gain)===String(ENGINE.minimumPlanGain) ? precise(gain) : number(gain);
+    return label===String(ENGINE.minimumPlanGain) ? `&gt;${label}% XP` : `+${label}% XP`;
   }
   function gainSummary(stage) {
     return `At rank ${number(stage.from)}, keeping the previous setup earns ${scoreFormat(stage.previousScore)} XP per boss. This setup earns ${scoreFormat(stage.score)}.`;
@@ -1553,7 +1554,7 @@
     const original=roadmap.standard.reduce((n,row,i)=>i ? n+rosterDelta(roadmap.standard[i-1].team,row.team).count : 0,0);
     const peak=Math.max(...rows.map(row=>row.xpLoss));
     const conflict=minimumLoss>state.settings.experienceMaxLoss+1e-10
-      ? `The ${ENGINE.minimumSwapGain}% swap rule requires a higher XP loss limit. Showing the lowest possible loss. ` : '';
+      ? `Requiring gains above ${ENGINE.minimumPlanGain}% conflicts with your XP loss limit. Showing the lowest possible loss. ` : '';
     return conflict+swaps+' hero swap'+(swaps===1?'':'s')+' across the climb · Original plan '+original+
       ' · Highest XP loss '+(peak>0 && peak<0.01?'<0.01%':number(peak)+'%')+' per boss';
   }
@@ -1651,7 +1652,7 @@
     const panel = comparison(), key = panel.showTeamB ? 'b' : 'a';
     const leveler = panel.levelingTargets[key], slot = panel.teams[key][leveler];
     $('xp-plan-title').textContent = slot ? byId.get(slot.id).name + ' leveling plan' : 'Leveling plan';
-    $('xp-plan-intro').textContent = `XP gains compare each change with keeping the previous setup at the same rank. The planner swaps heroes only for at least ${ENGINE.minimumSwapGain}% more XP per boss. It uses Team ${key.toUpperCase()}’s roster and locks.`;
+    $('xp-plan-intro').textContent = `Each change must increase XP per boss by more than ${ENGINE.minimumPlanGain}%. Gains compare the new setup with keeping the previous one at the same rank, using Team ${key.toUpperCase()}’s roster and locks.`;
     $('xp-veteran-stacks').value = state.settings.experienceVeteranStacks;
     const shareChance = state.settings.experienceSkillPowerMode === 'lineup' ? 'Veteran’s share chance uses each lineup’s Skill Power.'
       : `Veteran’s captured share chance is ${number(state.settings.experienceVeteranShareChance)}% before tiles.`;
@@ -1715,7 +1716,7 @@
       if (roadmap !== active) return;
       if (message.row) {
         active.rows.push(message.row);
-        active.standard.push(ENGINE.experiencePlanStep(active.standard.at(-1), message.row, settings));
+        active.standard.push(ENGINE.experiencePlanStep(active.standard.at(-1), message.row, settings, active.rows));
         active.groups = ENGINE.groupExperienceRanges(active.standard);
       }
       if (message.error || active.rows.length === active.total) {

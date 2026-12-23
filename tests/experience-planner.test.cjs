@@ -130,10 +130,10 @@ test('XP placement searches the Veteran skill tile together with the leveler and
 
 function marginalSwapPlan() {
   // Both teams double their boss payout at 15. Relative to the incumbent's
-  // 100,000 Rank XP, the challenger adds 2,999 at 15 and exactly 3,000 at 50.
+  // 100,000 Rank XP, the challenger adds 5,000 at 15 and 5,001 at 50.
   const E=load([{id:'target',milestones:[milestone('Boss Exp',100,15)],synergies:[
     {tier:1,type:'Rank Exp',global:true,value:10000,requires:['early']},
-    {tier:2,type:'Rank Exp',global:true,value:12999,requires:['late']},
+    {tier:2,type:'Rank Exp',global:true,value:15000,requires:['late']},
     {tier:3,type:'Rank Exp',global:true,value:1,requires:['late']},
     {tier:4,type:'Rank Exp',global:true,value:10000,requires:['late']}
   ]},{id:'early'},{id:'late'}]);
@@ -143,7 +143,7 @@ function marginalSwapPlan() {
   return {E,settings,rows};
 }
 
-test('the plan rejects a 2.999% swap and retries the same challenger at exactly 3% at the next unlock', () => {
+test('the plan rejects exactly 5.000% and accepts the same challenger at 5.001% on the next unlock', () => {
   const {E,settings,rows}=marginalSwapPlan();
   const original=JSON.stringify(rows);
   const first=E.experiencePlanStep(null,rows[0],settings);
@@ -154,13 +154,14 @@ test('the plan rejects a 2.999% swap and retries the same challenger at exactly 
   assert.equal(rows[1].team[1].id,'late');
   assert.equal(kept.team[1].id,'early');
   assert.equal(kept.previousScore,2*first.score);
+  assert.ok(Math.abs(rows[1].score/kept.previousScore-1.05)<1e-12);
   assert.equal(kept.score,kept.previousScore);
   assert.equal(kept.xpGain,0);
   assert.equal(kept.attackerComparison.rows[kept.attackerIndex].score,kept.score);
   const changed=E.experiencePlanStep(kept,rows[2],settings);
   assert.equal(changed.team[1].id,'late');
   assert.equal(changed.previousScore,kept.score);
-  assert.ok(Math.abs(changed.xpGain-3)<1e-10);
+  assert.ok(Math.abs(changed.xpGain-5.001)<1e-10);
   const groups=E.groupExperienceRanges([first,kept,changed]);
   assert.deepEqual(Array.from(groups,g=>[g.from,g.to]),[[1,49],[50,99]]);
   assert.equal(JSON.stringify(rows),original);
@@ -185,19 +186,82 @@ test('a small duplicate swap cannot claim the gain from a newly unlocked style a
   assert.equal(kept.attackerComparison.rows[1].score,kept.score);
 });
 
-test('a style change alone can still earn less than 3% and appear in the plan', () => {
+// Each fixture has a small proposed change at the second unlock. The third
+// unlock makes switching worthwhile even with a 7% loss budget.
+function checkDelayedChange(E,settings,rows,kind,keptScore,finalBaseline) {
+  const [first,next,last]=rows;
+  const kept=E.experiencePlanStep(first,next,settings);
+  const changed=E.experiencePlanStep(kept,last,settings);
+  const select=E.prepareExperienceRoute(rows,settings);
+  const minimized=select(7), strict=select(0);
+  assert.ok(next.score>keptScore && next.score/keptScore<=1.05+1e-12);
+  assert.ok(Math.abs(strict.minimumLoss-100*(1-keptScore/next.score))<1e-9);
+  for(const plan of [[first,kept,changed],minimized.rows,strict.rows]) {
+    const [,middle,end]=plan;
+    assert.equal(middle.previousScore,keptScore);
+    assert.equal(middle.score,keptScore);
+    assert.equal(middle.xpGain,0);
+    assert.equal(middle.style,first.style);
+    assert.equal(middle.attackerIndex,first.attackerIndex);
+    assert.equal(middle.attackerComparison.selectedIndex,first.attackerIndex);
+    assert.equal(middle.attackerComparison.rows[middle.attackerIndex].score,keptScore);
+    assert.deepEqual(Array.from(middle.team,s=>[s.id,s.level,s.tile,s.locked]),
+      Array.from(first.team,s=>[s.id,s.id==='target'?next.from:s.level,s.tile,s.locked]));
+    assert.ok(Math.abs(end.previousScore-finalBaseline)<1e-10);
+    assert.ok(end.xpGain>5);
+    assert.ok(Math.abs(end.xpGain-100*(last.score/finalBaseline-1))<1e-9);
+    const groups=E.groupExperienceRanges(plan);
+    assert.deepEqual(Array.from(groups,g=>[g.from,g.to]),[[first.from,next.to],[last.from,last.to]]);
+    assert.deepEqual(Array.from(groups[1].changes),[kind]);
+  }
+}
+
+test('a 0.8% style change waits until a worthwhile style unlocks', () => {
   const E=load([{id:'target',synergies:[
     {tier:1,type:'Boss Exp',value:25,global:true,requires:['support']}
   ]},{id:'support'}]);
   const team=[slot('target',250),slot('support',800)];
-  const [first,next]=[250,300].map(rank=>E.suggestExperienceRange(team,neutral,['support'],rank));
-  const changed=E.experiencePlanStep(first,next,neutral);
-  assert.equal(changed.style,'commander');
-  assert.equal(changed.previousScore,1.25);
-  assert.ok(Math.abs(changed.xpGain-0.8)<1e-10);
+  const rows=[250,300,500].map(rank=>E.suggestExperienceRange(team,neutral,['support'],rank));
+  assert.deepEqual(rows.map(r=>r.style),['none','commander','expFactory']);
+  checkDelayedChange(E,neutral,rows,'style',1.25,1.25);
 });
 
-test('minimizing changes delays an unavoidable swap until the gain reaches 3%', () => {
+test('an attacker-only gain of exactly 5% keeps Veteran sharing while both leveling copies progress', () => {
+  const E=load([{id:'target',milestones:[milestone('Boss Exp',26,15),milestone('Boss Exp',10,50)]},
+    {id:'veteran',milestones:[milestone('Boss Exp',20,1)]}]);
+  const settings={...neutral,experienceVeteranStacks:0,experienceVeteranSuperChance:0,experienceAttacker:'self'};
+  const team=[slot('target',1),slot('veteran',900,true),slot('target',1,true)];
+  const rows=[1,15,50].map(rank=>E.suggestExperienceRange(team,settings,[],rank));
+  assert.deepEqual(rows.map(r=>r.attackerIndex),[1,0,0]);
+  assert.equal(rows[1].score,1.26);
+  checkDelayedChange(E,settings,rows,'attacker',1.2,1.2);
+});
+
+test('a tile-only move compares the same rank with the previous tile even after new milestones', () => {
+  const E=load([{id:'target',milestones:[milestone('Boss Exp',150,15),milestone('Boss Exp',200,50)]}]);
+  const settings={...neutral,snowFort:true,experienceTile:10};
+  const rows=[1,15,50].map(rank=>E.suggestExperienceRange([slot('target',1)],settings,[],rank));
+  assert.deepEqual(rows.map(r=>r.team[0].tile),['experience','milestone','milestone']);
+  checkDelayedChange(E,settings,rows,'tiles',2.5*1.1,2.5*3*1.1);
+});
+
+test('a deferred tile move can later pay off without the proposed 5% hero replacement', () => {
+  const E=load([{id:'target',milestones:[milestone('Boss Exp',150,15),milestone('Boss Exp',200,50)],
+    synergies:[{tier:3,type:'Rank Exp',value:5,global:true,requires:['new']}]},{id:'old'},{id:'new'}]);
+  const settings={...neutral,snowFort:true,experienceTile:10};
+  const team=[slot('target',1),slot('old',10000)];
+  const [first,next,last]=[1,15,50].map(rank=>E.suggestExperienceRange(team,settings,['old','new'],rank));
+  const kept=E.experiencePlanStep(first,next,settings);
+  assert.equal(kept.team[0].tile,'experience');
+  assert.equal(last.team[1].id,'new');
+  const changed=E.experiencePlanStep(kept,last,settings,[first,next]);
+  assert.equal(changed.team[0].tile,'milestone');
+  assert.equal(changed.team[1].id,'old');
+  assert.ok(Math.abs(last.score/changed.score-1.05)<1e-10);
+  assert.ok(changed.xpGain>15);
+});
+
+test('minimizing changes delays an unavoidable swap until the gain exceeds 5%', () => {
   const {E,settings,rows}=marginalSwapPlan();
   // The 7% loss limit rules out starting with late or ending with early.
   const select=E.prepareExperienceRoute(rows,settings);
@@ -206,12 +270,13 @@ test('minimizing changes delays an unavoidable swap until the gain reaches 3%', 
   assert.deepEqual(Array.from(route.rows,row=>row.team[1].id),['early','early','late','late']);
   const kept=route.rows[1];
   assert.equal(kept.bestScore,rows[1].score);
-  assert.ok(Math.abs(kept.xpLoss-100*(1-1/1.02999))<1e-10);
-  assert.ok(Math.abs(route.rows[2].xpGain-3)<1e-10);
-  // A zero-loss path would require the rejected 2.999% swap at rank 15.
+  assert.ok(Math.abs(kept.xpLoss-100*(1-1/1.05))<1e-10);
+  assert.ok(Math.abs(route.rows[2].xpGain-5.001)<1e-10);
+  // A zero-loss path would require the rejected 5% swap at rank 15.
   const strict=select(0);
   assert.equal(strict.minimumLoss,kept.xpLoss);
   assert.equal(strict.rows[1].team[1].id,'early');
+  assert.ok(Math.abs(strict.rows[2].xpGain-5.001)<1e-10);
   assert.equal(Math.max(...strict.rows.map(row=>row.xpLoss)),strict.minimumLoss);
 });
 
@@ -273,6 +338,9 @@ test('every hero can minimize changes with XP, attacker and style that replay at
     }));
     const chosen=E.prepareExperienceRoute(stages,settings)(7);
     assert.equal(chosen.rows.length,stages.length);
+    for(const group of E.groupExperienceRanges(chosen.rows).slice(1)) {
+      assert.ok(group.stages[0].xpGain>5,id+' at '+group.from);
+    }
     for(const row of chosen.rows) {
       const label=id+' at '+row.from;
       assert.equal(row.team[1].id,id,label);

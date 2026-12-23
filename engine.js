@@ -3052,12 +3052,12 @@
     const plan=result.experiencePlan;
     return {...result,...stage,style:plan.styleId,attackerIndex:plan.attackerIndex};
   }
-  // A swap must beat the retained heroes at this rank, including styles and
-  // attackers they can already use. Test before rounding for display.
-  const minimumSwapGain=3;
-  function worthSwapping(proposed,kept) {
-    return proposed>kept && proposed/kept >= 1+minimumSwapGain/100-1e-12;
+  const minimumPlanGain=5;
+  function worthChanging(proposed,kept) {
+    // Compare before display rounding. Treat floating-point noise at 5% as a tie.
+    return proposed>kept && proposed/kept > 1+minimumPlanGain/100+8*Number.EPSILON;
   }
+  const xpRosterKey=team=>team.map(slot=>slot.id).sort().join(',');
   function teamAtRank(previous,rank) {
     const team=copyTeam(previous.team), target=previous.experiencePlan.levelerIndex;
     team[target].level=rank;
@@ -3065,27 +3065,44 @@
   }
   // The displayed gain covers every action shown, including changes of
   // attacker and style. Automatic rank unlocks apply to both payouts.
-  function withExperienceGain(previous,row,settings) {
-    if (!previous) return row;
-    const kept=teamAtRank(previous,row.from);
-    const previousScore=evaluate(kept,{...settings,experienceStyle:previous.style,
-      experienceAttacker:previous.attackerIndex},true).metrics.experience;
+  function withExperienceGain(row,previousScore) {
+    if (previousScore==null) return row;
     const xpGain=previousScore>0 ? 100*(row.score/previousScore-1) : row.score>0 ? null : 0;
     return {...row,previousScore,xpGain};
   }
-  function experiencePlanStep(previous,proposed,settings) {
+  function experiencePlanStep(previous,proposed,settings,history=[]) {
     if (!previous) return proposed;
-    let row=proposed;
-    const before=countsFor(previous.team), after=countsFor(proposed.team);
-    if (proposed.team.length!==previous.team.length || Object.keys(after).some(id=>before[id]!==after[id])) {
-      const kept=teamAtRank(previous,proposed.from);
-      const result=suggestionResult(kept,{...settings,experienceStyle:'auto',experienceAttacker:'best'},
-        'experience',proposed.evaluated,proposed.skillMethod);
-      if (!worthSwapping(proposed.score,result.score)) {
-        row={...result,from:proposed.from,to:proposed.to,style:result.experiencePlan.styleId};
-      }
+    const {from,to,evaluated,skillMethod}=proposed;
+    function replay(stage,style,attacker) {
+      const result=suggestionResult(teamAtRank(stage,from),{...settings,experienceStyle:style,
+        experienceAttacker:attacker},'experience',evaluated,skillMethod);
+      return {...result,from,to,style:result.experiencePlan.styleId};
     }
-    return withExperienceGain(previous,row,settings);
+    const kept=replay(previous,previous.style,previous.attackerIndex);
+    if (!worthChanging(proposed.score,kept.score)) {
+      // Interchangeable slots can move without changing the player's setup.
+      const equivalent=groupExperienceRanges([previous,proposed]).length===1;
+      return withExperienceGain(equivalent ? proposed : kept,kept.score);
+    }
+    let row=proposed;
+    const roster=xpRosterKey(previous.team);
+    if (xpRosterKey(proposed.team)!==roster) {
+      // Revisit deferred placements too. A newly worthwhile style or tile
+      // change must not hide a marginal hero replacement in the same row.
+      let sameHeroes=kept;
+      const checked=new Set();
+      for (const stage of [previous,...history]) {
+        if (xpRosterKey(stage.team)!==roster) continue;
+        const key=JSON.stringify(teamAtRank(stage,from));
+        if (checked.has(key)) continue;
+        checked.add(key);
+        const alternative=replay(stage,'auto','best');
+        if (alternative.score>sameHeroes.score) sameHeroes=alternative;
+      }
+      if (!worthChanging(proposed.score,sameHeroes.score))
+        row=worthChanging(sameHeroes.score,kept.score) ? sameHeroes : kept;
+    }
+    return withExperienceGain(row,kept.score);
   }
   // Re-score the ordinary planner's legal teams at every unlock. A good
   // late-game roster can work earlier too, with a different killer or style.
@@ -3099,21 +3116,37 @@
       syncLevelingCopies(team,target);
       templates.set(JSON.stringify(team),team);
     }
-    const teams=[...templates.values()];
+    const teams=[...templates.values()], rosters=teams.map(xpRosterKey);
+    // Keep a stable index for each actual setup. An older style/attacker
+    // must remain selectable even after it stops being the best choice.
+    const setups=new Map();
     const candidates=stages.map(({from,to})=>{
-      const options=teams.map((template,index)=>{
+      const bestByRoster=new Map();
+      const current=teams.map((template,index)=>{
         const team=copyTeam(template);
         team[target].level=from;
         syncLevelingCopies(team,target);
         const plan=evaluate(team,s,true).experiencePlan;
-        return {index,team,score:plan.score,attacker:team[plan.attackerIndex].id};
+        const {styleId:style,attackerIndex,score}=plan;
+        const key=[index,style,attackerIndex].join(':');
+        if (!setups.has(key)) setups.set(key,{index,style,attackerIndex,id:setups.size});
+        const roster=rosters[index];
+        bestByRoster.set(roster,Math.max(score,bestByRoster.get(roster)??0));
+        return {team,score,key};
+      });
+      const options=Array.from(setups,([key,setup])=>{
+        const {index,style,attackerIndex}=setup;
+        const best=current[index], team=best.team;
+        const score=best.key===key ? best.score : evaluate(team,{...s,experienceStyle:style,
+          experienceAttacker:attackerIndex},true).metrics.experience;
+        return {...setup,team,score,attacker:team[attackerIndex].id};
       });
       const bestScore=Math.max(...options.map(o=>o.score));
       for (const option of options) {
         const ratio=bestScore>0 ? option.score/bestScore : 1;
         option.loss=ratio>=1-1e-12 ? 0 : 100*(1-ratio);
       }
-      return {from,to,bestScore,options};
+      return {from,to,bestScore,bestByRoster,options};
     });
 
     // Multiset distance counts individual replacements, ignoring permutations.
@@ -3131,13 +3164,18 @@
       swaps:unmatched(before,after,slot=>slot.id),moves:unmatched(before,after,placement)
     })));
     // Build legal transitions once. A very tight loss budget can conflict
-    // with the swap floor. Find the smallest feasible peak loss for the UI.
-    let peaks=teams.map(()=>0);
-    for (const [i,{options}] of candidates.entries()) {
+    // with the minimum gain. Find the smallest feasible peak loss for the UI.
+    let peaks=[];
+    for (const [i,{options,bestByRoster}] of candidates.entries()) {
       peaks=options.map(option=>{
         if (!i) return option.loss;
-        option.allowedFrom=options.map(before=>!transitions[before.index][option.index].swaps ||
-          worthSwapping(option.score,before.score));
+        option.allowedFrom=peaks.map((_,id)=>{
+          if (id===option.id) return true;
+          const before=options[id];
+          const baseline=transitions[before.index][option.index].swaps
+            ? bestByRoster.get(rosters[before.index]) : before.score;
+          return worthChanging(option.score,baseline);
+        });
         const reachable=peaks.filter((_,j)=>option.allowedFrom[j]);
         return Math.max(option.loss,Math.min(...reachable));
       });
@@ -3161,7 +3199,7 @@
           let best;
           for (const prev of paths) {
             const before=prev.option;
-            if (before && !option.allowedFrom[before.index]) continue;
+            if (before && !option.allowedFrom[before.id]) continue;
             const change=before && transitions[before.index][option.index];
             const path={option,prev,swaps:prev.swaps+(change?.swaps??0),
               moves:prev.moves+(change?.moves??0)+(before && before.attacker!==option.attacker?1:0),
@@ -3179,8 +3217,9 @@
       chosen.reverse();
       const rows=[];
       for (const [i,option] of chosen.entries()) {
-        const {from,to,bestScore}=candidates[i];
-        const replay=team=>suggestionResult(team,s,'experience',stages[i].evaluated,stages[i].skillMethod);
+        const {from,to,bestScore,options}=candidates[i];
+        const replay=team=>suggestionResult(team,{...s,experienceStyle:option.style,
+          experienceAttacker:team.indexOf(option.team[option.attackerIndex])},'experience',stages[i].evaluated,stages[i].skillMethod);
         let result=replay(option.team);
         if (i>0) {
           // Preserve slots if changing the order does not affect rounding or
@@ -3192,7 +3231,7 @@
               aligned[trial.attackerIndex].id===option.attacker) result=trial;
         }
         const row={...result,from,to,style:result.experiencePlan.styleId,bestScore,xpLoss:option.loss};
-        rows.push(withExperienceGain(rows.at(-1),row,s));
+        rows.push(withExperienceGain(row,i ? options[chosen[i-1].id].score : null));
       }
       return {rows,swaps,minimumLoss};
     };
@@ -3256,5 +3295,5 @@
     }
     return groups;
   }
-  root.HeroEngine = {availableHeroIds,heroCopyLimit,evaluate,experienceRollPayout,rankMilestoneSupport,rankExperienceLevelers,createExperienceClimb,rankExperienceClimb,experienceRankThreshold,normalizeHeroAscensionCounts:normalizeHeroIntegerMap,xpRankingReference,damageRankingReference,optimizeTeam,optimizePlacements,optimizeExperienceSupportStyles,experienceRanges,suggestExperienceRange,experiencePlanStep,minimumSwapGain,prepareExperienceRoute,groupExperienceRanges,experienceStyles,experienceTierLevels,experienceSkillsFor,compareExperienceAttackers,compareExperienceAttackerTiles,compareExperienceLevelerTiles:compareExperienceAttackerTiles,normalizeExperienceReference,captureExperienceReference,defaultExperienceReference,upgradeExperienceReference,normalizeDamageCritAmounts,normalizeDamageCritRanks,heroCritChances,normalizeAccountExperience,normalizeAccountMapTiles,normalizeGoldGameProfile,normalizeExperienceSkillPowerProfile,normalizeChanceReference,defaultChanceReferences,captureChanceReference,chanceDetailsFor,compareGoldAttackerTiles,compareDamageAttackerTiles,damageSkillDefinitions,damageSupportDefinitions,statMode,canonicalType,teamSynergyCheck,synergyActive,synergyPartnersNeeded,cleanTeam,settingsFor,normalizeHeroAscensions,ascensionLevelCaps,ascensionFactors,makeScorer,defaults,merge,styleFor,mapFor,scalesFor,tierScale,milestoneValue,synergyValue,chances,normalizeAccountEnergy,damageSkillFor,damageSupportFor,tagFocuses,effectiveSkillPower};
+  root.HeroEngine = {availableHeroIds,heroCopyLimit,evaluate,experienceRollPayout,rankMilestoneSupport,rankExperienceLevelers,createExperienceClimb,rankExperienceClimb,experienceRankThreshold,normalizeHeroAscensionCounts:normalizeHeroIntegerMap,xpRankingReference,damageRankingReference,optimizeTeam,optimizePlacements,optimizeExperienceSupportStyles,experienceRanges,suggestExperienceRange,experiencePlanStep,minimumPlanGain,prepareExperienceRoute,groupExperienceRanges,experienceStyles,experienceTierLevels,experienceSkillsFor,compareExperienceAttackers,compareExperienceAttackerTiles,compareExperienceLevelerTiles:compareExperienceAttackerTiles,normalizeExperienceReference,captureExperienceReference,defaultExperienceReference,upgradeExperienceReference,normalizeDamageCritAmounts,normalizeDamageCritRanks,heroCritChances,normalizeAccountExperience,normalizeAccountMapTiles,normalizeGoldGameProfile,normalizeExperienceSkillPowerProfile,normalizeChanceReference,defaultChanceReferences,captureChanceReference,chanceDetailsFor,compareGoldAttackerTiles,compareDamageAttackerTiles,damageSkillDefinitions,damageSupportDefinitions,statMode,canonicalType,teamSynergyCheck,synergyActive,synergyPartnersNeeded,cleanTeam,settingsFor,normalizeHeroAscensions,ascensionLevelCaps,ascensionFactors,makeScorer,defaults,merge,styleFor,mapFor,scalesFor,tierScale,milestoneValue,synergyValue,chances,normalizeAccountEnergy,damageSkillFor,damageSupportFor,tagFocuses,effectiveSkillPower};
 })(typeof window !== 'undefined' ? window : globalThis);

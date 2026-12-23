@@ -2554,7 +2554,7 @@ test('the leveling plan carries a skipped swap into previews and Apply, then sho
   assert.match(results.innerHTML,/1–49/);
   assert.doesNotMatch(results.innerHTML,/Wizard|xp-change-gain/);
   await app.flush();
-  assert.match(app.elements.get('xp-plan-intro').textContent,/3%/);
+  assert.match(app.elements.get('xp-plan-intro').textContent,/more than 5%/);
   assert.equal((results.innerHTML.match(/xp-change-gain/g)||[]).length,1);
   assert.match(results.innerHTML,/Scout → Templar/);
   assert.match(results.innerHTML,/\+8% XP at 50</);
@@ -2565,6 +2565,39 @@ test('the leveling plan carries a skipped swap into previews and Apply, then sho
   assert.match(results.innerHTML,/\+8% XP at 50</);
   await app.click('xp-plan-results',{xpApply:'0'});
   assert.deepEqual(app.state().focusTeams.experience.teams.b,team(30,'scout'));
+});
+
+test('Ballista keeps the previous Veteran and Wizard tiles when a move gains less than 5% at 3500', async () => {
+  const saved=load().state(), panel=saved.focusTeams.experience;
+  saved.focus='experience';
+  panel.showTeamB=panel.teamAReady=true;
+  panel.attackers.b=panel.levelingTargets.b=6;
+  const team=level=>['viking','veteran','veteran','templar','wizard','ranger','ballista','archer','veteran','ranger']
+    .map((id,i)=>slot(id,i===6?level:15000,false,
+      ['synergy','skill','milestone','normal','synergy','milestone','experience','skill','synergy','milestone'][i]));
+  panel.teams.b=team(3600);
+  const app=load(saved), results=app.elements.get('xp-plan-results');
+  const ranges=[{from:2500,to:3499},{from:3500,to:4500}];
+  app.engine.experienceRanges=()=>ranges;
+  app.engine.suggestExperienceRange=(_seed,s,_allowed,rank)=>{
+    const lineup=team(rank), settings={...s,experienceStyle:'industrialist',experienceAttacker:'self'};
+    const keep=app.engine.evaluate(lineup,settings).metrics.experience;
+    if (rank===3500) { lineup[2].tile='synergy'; lineup[4].tile='milestone'; }
+    const result=app.engine.evaluate(lineup,settings);
+    if (rank===3500) assert.ok(result.metrics.experience>keep && result.metrics.experience<1.05*keep);
+    return {...ranges.find(r=>r.from===rank),team:lineup,attackerIndex:6,style:'industrialist',
+      score:result.metrics.experience,experiencePlan:result.experiencePlan,attackerComparison:app.engine.compareExperienceAttackers(result)};
+  };
+  await app.click('xp-plan-build'); await app.flush();
+  assert.match(results.innerHTML,/2,500–4,500/);
+  assert.doesNotMatch(results.innerHTML,/xp-change-gain|Changed · Tiles/);
+  await app.click('xp-plan-results',{xpCompare:'0'});
+  assert.match(results.innerHTML,/Boss kills at levels 3,500–4,500/);
+  await app.click('xp-plan-results',{xpApply:'0'});
+  const applied=app.state().focusTeams.experience.teams.b;
+  assert.equal(applied[6].level,3600);
+  assert.equal(applied[2].tile,'milestone');
+  assert.equal(applied[4].tile,'synergy');
 });
 
 test('fewer lineup changes starts off for existing setups and preserves a custom XP loss limit on export and import', async () => {
@@ -2632,7 +2665,8 @@ test('Viking shows the loss for each unlock, reuses the search, and applies the 
   };
   await app.click('xp-plan-build'); await app.flush();
   const baseline = results.innerHTML;
-  assert.match(baseline, /Forester/);
+  assert.doesNotMatch(baseline, /Forester/,'the marginal swap at 300 stays hidden');
+  assert.match(baseline,/Ranger → Ballista.*\+6\.48% XP at 500/);
   assert.doesNotMatch(baseline, /XP loss/i);
   await app.check('xp-minimize-changes',true); await app.flush();
   const losses = results.innerHTML.replace(/<[^>]*>/g,' ').replace(/\s+/g,' ');
@@ -2643,8 +2677,10 @@ test('Viking shows the loss for each unlock, reuses the search, and applies the 
   assert.match(app.elements.get('xp-plan-status').textContent,/0 hero swaps/);
   assert.equal((results.innerHTML.match(/data-xp-apply=/g)||[]).length, 2);
   await app.change('xp-max-loss',null,0); await app.flush();
-  assert.match(results.innerHTML, /Forester/);
-  assert.doesNotMatch(results.innerHTML, /3\.26%|6\.09%/);
+  assert.doesNotMatch(results.innerHTML, /Forester|6\.09%/);
+  assert.match(results.innerHTML, /3\.26%/);
+  assert.match(results.innerHTML,/Ranger → Ballista.*\+6\.48% XP at 500/);
+  assert.match(app.elements.get('xp-plan-status').textContent,/above 5% conflicts/);
   await app.check('xp-minimize-changes',false); await app.flush();
   assert.equal(results.innerHTML,baseline);
   await app.check('xp-minimize-changes',true);
@@ -2761,11 +2797,11 @@ test('streaming extends an open recommendation and applies the matching underlyi
   panel.teams.b = [slot('militia',150),slot('veteran',1000),slot('scout',1000)];
   const app = load(saved), results = app.elements.get('xp-plan-results');
   // At level 100 the solver changes only the slot order. At 300 the support
-  // changes to Ranger, which requires an action in the game.
+  // changes to Templar, whose Rank XP bonus clears the 5% threshold.
   const stages = [
     {from:1,to:99,supports:['veteran','scout']},
     {from:100,to:299,supports:['scout','veteran']},
-    {from:300,to:4500,supports:['ranger','veteran']}
+    {from:300,to:4500,supports:['templar','veteran']}
   ];
   app.engine.experienceRanges = () => stages.map(({from,to})=>({from,to}));
   app.engine.suggestExperienceRange = (_previousTeam,settings,_allowed,level) => {
