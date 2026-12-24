@@ -144,7 +144,7 @@
       .some(i => integer(save['functionActive' + i]) === functionId);
   }
 
-  // Permanent Snow Fort rolls, including equipped automation. Amounts exclude
+  // Permanent rolls before map perks, including equipped automation. Amounts exclude
   // the base ×2/×3, excess chance, heroes, ads and active spells.
   function accountGold(save) {
     const n = key => integer(save[key]) ?? 0;
@@ -326,6 +326,26 @@
     return {accountFlat, runePercent:n('runeMasterSkillPowerPct'), spellLevel:n('spellHeroSkillPower'), heroAttributes};
   }
 
+  function mapTileStrengths(save, mapNumber) {
+    // ci.bje ignores the map's equipment before the wave-25,000 unlock.
+    const unlocked = (integer(save.statHighestWave) ?? 0) >= 25000;
+    const upgrades = {
+      milestoneTilePercent:['milestoneBonus', 2], synergyTilePercent:['synergyBonus', 1],
+      skillTilePercent:['skillPowerPct', 2], goldKillGoldTile:['gold', 25],
+      damageTile:['damage', 25], experienceTile:['rankExpPct', 2]
+    };
+    const strengths = {};
+    let recorded = false;
+    for (const [key, [field, percent]] of Object.entries(upgrades)) {
+      const rank = integer(save[`map${mapNumber}Slots_${field}`]);
+      if (rank !== null) recorded = true;
+      strengths[key] = unlocked ? percent * (rank ?? 0) : 0;
+    }
+    // Older exports can lack Astral upgrades entirely. Preserve the distinction
+    // between missing data and an account with all six upgrades at rank zero.
+    return recorded || mapNumber === 2 ? strengths : null;
+  }
+
   function snowFortSettings(save) {
     const n = key => integer(save[key]) ?? 0;
     const perkScale = (1 + 0.02 * n('ultimusMapPerks')) * (1 + 0.02 * n('runeMapPerks'))
@@ -334,10 +354,8 @@
     const equipped = Array.isArray(save.map2Perks_equipped) ? save.map2Perks_equipped : [];
     const perk = (id, base, increment, key) => equipped.includes(id)
       ? Math.round((base + increment * n(key)) * perkScale) : 0;
-    // ci.bje ignores the map's equipment before the wave-25,000 unlock.
-    const tilesUnlocked = n('statHighestWave') >= 25000;
-    const milestoneTilePercent = tilesUnlocked ? 2 * n('map2Slots_milestoneBonus') : 0;
-    const synergyTilePercent = tilesUnlocked ? n('map2Slots_synergyBonus') : 0;
+    const {milestoneTilePercent, synergyTilePercent, skillTilePercent, goldKillGoldTile,
+      damageTile, experienceTile} = mapTileStrengths(save, 2);
     return {
       settings:{
         baseEnergy:baseEnergyIncome(save),
@@ -349,19 +367,16 @@
         tier34Scale:1 + 0.15 * n('masterySynergy34Bonus'),
         mapT56:perk(9, 15, 3, 'map2Perks_synergy56'), mapT7:perk(10, 10, 2, 'map2Perks_synergy78'),
         mapMastery:perk(15, 3, 1, 'map2Perks_masterySkillPower'),
-        goldKillGoldTile:tilesUnlocked ? 25 * n('map2Slots_gold') : 0,
-        damageTile:tilesUnlocked ? 25 * n('map2Slots_damage') : 0,
-        damageMasteryTileBoost:tilesUnlocked ? 2 * n('map2Slots_skillPowerPct') : 0
+        goldKillGoldTile, damageTile, damageMasteryTileBoost:skillTilePercent
       },
       experienceSettings:{
         experienceMilestoneTilePercent:milestoneTilePercent,
         experienceSynergyTilePercent:synergyTilePercent,
-        experienceTile:tilesUnlocked ? 2 * n('map2Slots_rankExpPct') : 0,
-        damageSkillTileBoost:tilesUnlocked ? 2 * n('map2Slots_skillPowerPct') : 0
+        experienceTile, damageSkillTileBoost:skillTilePercent
       },
       milestoneTilePercent,
       synergyTilePercent,
-      skillTilePercent:tilesUnlocked ? 2 * n('map2Slots_skillPowerPct') : 0
+      skillTilePercent
     };
   }
 
@@ -511,7 +526,8 @@
     return {presets, experiencePresets, heroAscensions, heroAscensionCounts, heroRanks, heroCopies, heroChances, heroAmounts, immortalAttributes,
       accountGold:accountGold(save), accountDamage:damage, accountExperience:accountExperience(save,heroAttributes),
       accountEnergy:accountEnergy(save,energyAttributes),
-      experienceSkillPowerProfile:experienceSkillPowerProfile(save,prefabs,[]), ...map};
+      experienceSkillPowerProfile:experienceSkillPowerProfile(save,prefabs,[]), ...map,
+      astralTiles:mapTileStrengths(save, 7)};
   }
   window.IdleHeroSave = Object.freeze({readExport, readGoldExport:readExport});
 })();

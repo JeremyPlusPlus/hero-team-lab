@@ -45,6 +45,14 @@ In **Set your progression → Milestones reached**, new setups start at **10k**.
 
 On desktop, progression and account settings are on the left, **Global support rankings** are in the middle, and your team is on the right. **Bonus breakdown** spans the first two columns beneath progression and rankings. The rankings start with all candidates for your focus. Select Team A or B and enable the lineup filter to see only heroes deployed on that team. Selecting a ranked hero shows its contribution.
 
+### Compare Snow Fort and Astral for Gold
+
+Choose **Gold** and load or build your team. Under **Set your progression → Map**, choose **Snow Fort**, **Astral Battleground** or **No map or tiles**. Both teams and all focuses use that choice. A game preset starts on Snow Fort. Switching maps keeps your heroes, levels and placements.
+
+Open **Focus explanations → Mimic income** to see both payouts and the Mimic kill rate Astral needs to break even. Enter successful Mimic kills per hour for one map, switch maps in the report and enter the other rate. Team Lab saves the rates separately and clears them when the lineup, attacker or placements change. Without both rates, compare the expected Gold per Mimic.
+
+Use Astral during its **Gold perks** rotation. Check **Map perks & placement tiles** against your map panel. The comparison assumes the same wave and active skills. Live wave perks, pathing and skill uptime can change the results. Run **Suggest tiles** on the selected map to try better placements.
+
 ### Compare the same climb for every hero
 
 Import a game save and open **Experience → Who to level next → Climb effort · 1,500–4,500**. The default **Same XP cost** comparison gives every hero the same post-ascension XP requirements. Each candidate starts at permanent rank 1,500 and finishes at 4,500. Supports use rank 4,500, so resetting a hero leaves the comparison stable. The ranking keeps your roster, purchased upgrades, attributes and mastery completions. Refresh your save when those change. An ascension count change alone needs no update.

@@ -1,5 +1,5 @@
 HERO TEAM LAB - QUICK START
-Updated December 22, 2026 for Idle Hero TD 17.10
+Updated December 23, 2026 for Idle Hero TD 17.10
 
 1. Extract this ZIP to a folder.
 2. Open hero-team-lab.html in your desktop web browser.
@@ -68,8 +68,8 @@ lets suggestions search for the attacker as well as supports.
 
 In Damage, open Damage skills & attacker tile and choose Use nine-GM
 attacker profiles to load all nine measured skills. The preset enables
-Grand Master and switches off Snow Fort. To compare
-on Snow, enable Apply Snow Fort map bonuses after loading the preset.
+Grand Master and turns off map and tile bonuses. To compare on Snow,
+choose Snow Fort under Set your progression > Map after loading the preset.
 Its +33% mastery perk then applies to the off-map attacker masteries.
 Set Warden's distance to the boss for your fight. In the Damage focus,
 use Enemy kill stacks under Set your progression to compare 0 to 100
@@ -171,6 +171,13 @@ To compare Hunter builds, copy A to B, select Team B build in My ascensions,
 then try Kill Gold 14, Milestone 0 and Synergy 0. Team A keeps the baseline.
 Empty trial fields inherit your account ranks. Enter 0 for an unpurchased
 upgrade. Choose Use my baseline for this hero to clear that hero's trial.
+
+In Gold, choose Snow Fort or Astral Battleground under Set your progression
+> Map. The selection applies to both teams across all focuses. Use Astral
+when Gold perks are active. Check Map perks & placement tiles for the values.
+Open Focus explanations > Mimic income to see both payouts and Astral's
+break-even rate. Enter kills per hour, switch maps and enter the other rate.
+Use the same wave and skill uptime. Live wave perks are outside this model.
 
 Gold defaults to farming Mimic Boss Chests. The expected payout includes
 Super, Ultra and Divine chances. For an hourly index, enter enemies cleared

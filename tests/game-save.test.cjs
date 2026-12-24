@@ -57,6 +57,7 @@ test('reads an exact .reg key, resolves Snow Fort slots and stored loadouts, and
   assert.equal(result.settings.tournamentMilestoneBonus,0);
   assert.equal(result.settings.prestigeSynergyBonus,0);
   assert.equal(result.settings.goldKillGoldTile, 2475);
+  assert.equal(result.astralTiles, null, 'older exports without Astral upgrades retain no Astral profile');
   assert.deepEqual([result.settings.mapT56, result.settings.mapT7, result.settings.mapMastery], [24,0,7]);
   assert.deepEqual([result.milestoneTilePercent,result.synergyTilePercent,result.skillTilePercent],[14,5,12]);
   assert.deepEqual(result.experienceSettings, {experienceBaseRankXp:100,experienceTile:16, damageSkillTileBoost:12,
@@ -72,6 +73,22 @@ test('reads an exact .reg key, resolves Snow Fort slots and stored loadouts, and
   assert.deepEqual(preset.heroChances.hunter, [10,0]);
   assert.deepEqual(preset.heroChances.rogue, [2,2], 'a new attacker keeps its active attributes even when another loadout is named Gold');
   assert.ok(!JSON.stringify(result).includes('private-test-marker'));
+});
+
+test('Astral upgrades use their own tile ranks and leave Snow Fort presets unchanged', async () => {
+  const save = {...fixture(), statHighestWave:25000, map7Slots_equipped:[4,4],
+    map7Slots_milestoneBonus:9, map7Slots_synergyBonus:8, map7Slots_skillPowerPct:7,
+    map7Slots_gold:{fakeValue:11, fakeValueActive:true}, map7Slots_damage:4, map7Slots_rankExpPct:3};
+  const result = await window.IdleHeroSave.readExport(registry(save));
+  assert.deepEqual(result.astralTiles, {milestoneTilePercent:18, synergyTilePercent:8, skillTilePercent:14,
+    goldKillGoldTile:275, damageTile:100, experienceTile:6});
+  assert.equal(result.settings.goldKillGoldTile, 2475);
+  assert.deepEqual(result.presets[0].team.map(slot => slot.tile), ['skill','milestone']);
+  const locked = await read(registry({...save, statHighestWave:24999}));
+  assert.deepEqual(locked.astralTiles, {milestoneTilePercent:0, synergyTilePercent:0, skillTilePercent:0,
+    goldKillGoldTile:0, damageTile:0, experienceTile:0});
+  const unpurchased = await read(registry({...fixture(), map7Slots_gold:0}));
+  assert.deepEqual(unpurchased.astralTiles, locked.astralTiles);
 });
 
 test('binary Mac string and data preferences import the same account and presets as a registry export', async () => {

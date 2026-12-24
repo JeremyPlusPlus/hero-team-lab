@@ -205,10 +205,10 @@
   }
   function makeDamageModel(s,c,size) {
     const capturedDurations=new Map(E.damageSkillDefinitions.map(skill=>[skill.id,s[skill.durationKey]??skill.duration]));
-    const skillTile = s.snowFort ? 1+s.damageSkillTileBoost/100 : 1;
+    const skillTile = s.map.enabled ? 1+s.map.damageSkillTileBoost/100 : 1;
     const accountSpeedFactor=1+c.accountAttackSpeedBonus/100;
     const stylePower = s.grandMaster ? 1.05**size : 1;
-    const masteryPercent=c.championMasteryPercent*stylePower*(s.snowFort?(1+s.mapMastery/100):1)/1.33;
+    const masteryPercent=c.championMasteryPercent*stylePower*s.map.mastery/1.33;
     const otherMastery=masteryPercent/250*c.otherMasteryLevel;
     const prefix=masteryPrefix(masteryPercent);
     const vikingStacks=stackMultipliers(1,0.01*otherMastery,500);
@@ -228,7 +228,7 @@
       const activeSeconds=Math.max(1,10+b[duration]);
       const cooldown=cooldownFor(slot.id,champion?24:(root.IMMORTAL_BASE_COOLDOWN?.[slot.id]??24),teamEffects.reducedCooldown);
       const window=activeWindow(c.fightSeconds,activeSeconds,cooldown);
-      const tile=s.snowFort && slot.tile==='skill' ? skillTile : 1;
+      const tile=s.map.enabled && slot.tile==='skill' ? skillTile : 1;
       // GM's +5% skill power compounds. The generic bonus table also
       // reports these style entries as +5 raw per copy; remove those there.
       const additional=b[power]-(s.grandMaster?5*size:0);
@@ -437,7 +437,7 @@
     // A fresh single Immortal provides no prior kills or executions.
     // Those counters belong to the attacker and reset when its skill expires.
     const s=E.settingsFor({...settings,experienceLeveler:null,damageSupportMode:'all',damageKillStacks:null,damageRollPercent:null,damageAttackerKills:0,damageAssassinExecutions:0}),c=normalize(config);
-    const map=E.mapFor(s),swap=swappedBuffs(s,c);
+    const map=s.map,swap=swappedBuffs(s,c);
     const records=new Map(heroes.map(hero=>{
       const prepare=effects=>effects.map(effect=>({...effect,stat:indexByStat.get(E.canonicalType(effect.type,s))}))
         .filter(effect=>effect.stat!==undefined);
@@ -460,7 +460,7 @@
         local[superDamage]*=amounts.super;
         local[ultraDamage]*=amounts.ultra;
       }
-      if (map.enabled && slot.tile==='damage') local[damage]*=1+s.damageTile/100;
+      if (map.enabled && slot.tile==='damage') local[damage]*=1+s.map.damageTile/100;
       for(const effect of record.milestones) if (effect.level<=slot.level) {
         addEffect(effect.global?global:local,effect.stat,E.milestoneValue(stats[effect.stat],effect.value,scales));
       }

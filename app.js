@@ -90,8 +90,24 @@
   const scoreFormat = value => value >= 1e12 ? value.toExponential(2) : number(value);
   const defaults = { maxTier: 9, milestoneScale: ENGINE.defaults.milestoneScale, defaultMilestoneLevel: ENGINE.defaults.defaultMilestoneLevel, synergyScale: 1, milestoneRunLevel: defaultRunLevel, suggestOnMilestoneChange: false,
     experienceMinGain:ENGINE.minimumPlanGain, experienceMinimizeChanges:false, experienceMaxLoss:7,
-    tournamentMilestoneBonus: ENGINE.defaults.tournamentMilestoneBonus, prestigeSynergyBonus: ENGINE.defaults.prestigeSynergyBonus, accountSynergyBoosts: true, synergyGlobalBonus1: 5, synergyGlobalBonus2: 5, synergyGlobalBonus3: 5, tier12Scale: 6.25, tier34Scale: 2.5, heroSynergyDefault: ENGINE.defaults.heroSynergyDefault, heroSynergyCrusader: ENGINE.defaults.heroSynergyCrusader, heroSynergyWarden: ENGINE.defaults.heroSynergyWarden, overflowRate: 5, baseOverflow: 0, baseEnergy: 10000, requirementReduction: ENGINE.defaults.requirementReduction, ultraExpMode: 'exclude', grandMaster: true, grandMasterStacking: 'multiply', synergyGrandMasterStacking: 'multiply', snowFort: true, mapT56: 115, mapT7: 77, mapMastery: 33, mapAttackSpeed: -20 };
+    tournamentMilestoneBonus: ENGINE.defaults.tournamentMilestoneBonus, prestigeSynergyBonus: ENGINE.defaults.prestigeSynergyBonus, accountSynergyBoosts: true, synergyGlobalBonus1: 5, synergyGlobalBonus2: 5, synergyGlobalBonus3: 5, tier12Scale: 6.25, tier34Scale: 2.5, heroSynergyDefault: ENGINE.defaults.heroSynergyDefault, heroSynergyCrusader: ENGINE.defaults.heroSynergyCrusader, heroSynergyWarden: ENGINE.defaults.heroSynergyWarden, overflowRate: 5, baseOverflow: 0, baseEnergy: 10000, requirementReduction: ENGINE.defaults.requirementReduction, ultraExpMode: 'exclude', grandMaster: true, grandMasterStacking: 'multiply', synergyGrandMasterStacking: 'multiply', mapId: ENGINE.defaults.mapId };
   const inheritedAscensionKeys = ['defaultMilestoneLevel', 'heroSynergyDefault', 'heroSynergyCrusader', 'heroSynergyWarden', 'requirementReduction'];
+  const mapFields = [
+    ['map-t56','mapT56'], ['map-t7','mapT7'], ['map-mastery','mapMastery'], ['map-attack-speed','mapAttackSpeed',-99.9],
+    ['astral-kill-gold','astralKillGold'], ['astral-super-chance','astralSuperChance'], ['astral-super-amount','astralSuperAmount'],
+    ['astral-ultra-chance','astralUltraChance'], ['astral-ultra-amount','astralUltraAmount'], ['astral-rank-exp','astralRankExp',-99.9,0]
+  ];
+  for (const [,key] of mapFields) defaults[key] = ENGINE.defaults[key];
+  function setTileBonus(key, value) {
+    const settings = state.settings;
+    if (settings.mapId !== 'astral') {
+      settings[key] = value;
+      return;
+    }
+    settings.astralTiles ??= ENGINE.normalizeAstralTiles(ENGINE.mapFor(settings));
+    const astralKey = {experienceMilestoneTilePercent:'milestoneTilePercent',experienceSynergyTilePercent:'synergyTilePercent'}[key] ?? key;
+    settings.astralTiles[astralKey] = value;
+  }
   const accountSynergyFields = [['account-global-1', 'synergyGlobalBonus1', 10000], ['account-global-2', 'synergyGlobalBonus2', 10000], ['account-global-3', 'synergyGlobalBonus3', 10000], ['account-tier12', 'tier12Scale', 100], ['account-tier34', 'tier34Scale', 100], ['account-hero-default', 'heroSynergyDefault', 10000], ['account-hero-crusader', 'heroSynergyCrusader', 10000], ['account-hero-warden', 'heroSynergyWarden', 10000]];
   Object.assign(defaults, { goldSkills: true, goldKillGoldTile: 2475, goldRogueBonus: 8070, goldHunterBonus: 28720, goldSovereignChance: 325.8, goldSovereignAmount: 1629, goldCrusaderBonus: 6420, goldCrusaderMastery: 20.6, goldCrusaderAttacks: 1 });
   const goldFields = [['gold-kill-tile', 'goldKillGoldTile'], ['gold-rogue-bonus', 'goldRogueBonus'], ['gold-hunter-bonus', 'goldHunterBonus'], ['gold-sovereign-chance', 'goldSovereignChance'], ['gold-sovereign-amount', 'goldSovereignAmount'], ['gold-crusader-bonus', 'goldCrusaderBonus'], ['gold-crusader-mastery', 'goldCrusaderMastery'], ['gold-crusader-attacks', 'goldCrusaderAttacks']];
@@ -215,13 +231,20 @@
     ['gold-mimic-doubles', 'goldDoubleMimicPercent', 0, 100]
   ];
   const rateFields = [['gold-mimic-enemies', 'enemiesPerHour'], ['gold-mimic-rate', 'mimicKillsPerHour']];
+  const rateMaps = ['snowFort', 'astral', 'none'];
+  function teamRates(panel) {
+    return Object.values(panel.mapRates ?? {}).flatMap(rates => Object.values(rates));
+  }
+  function clearTeamRates(panel, key) {
+    for (const rates of teamRates(panel)) rates[key] = null;
+  }
   let goldRateTeamSignatures = {};
   function measuredRate(value) {
     if (value == null || typeof value === 'boolean' || String(value).trim() === '') return null;
     const rate = Number(value);
     return Number.isFinite(rate) && rate >= 0 ? rate : null;
   }
-  const setupVersion = 23;
+  const setupVersion = 24;
   let ascensionHero = 'hunter';
   let ascensionScope = 'account';
   const ascensionFields = [
@@ -244,7 +267,7 @@
   function lineupSignature(panel, key) {
     return JSON.stringify([panel.teams[key], panel.names[key], panel.experienceOptions ? null : panel.attackers[key],
       panel.levelingTargets[key], panel.experienceOptions?.[key], panel.ascensionOverrides?.[key],
-      ...rateFields.map(([, field]) => panel[field]?.[key] ?? null)]);
+      ...rateMaps.flatMap(id => rateFields.map(([, field]) => panel.mapRates?.[id]?.[field]?.[key] ?? null))]);
   }
   const sampleLineups = Object.fromEntries(Object.entries({...state.focusTeams, ...state.immortal.teams})
     .map(([focus, panel]) => [focus, {a:lineupSignature(panel, 'a'), b:lineupSignature(panel, 'b')}]));
@@ -406,9 +429,12 @@
     clean.settings.grandMaster = s.grandMaster !== false;
     clean.settings.grandMasterStacking = legacy ? 'multiply' : s.grandMasterStacking === 'add' ? 'add' : 'multiply';
     clean.settings.synergyGrandMasterStacking = s.synergyGrandMasterStacking === 'add' ? 'add' : 'multiply';
-    clean.settings.snowFort = s.snowFort !== false;
-    for (const key of ['mapT56', 'mapT7', 'mapMastery']) clean.settings[key] = clamp(s[key] ?? defaults[key], 0, 10000, defaults[key]);
-    clean.settings.mapAttackSpeed = clamp(s.mapAttackSpeed ?? -20, -99.9, 10000, -20);
+    clean.settings.mapId = ENGINE.mapIdFor(s);
+    for (const [,key,min=0,max=10000] of mapFields) clean.settings[key] = clamp(s[key] ?? defaults[key], min, max, defaults[key]);
+    if (s.astralTiles != null) {
+      clean.settings.astralTiles = ENGINE.normalizeAstralTiles(s.astralTiles);
+      if (!clean.settings.astralTiles) throw new Error('The saved Astral tile upgrades are invalid.');
+    }
     if (candidate.immortal) {
       const saved = candidate.immortal;
       clean.immortal.config = immortalEngine.normalize(saved.config || {});
@@ -439,8 +465,13 @@
         });
         for (const [, key] of damageScenarioInputs) panel[key] = damageScenario[key];
       }
-      if (focus === 'gold') for (const [, field] of rateFields) {
-        if (source[field]) panel[field] = {a: measuredRate(source[field].a), b: measuredRate(source[field].b)};
+      if (focus === 'gold') for (const id of rateMaps) {
+        const rates = source.mapRates?.[id] ?? (id === clean.settings.mapId ? source : null);
+        for (const [,field] of rateFields) if (rates?.[field]) {
+          panel.mapRates ??= {};
+          panel.mapRates[id] ??= {};
+          panel.mapRates[id][field] = {a:measuredRate(rates[field].a), b:measuredRate(rates[field].b)};
+        }
       }
       const legacyGold = candidate.version === undefined || candidate.version < 4;
       if (focus === 'gold' && legacyGold) panel.chooseAttacker = false;
@@ -520,7 +551,10 @@
     chanceReferenceDrafts = {};
     const previousVersion = candidate.version !== setupVersion;
     $('migration-notice').hidden = !previousVersion;
-    if (candidate.version === 22) {
+    if (candidate.version === 23) {
+      $('migration-title').textContent = 'Compare Astral Battleground with Snow Fort';
+      $('migration-description').textContent = 'Choose a map under Set your progression. Gold → Mimic income compares both maps for your current lineup. Your previous map setting and kill rates are preserved.';
+    } else if (candidate.version === 22) {
       $('migration-title').textContent = 'Climb effort uses your milestone level';
       $('migration-description').textContent = `Each hero faces the same XP costs at run level ${number(state.supportRanking.xpClimbSupportLevel)} and boss wave ${number(state.settings.experienceWave)}. Mastery unlocks as permanent rank rises. Choose Current ascension to compare with each hero’s saved XP costs.`;
     } else if (candidate.version === 21) {
@@ -1252,7 +1286,8 @@
     return null;
   }
   function renderControls() {
-    tileNames.experience = `XP +${number(state.settings.experienceTile)}%`;
+    const map = results.a.map;
+    tileNames.experience = `XP +${number(map.experienceTile)}%`;
     const tag = tagFor(state.focus);
     const compare = comparingTeams();
     for (const id of ['copy-team', 'swap-teams', 'mobile-team-switch', 'detail-team-switch', 'ascension-scope-b', 'ascension-trial-hint', 'xp-reference-b', 'gold-enemies-b-field', 'gold-rate-b-field', 'comparison-description']) $(id).hidden = !compare;
@@ -1316,7 +1351,10 @@
     $('gold-mimic-settings').hidden = !state.settings.goldMimicFarming;
     for (const [id, key] of mimicFields) $(id).value = state.settings[key];
     $('gold-skills').checked = state.settings.goldSkills;
-    for (const [id, key] of goldFields) { $(id).value = state.settings[key]; $(id).disabled = key === 'goldKillGoldTile' ? !state.settings.snowFort : !state.settings.goldSkills; }
+    for (const [id, key] of goldFields) {
+      $(id).value = key === 'goldKillGoldTile' ? map.goldKillGoldTile : state.settings[key];
+      $(id).disabled = key === 'goldKillGoldTile' ? !map.enabled : !state.settings.goldSkills;
+    }
     $('placement-note').textContent = isImmortal() ? suggestionHelp() : state.focus === 'gold'
       ? `Gold suggestions compare the attacker’s Kill Gold tile, milestone and synergy boosts, and +${number(goldSkillTilePercent())}% skill tiles on Rogue, Sovereign and Hunter. Each named skill counts once. Locks preserve heroes and levels. Tiles may move.`
       : state.focus === 'damageBuffSwap' ? 'Buff-swap suggestions compare Damage, milestone, synergy and skill-power tiles using only the attacker’s damage. Personal attacker skills and Witch / Apprentice debuffs count; other deployed support skills are excluded. All team globals still apply. Locks preserve heroes and levels; tiles may move.'
@@ -1335,13 +1373,18 @@
     $('grand-master-stacking').disabled = !state.settings.grandMaster;
     $('synergy-grand-master-stacking').value = state.settings.synergyGrandMasterStacking;
     $('synergy-grand-master-stacking').disabled = !state.settings.grandMaster;
-    $('snow-fort').checked = state.settings.snowFort;
+    $('map-choice').value = map.id;
+    $('map-help').textContent = !map.enabled ? 'Map perks and tiles are off for all focuses. Your placements are saved.'
+      : map.id === 'astral' ? `Gold perks replace Snow Fort’s bonuses in all focuses. Rank XP ${number(state.settings.astralRankExp)}%.`
+      : 'Applies to both teams in every focus. Edit bonuses under Map perks & placement tiles.';
+    $('map-settings').hidden = !map.enabled;
+    $('snow-perks').hidden = map.id !== 'snowFort';
+    $('astral-perks').hidden = map.id !== 'astral';
+    for (const [id,key] of mapFields) $(id).value = state.settings[key];
     $('xp-owner-tile-fields').hidden = state.focus !== 'experience';
-    $('snow-fort-standard-tile-note').hidden = state.focus === 'experience';
-    for (const [id,key] of xpOwnerTiles) { $(id).value = state.settings[key]; $(id).disabled = !state.settings.snowFort; }
-    for (const [id, key] of [['map-t56', 'mapT56'], ['map-t7', 'mapT7'], ['map-mastery', 'mapMastery'], ['map-attack-speed', 'mapAttackSpeed']]) { $(id).value = state.settings[key]; $(id).disabled = !state.settings.snowFort; }
-    const map = ENGINE.mapFor(state.settings);
-    $('snow-fort-standard-tile-note').textContent = `Snow Fort allows up to three milestone (+${number(map.milestoneTilePercent)}%), three synergy (+${number(map.synergyTilePercent)}%) and three Skill Power tiles (+${number(isDamageFocus() ? state.settings.damageSkillTileBoost : map.skillTilePercent)}%). Each hero occupies one tile. The Kill Gold and Damage tile bonuses are shown in their focus settings.`;
+    $('map-tile-note').hidden = state.focus === 'experience';
+    for (const [id,key] of xpOwnerTiles) { $(id).value = map[key]; $(id).disabled = !map.enabled; }
+    $('map-tile-note').textContent = `${map.name} allows up to three milestone (+${number(map.milestoneTilePercent)}%), three synergy (+${number(map.synergyTilePercent)}%) and three Skill Power tiles (+${number(isDamageFocus() ? map.damageSkillTileBoost : map.skillTilePercent)}%). Each hero occupies one tile. The Kill Gold and Damage tile bonuses are shown in their focus settings.`;
     if (state.focus === 'experience') $('placement-note').textContent = `Experience suggestions compare ${tileNames.experience} on the boss attacker with milestone, synergy and skill placements. Veteran shares the attacker’s boosted kill reward. All copies of the leveling hero share its level and combat style. Support styles are shown per hero; suggestions can compare Grand Master, Tycoon and Magnate when enabled.`;
     $('suggestion-help').textContent = suggestionHelp();
     $('immortal-all').textContent = compare ? 'Suggest all four B teams' : 'Suggest all four A teams';
@@ -1352,13 +1395,14 @@
     $('lineups-context').textContent = isImmortal() ? 'Every eligible hero contributes to boss damage. Other heroes can supply team buffs and synergies.' : compare ? 'Team A and B save separately for each focus, including names, levels, tiles and locks.' : 'Heroes, levels, tiles and locks are saved for this focus.';
     if (tag) {
       const name = byId.get(tag.heroId).name;
-      $('placement-note').textContent = `A Snow Fort Skill Power tile gives its occupant ×1.20 power. Suggestions also compare milestone and synergy tiles on heroes who supply power to ${name}.`;
+      $('placement-note').textContent = `A Skill Power tile gives its occupant ×${number(1 + map.skillTilePercent / 100)} power. Suggestions also compare milestone and synergy tiles on heroes who supply power to ${name}.`;
       $('lineups-context').textContent = `Deploy ${name} to score this tag. With multiple copies, the team uses the one with the highest Skill Power.`;
     }
     if (isImmortal()) {
       $('lineups-title').textContent = immortalModes[state.immortal.config.mode] + ' Immortal ' + lineupTitle;
       $('placement-note').textContent = 'Suggestions compare milestone, synergy, skill-power and damage tiles for the whole team.';
     }
+    if (!map.enabled) $('placement-note').textContent = 'Choose a map to include placement bonuses and suggest tiles.';
     $('gold-required-roster').hidden = state.focus !== 'gold';
     $('power-mage-required-roster').hidden = state.focus !== 'powerMageEnergy';
     $('damage-buff-swap-note').hidden = state.focus !== 'damageBuffSwap';
@@ -1428,7 +1472,7 @@
     const attackSlot = plan && team[plan.attackerIndex];
     const role = plan && (!plan.shared ? 'Leveler attacks' : plan.veteranIndex == null ? 'Needs Veteran to receive shared XP' : `Receives XP from ${esc(byId.get(attackSlot.id).name)} (slot ${plan.attackerIndex + 1}) via Veteran`);
     const tileIndex = team.findIndex(member => member.tile === 'experience');
-    const tileStatus = plan && state.settings.snowFort && tileIndex >= 0 && tileIndex !== plan.attackerIndex
+    const tileStatus = plan && results.a.map.enabled && tileIndex >= 0 && tileIndex !== plan.attackerIndex
       ? `<br>XP tile in slot ${tileIndex + 1} is idle while ${esc(byId.get(attackSlot.id).name)} makes the kills.` : '';
     const attackRows = plan ? ENGINE.compareExperienceAttackers(results[key]).rows : [];
     const bestAttack = shared => attackRows.filter(row => row.shared === shared).reduce((best,row) => !best || row.score > best.score ? row : best, null);
@@ -1995,7 +2039,12 @@
       const attacker = comparison().attackers[key], slot = comparison().teams[key][attacker];
       return `Team ${key.toUpperCase()}: ${slot ? `${byId.get(slot.id).name} in slot ${attacker + 1}` : 'no attacker'}`;
     }).join(' · ') + '. Damage, Gold and XP use only this attacker; supports contribute global bonuses. Energy remains wave income.' + (state.focus === 'damageBuffSwap' ? ' Buff-swap Damage includes only Witch / Apprentice support debuffs; external buff-team skills are omitted.' : '');
-    if (state.focus === 'gold' && state.settings.goldMimicFarming) $('damage-context').textContent += ' The Gold index is the expected payout per Mimic.';
+    if (state.focus === 'gold' && state.settings.goldMimicFarming) {
+      const map = results.a.map;
+      $('damage-context').textContent += map.enabled
+        ? ` Gold per Mimic uses ${map.name}. Open Mimic income to compare Snow Fort and Astral.`
+        : ' The Gold index is the expected payout per Mimic with map and tile bonuses off.';
+    }
     if (state.focus === 'experience') $('damage-context').textContent = visibleTeamKeys().map(key => {
       const plan = results[key].experiencePlan, team = comparison().teams[key];
       if (!plan) return `Team ${key.toUpperCase()} has no leveler`;
@@ -2228,7 +2277,7 @@
     chanceInputIds(focus).forEach((id, index) => { $(id).value = draft.values[index]; });
     $('chance-reference-extra').value = draft.extraOverflow;
     $('chance-reference-input-help').textContent = draft.mode === 'preTeam'
-      ? 'Enter totals with no team contributions included. Zero is valid. Apply these totals to add each candidate’s bonuses before checking each cap. Input changes take effect only when applied.'
+      ? 'Enter totals without team or map bonuses. Zero is valid. Apply these totals to add each candidate’s bonuses before checking each cap. Input changes take effect only when applied.'
       : 'Enter displayed totals with the reference team deployed, using the same attacker, skills, levels and tiles. Capture the matching team so only candidate changes are added. Apply totals updates an existing capture without changing its recorded team.';
     $('chance-reference-apply').textContent = draft.mode === 'preTeam' ? 'Apply pre-team totals' : 'Apply totals to recorded team';
     $('chance-reference-apply').disabled = busy || draft.mode === 'recorded' && draft.reference?.mode !== 'recorded';
@@ -2279,6 +2328,10 @@
         + row('Super Gold chance on hero sheet', 'total-super-sheet',
         (details, c) => details.totals[0] - (results[c.key].global.skill['Super Gold Chance'] || 0));
     }
+    if (gold && state.settings.mapId === 'astral') {
+      goldSources += row('Super from Astral', 'map-super', (_,c) => results[c.key].global.map['Super Gold Chance'])
+        + row('Ultra from Astral', 'map-ultra', (_,c) => results[c.key].global.map['Ultra Gold Chance']);
+    }
     const totals = labels.map((label, i) => row(gold && state.settings.goldGameProfile && i === 0
       ? 'Super Gold chance with configured kill skills' : `${reference ? 'Total' : 'Assumed total'} ${label} chance`,
     'total-' + i, details => details.totals[i])).join('');
@@ -2301,8 +2354,8 @@
       $(id).value = $(id + '-value').value = state.settings[key];
       $(id).disabled = $(id + '-value').disabled = !state.settings.damageSkills;
     }
-    $('damage-tile').value = state.settings.damageTile;
-    $('damage-tile').disabled = !state.settings.snowFort;
+    $('damage-tile').value = results.a.map.damageTile;
+    $('damage-tile').disabled = !results.a.map.enabled;
     $('damage-warden-distance').value = state.settings.damageWardenDistance;
     $('damage-warden-distance').disabled = !state.settings.damageSkills;
     $('damage-profile-hero').innerHTML = damageDefinitions.map(def => `<option value="${def.id}" ${def.id === damageProfileHero ? 'selected' : ''}>${esc(def.name)} · ${esc(def.skillName)}</option>`).join('');
@@ -2360,7 +2413,7 @@
     const section = $('experience-placement-comparison');
     section.hidden = state.focus !== 'experience';
     if (section.hidden) return;
-    if (!state.settings.snowFort) { section.innerHTML = '<h3>Boss attacker tile comparison</h3><p>Enable Snow Fort to compare placement bonuses.</p>'; return; }
+    if (!results.a.map.enabled) { section.innerHTML = '<h3>Boss attacker tile comparison</h3><p>Choose a map to compare placement bonuses.</p>'; return; }
     const tiles = ['normal', 'experience', 'milestone', 'synergy', 'skill'];
     const rows = visibleTeamKeys().map(key => {
       const report = ENGINE.compareExperienceAttackerTiles?.(comparison().teams[key], teamSettings(key));
@@ -2371,13 +2424,13 @@
       const recommendation = !best || report.gain === 0 ? `Tied: ${(report.ties || [winner]).map(tile => tileNames[tile]).join(' / ')}` : `${tileNames[winner]}${Number.isFinite(report.gain) ? ` · +${number(report.gain * 100)}% vs next best` : ''}`;
       return `<tr><th scope="row">Team ${key.toUpperCase()} · ${esc(byId.get(slot.id).name)}<span class="subline">Attacker slot ${report.attackerIndex + 1} · currently ${tileNames[slot.tile]}</span></th>${tiles.map(tile => `<td class="numeric" data-xp-placement="${key}:${tile}" title="${precise(report.options[tile].score)}">${scoreFormat(report.options[tile].score)}</td>`).join('')}<td class="gold-recommendation"><strong>${recommendation}</strong>${changed ? `<button class="text-button" data-xp-tile-swap="${key}">Use ${tileNames[winner]} for Team ${key.toUpperCase()} ↗</button>` : ''}</td></tr>`;
     }).join('');
-    section.innerHTML = `<h3>Which tile is best for the boss attacker?</h3><p>A hero on the XP tile earns ×${number(1 + state.settings.experienceTile / 100)} XP when it makes the kill. Veteran’s Exp Share gives each hero in range the boosted reward on a successful share. The table shows the XP your leveler receives for each placement on the current attacker.</p><div class="table-scroll"><table><thead><tr><th>Boss attacker</th>${tiles.map(tile => `<th class="numeric">${tileNames[tile]}</th>`).join('')}<th>Higher received XP</th></tr></thead><tbody>${rows}</tbody></table></div><p class="gold-formula-note">Each option replaces the attacker’s current tile. When the tile type is full, the table uses the best available swap. With Best on team selected, each option can choose a different killer. Suggest tiles searches placements across the whole lineup.</p>`;
+    section.innerHTML = `<h3>Which tile is best for the boss attacker?</h3><p>A hero on the XP tile earns ×${number(1 + results.a.map.experienceTile / 100)} XP when it makes the kill. Veteran’s Exp Share gives each hero in range the boosted reward on a successful share. The table shows the XP your leveler receives for each placement on the current attacker.</p><div class="table-scroll"><table><thead><tr><th>Boss attacker</th>${tiles.map(tile => `<th class="numeric">${tileNames[tile]}</th>`).join('')}<th>Higher received XP</th></tr></thead><tbody>${rows}</tbody></table></div><p class="gold-formula-note">Each option replaces the attacker’s current tile. When the tile type is full, the table uses the best available swap. With Best on team selected, each option can choose a different killer. Suggest tiles searches placements across the whole lineup.</p>`;
   }
   function renderDamagePlacements() {
     const section = $('damage-placement-comparison');
     section.hidden = !isDamageFocus();
     if (section.hidden) return;
-    if (!state.settings.snowFort) { section.innerHTML = '<h3>Attacker tile comparison</h3><p>Enable Snow Fort to compare placement bonuses. Your tile assignments are retained while map bonuses are off.</p>'; return; }
+    if (!results.a.map.enabled) { section.innerHTML = '<h3>Attacker tile comparison</h3><p>Choose a map to compare placement bonuses. Your tile assignments are retained while map bonuses are off.</p>'; return; }
     const tiles = ['normal', 'milestone', 'synergy', 'skill', 'damage'];
     const rows = visibleTeamKeys().map(key => {
       const report = ENGINE.compareDamageAttackerTiles(comparison().teams[key], teamSettings(key));
@@ -2388,7 +2441,7 @@
       const recommendation = !best || report.gain === 0 ? `Tied: ${(report.ties || [winner]).map(tile => tileNames[tile]).join(' / ')}` : `${tileNames[winner]}${Number.isFinite(report.gain) ? ` · +${number(report.gain * 100)}% vs next best` : ''}`;
       return `<tr><th scope="row">Team ${key.toUpperCase()} · ${esc(byId.get(slot.id).name)}<span class="subline">Slot ${report.attackerIndex + 1} · currently ${tileNames[slot.tile]}</span></th>${tiles.map(tile => `<td class="numeric" data-damage-placement="${key}:${tile}" title="${precise(report.options[tile].score)}">${scoreFormat(report.options[tile].score)}</td>`).join('')}<td class="gold-recommendation"><strong>${recommendation}</strong>${changed ? `<button class="text-button" data-damage-swap="${key}">Use ${tileNames[winner]} for Team ${key.toUpperCase()} ↗</button>` : ''}</td></tr>`;
     }).join('');
-    section.innerHTML = `<h3>Which tile is best for the Damage attacker?</h3><p>The +${number(state.settings.damageTile)}% Damage tile gives its occupant ×${number(1 + state.settings.damageTile / 100)} Damage. Each option includes the attacker’s enabled skill and mastery bonuses, ${state.focus === 'damageBuffSwap' ? 'only deployed Witch / Apprentice debuffs' : 'all enabled support buffs'}, and the effect of losing its previous tile.</p><div class="table-scroll"><table><thead><tr><th>Attacker</th>${tiles.map(tile => `<th class="numeric">${tileNames[tile]} index</th>`).join('')}<th>Higher damage</th></tr></thead><tbody>${rows}</tbody></table></div><p class="gold-formula-note">This compares the current roster with one attacker tile change. When a tile type is full, the best legal exchange is used. “Suggest tiles” searches the team’s placements together, so its result can differ. Each hero occupies one tile.</p>`;
+    section.innerHTML = `<h3>Which tile is best for the Damage attacker?</h3><p>The +${number(results.a.map.damageTile)}% Damage tile gives its occupant ×${number(1 + results.a.map.damageTile / 100)} Damage. Each option includes the attacker’s enabled skill and mastery bonuses, ${state.focus === 'damageBuffSwap' ? 'only deployed Witch / Apprentice debuffs' : 'all enabled support buffs'}, and the effect of losing its previous tile.</p><div class="table-scroll"><table><thead><tr><th>Attacker</th>${tiles.map(tile => `<th class="numeric">${tileNames[tile]} index</th>`).join('')}<th>Higher damage</th></tr></thead><tbody>${rows}</tbody></table></div><p class="gold-formula-note">This compares the current roster with one attacker tile change. When a tile type is full, the best legal exchange is used. “Suggest tiles” searches the team’s placements together, so its result can differ. Each hero occupies one tile.</p>`;
   }
   function damageAttackerComparison() {
     const panel = comparison(), keys = visibleTeamKeys();
@@ -2414,9 +2467,9 @@
     const matched = Object.entries(nineGmProfiles).every(([key,value]) => state.settings[key] === value);
     const profileNote = matched ? 'Using the nine measured attacker profiles.'
       : 'Using your saved skill values. For the nine-GM comparison, select “Use nine-GM attacker profiles” under Damage skills &amp; attacker tile.';
-    const snow = state.settings.snowFort ? `on (+${number(state.settings.mapMastery)}% map mastery)` : 'off';
+    const snow = state.settings.mapId === 'snowFort' ? `on (+${number(state.settings.mapMastery)}% map mastery)` : 'off';
     const roll = panel.damageRollPercent == null ? '' : ` · Dicemaster ordinary roll ${number(panel.damageRollPercent)}%`;
-    const conditions = `Snow Fort ${snow} · Warden at ${number(state.settings.damageWardenDistance)} m${roll}.`;
+    const conditions = `${state.settings.mapId === 'astral' ? 'Astral Battleground · Gold perks' : 'Snow Fort ' + snow} · Warden at ${number(state.settings.damageWardenDistance)} m${roll}.`;
     const kills = panel.damageKillStacks ?? state.settings.damageAttackerKills;
     const executions = panel.damageKillStacks ?? state.settings.damageAssassinExecutions;
     return `<h3>Attackers compared with Deadeye</h3><p>${profileNote} ${conditions} Each hero takes the selected attacker’s slot, level and tile, and team synergies recalculate. Gladiator has ${number(kills)} ${kills === 1 ? 'kill' : 'kills'} and Assassin has ${number(executions)} ${executions === 1 ? 'execution' : 'executions'}.</p><div class="table-scroll"><table><thead><tr><th>Attacker</th>${keys.map(key => `<th class="numeric">Team ${key.toUpperCase()} damage index</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
@@ -2449,7 +2502,7 @@
     const section = $('gold-placement-comparison');
     section.hidden = state.focus !== 'gold';
     if (section.hidden) return;
-    if (!state.settings.snowFort) { section.innerHTML = '<h3>Attacker tile comparison</h3><p>Enable Snow Fort to compare placement bonuses. Your tile assignments are retained while map bonuses are off.</p>'; return; }
+    if (!results.a.map.enabled) { section.innerHTML = '<h3>Attacker tile comparison</h3><p>Choose a map to compare placement bonuses. Your tile assignments are retained while map bonuses are off.</p>'; return; }
     const rows = visibleTeamKeys().map(key => {
       const report = ENGINE.compareGoldAttackerTiles?.(comparison().teams[key], teamSettings(key));
       if (!report) return `<tr><th>Team ${key.toUpperCase()}</th><td colspan="4">Choose an attacker to compare its tiles.</td></tr>`;
@@ -2459,9 +2512,9 @@
       const changed = winner !== 'tie' && report[winner].team.some((candidate, index) => candidate.tile !== comparison().teams[key][index].tile);
       return `<tr><th scope="row">Team ${key.toUpperCase()} · ${esc(byId.get(slot.id).name)}<span class="subline">Slot ${report.attackerIndex + 1} · currently ${tileNames[slot.tile]}</span></th>${['milestone','killGold','skill'].map(tile => `<td class="numeric" data-gold-placement="${key}:${tile}" title="${precise(report[tile]?.score)}">${report[tile] ? scoreFormat(report[tile].score) : '—'}</td>`).join('')}<td class="gold-recommendation"><strong>${recommendation}</strong>${changed ? `<button class="text-button" data-gold-swap="${key}">Use ${tileNames[winner]} for Team ${key.toUpperCase()} ↗</button>` : ''}</td></tr>`;
     }).join('');
-    section.innerHTML = `<h3>Which tile is best for the Gold attacker?</h3><p>Kill Gold adds +${number(state.settings.goldKillGoldTile)}% to the placed hero (×${number(1 + state.settings.goldKillGoldTile / 100)}). Compare ${state.settings.goldMimicFarming ? 'expected Gold per Mimic' : 'the combined boss-kill and generated-gold index'}, including lost milestone boosts and enabled support skills. Crusader also compares a skill tile for Golden Arrows.</p><div class="table-scroll"><table><thead><tr><th>Attacker</th><th class="numeric">Milestone tile index</th><th class="numeric">Kill Gold tile index</th><th class="numeric">Crusader skill tile index</th><th>Higher payout</th></tr></thead><tbody>${rows}</tbody></table></div><p class="gold-formula-note">This compares one attacker’s tile swap with the current roster and other placements. If that tile type is full, the best legal exchange with an existing holder is used. “Suggest tiles” searches all placements together, including up to three skill tiles; its final result can differ from this swap comparison.</p>`;
+    section.innerHTML = `<h3>Which tile is best for the Gold attacker?</h3><p>Kill Gold adds +${number(results.a.map.goldKillGoldTile)}% to the placed hero (×${number(1 + results.a.map.goldKillGoldTile / 100)}). Compare ${state.settings.goldMimicFarming ? 'expected Gold per Mimic' : 'the combined boss-kill and generated-gold index'}, including lost milestone boosts and enabled support skills. Crusader also compares a skill tile for Golden Arrows.</p><div class="table-scroll"><table><thead><tr><th>Attacker</th><th class="numeric">Milestone tile index</th><th class="numeric">Kill Gold tile index</th><th class="numeric">Crusader skill tile index</th><th>Higher payout</th></tr></thead><tbody>${rows}</tbody></table></div><p class="gold-formula-note">This compares one attacker’s tile swap with the current roster and other placements. If that tile type is full, the best legal exchange with an existing holder is used. “Suggest tiles” searches all placements together, including up to three skill tiles; its final result can differ from this swap comparison.</p>`;
   }
-  function goldSkillTilePercent() { return state.settings.goldGameProfile?.skillTilePercent ?? 20; }
+  function goldSkillTilePercent() { return results.a.map.goldTiles.skillTilePercent; }
   function renderGoldAttackerSkill() {
     const section = $('gold-attacker-skill-breakdown');
     section.hidden = state.focus !== 'gold';
@@ -2534,19 +2587,63 @@
     ];
     section.innerHTML = `<h3>Energy per Power Mage kill</h3><p>Wave energy index × Power Mage Energy factor. The wave index includes Super, Ultra and Divine Energy probabilities, amounts and spillover.</p>${energyFactorTable(rows, 'data-power-mage-factor')}<p class="power-mage-formula-note">Global Power Mage Energy percentages multiply after the wave-energy calculation. This is a relative index for each Power Mage kill, not an absolute payout or energy per second. Power Mage spawn frequency and kill rate are not included. Ordinary Energy continues to compare wave income.</p>`;
   }
+  function mimicRate(mapId,key) {
+    const rates = state.focusTeams.gold.mapRates?.[mapId];
+    const enemies = rates?.enemiesPerHour?.[key], observed = rates?.mimicKillsPerHour?.[key];
+    const {goldDoubleMimicPercent, goldEnemiesPerMimicEncounter} = state.settings;
+    const rate = observed ?? (enemies == null ? null : enemies * (1 + goldDoubleMimicPercent / 100) / goldEnemiesPerMimicEncounter);
+    return {rate, observed};
+  }
+  function goldMapComparison({key, hero}) {
+    if (!hero) return '';
+    const team = comparison().teams[key], settings = teamSettings(key);
+    const maps = ['snowFort','astral'].map(id => {
+      const {rate, observed} = mimicRate(id,key);
+      const payout = settings.mapId === id ? hero.goldSkill.totalScore
+        : ENGINE.makeScorer({...settings, mapId:id}, 'gold', team)(team);
+      return {name:id === 'astral' ? 'Astral' : 'Snow Fort', rate, observed, payout, hourly:rate == null ? null : rate*payout};
+    });
+    const [snow, astral] = maps;
+    if (!maps.every(m => Number.isFinite(m.payout) && m.payout > 0)) return '';
+    const compareRate = maps.every(m => m.hourly != null);
+    const metric = compareRate ? 'hourly' : 'payout';
+    const [best,other] = snow[metric] > astral[metric] ? maps : [astral,snow];
+    const unit = compareRate ? 'per hour' : 'per Mimic';
+    const verdict = best[metric]-other[metric] <= 1e-10*best[metric] ? `Equal gold ${unit}`
+      : other[metric] === 0 ? `${best.name} leads ${unit}`
+      : `${best.name} earns ${number(best[metric]/other[metric])}× as much gold ${unit}`;
+    const threshold = snow.payout / astral.payout;
+    const thresholdLabel = value => value < 0.01 ? precise(value) : number(value);
+    const target = snow.rate != null ? `${thresholdLabel(snow.rate*threshold)} Mimics/hr` +
+      (snow.rate > 0 ? ` (${thresholdLabel(100*threshold)}% of Snow’s rate)` : '')
+      : `${thresholdLabel(100*threshold)}% of Snow’s Mimic kills/hr`;
+    return `<div class="map-matchup" data-map-team="${key}">
+      <div>Team ${key.toUpperCase()} · ${esc(hero.name)}</div>
+      <strong>${verdict}</strong>
+      <div class="map-rates"><span>Map</span><span>Gold / Mimic</span><span>Kills / hr</span><span>Gold / hr</span>
+      ${maps.map(m => `<b>${m.name}</b><span>${scoreFormat(m.payout)}</span><span>${m.rate == null ? '—' : number(m.rate) + (m.observed == null ? ' est.' : '')}</span><span>${m.hourly == null ? '—' : scoreFormat(m.hourly)}</span>`).join('')}</div>
+      <div>Astral breaks even at ${target}.</div>
+    </div>`;
+  }
   function renderMimicFarming() {
     const section = $('gold-mimic-report');
     section.hidden = state.focus !== 'gold' || !state.settings.goldMimicFarming;
     if (section.hidden) return;
-    const panel = state.focusTeams.gold;
+    const map = results.a.map, rates = state.focusTeams.gold.mapRates?.[map.id];
     const {goldDoubleMimicPercent, goldEnemiesPerMimicEncounter} = state.settings;
     const columns = visibleTeamKeys().map(key => {
-      for (const [id, field] of rateFields) $(id + '-' + key).value = panel[field]?.[key] ?? '';
-      const enemies = panel.enemiesPerHour?.[key], observed = panel.mimicKillsPerHour?.[key];
-      const rate = observed ?? (enemies == null ? null : enemies * (1 + goldDoubleMimicPercent / 100) / goldEnemiesPerMimicEncounter);
+      for (const [id, field] of rateFields) $(id + '-' + key).value = rates?.[field]?.[key] ?? '';
+      const {rate, observed} = mimicRate(map.id,key);
       const result = results[key], hero = result.heroes[result.goldIndex], skill = hero?.goldSkill;
       return {key, hero, skill, mimic: skill?.mimic, rate, observed, hourly: rate == null || !skill ? null : rate * skill.totalScore};
     });
+    const comparisonHtml = map.enabled ? columns.map(goldMapComparison).join('') : '';
+    $('gold-map-comparison').innerHTML = comparisonHtml ? `<h3>Snow Fort vs Astral · Gold perks</h3>
+      <p>Same wave, attacker, placements and skill uptime. Gold indexes exclude live wave perks. Enter both maps’ rates to compare hourly income.</p>
+      ${comparisonHtml}` : '';
+    $('gold-mimic-title').textContent = `${map.enabled ? map.name : 'No map'} · Mimic income`;
+    $('gold-switch-map').hidden = !map.enabled;
+    $('gold-switch-map').textContent = map.id === 'astral' ? 'Switch to Snow Fort' : 'Switch to Astral';
     const row = (field, label, value, format = scoreFormat) => `<tr><th scope="row">${label}</th>${columns.map(col => {
       const n = value(col);
       return `<td class="numeric" data-mimic-${field}="${col.key}"${n == null ? '' : ` title="${precise(n)}"`}>${n == null ? '—' : format(n, col)}</td>`;
@@ -2633,10 +2730,12 @@
     $('style-summary').innerHTML = style && state.settings.grandMaster ? `<div><strong>Grand Master on ${number(style.count ?? team.length)} heroes</strong><span>Milestones ${state.settings.grandMasterStacking === 'add' ? 'add +10% per hero' : 'multiply ×1.1 per hero'} · synergies ${state.settings.synergyGrandMasterStacking === 'add' ? 'add +10% per hero' : 'multiply ×1.1 per hero'} · each hero has ×0.1 personal attack speed</span></div><div class="style-factors"><span>Milestones before ascension and tile <strong>×${precise(style.effectiveMilestoneScale ?? state.settings.milestoneScale * (style.bonusScale ?? 1))}</strong></span><span>Synergies with Prestige before other account boosts and tile <strong>×${precise(style.effectiveSynergyScale ?? 1)}</strong></span></div>` : `<div><strong>No combat style applied</strong><span>Reference milestone strength is ×${precise(style?.effectiveMilestoneScale ?? state.settings.milestoneScale)} before ascension and tiles. Enable Grand Master in Calculation settings to apply it to every deployed hero.</span></div>`;
     const map = result.map;
     const xpTiles = state.focus === 'experience';
-    const milestoneTilePercent = xpTiles ? state.settings.experienceMilestoneTilePercent : map.milestoneTilePercent;
-    const synergyTilePercent = xpTiles ? state.settings.experienceSynergyTilePercent : map.synergyTilePercent;
-    const skillTilePercent = xpTiles || isDamageFocus() ? state.settings.damageSkillTileBoost : map.skillTilePercent;
-    $('map-summary').innerHTML = `<div><strong>${state.settings.snowFort ? 'Snow Fort' : 'No map modifiers'}</strong><span>${state.settings.snowFort ? `Tier 5–6 synergy +${number(state.settings.mapT56)}% · tier 7 +${number(state.settings.mapT7)}% · attack speed ${number(state.settings.mapAttackSpeed)}%` : 'Placement assignments are retained; their bonuses are inactive.'}</span></div><div class="style-factors">${state.settings.snowFort ? `<span>Milestone tiles <strong>+${number(milestoneTilePercent)}%</strong></span><span>Synergy tiles <strong>+${number(synergyTilePercent)}%</strong></span><span>Skill tiles <strong>+${number(skillTilePercent)}%</strong></span>` : '<span>Tile bonuses <strong>Off</strong></span>'}</div>`;
+    const milestoneTilePercent = xpTiles ? map.experienceMilestoneTilePercent : map.milestoneTilePercent;
+    const synergyTilePercent = xpTiles ? map.experienceSynergyTilePercent : map.synergyTilePercent;
+    const skillTilePercent = xpTiles || isDamageFocus() ? map.damageSkillTileBoost : map.skillTilePercent;
+    const perkSummary = map.effects.map(({type,value}) =>
+      `${statName(type)} ${value>0?'+':''}${number(value)}${type.endsWith(' Chance')?' pp':'%'}`).join(' · ');
+    $('map-summary').innerHTML = `<div><strong>${map.enabled ? map.name : 'No map modifiers'}</strong><span>${perkSummary || 'Placement assignments are retained while bonuses are off.'}</span></div><div class="style-factors">${map.enabled ? `<span>Milestone tiles <strong>+${number(milestoneTilePercent)}%</strong></span><span>Synergy tiles <strong>+${number(synergyTilePercent)}%</strong></span><span>Skill tiles <strong>+${number(skillTilePercent)}%</strong></span>` : '<span>Tile bonuses <strong>Off</strong></span>'}</div>`;
     if (isImmortal()) {
       const grandMasters = result.style.count;
       $('style-summary').innerHTML = `<div><strong>${number(grandMasters)} Grand Masters</strong><span>Immortal Skill Power and mastery power ×${precise(1.05 ** grandMasters)} before tile and map modifiers.</span></div>`;
@@ -2680,8 +2779,8 @@
       const kind = detailTab === 'synergies' ? 'synergy' : detailTab === 'styles' ? 'style' : detailTab === 'map' ? 'map' : 'milestone';
       const audit = synergyAuditSummary();
       const effects = result.effects.filter(effect => (effect.kind === kind || kind === 'map' && effect.kind === 'placement') && (!focusOnly || related(effect.type)) && (!query || `${effect.ownerName} ${effect.type} ${statName(effect.type)} ${(effect.requires || []).map(id => byId.get(id)?.name || id).join(' ')}`.toLowerCase().includes(query)));
-      const rows = effects.map(effect => `<tr><td>${esc(effect.ownerName || (effect.kind === 'map' ? 'Snow Fort' : 'Tile'))}<span class="subline">${effect.kind === 'map' ? 'Applies once to the team' : `Slot ${Number(effect.ownerIndex ?? 0) + 1}${kind === 'style' ? ' · ' + esc(effect.styleName || 'Grand Master') : effect.kind === 'placement' ? ' · placement' : ''}`}</span></td><td class="muted">${kind === 'synergy' ? 'T' + effect.tier : kind === 'style' || kind === 'map' ? '—' : number(effect.level)}</td>${kind === 'synergy' ? `<td class="muted">${(effect.requires || []).map(id => esc(byId.get(id)?.name || id)).join(' / ')}<span class="subline">${effect.partnersNeeded} of ${(effect.requires || []).length} listed partner copies needed</span></td>` : ''}<td>${esc(statName(effect.type))}${!isScoredStat(effect.type) && effect.type !== 'Skill Power (tile)' && !/Milestone Bonus|Synergy Bonus|Synergy.*Tier|Tier.*Synergy/.test(effect.type) ? '<span class="subline">Not included in focus scores</span>' : ''}</td><td class="numeric">${effectFormat(effect)}</td><td><span class="scope-tag ${effect.global ? 'global' : ''}">${effect.global ? 'Global' : 'Personal'}</span></td></tr>`).join('');
-      $('detail-content').innerHTML = `<p class="detail-caption">${kind === 'synergy' ? `Only active links are shown. Amounts include your permanent upgrades. Listed partners come from the source records. The needed count uses each owner’s Synergy Heroes Required level. An owner cannot fill its own partner requirement. ${esc(audit.coverage)} ${esc(audit.corrections)} ${esc(audit.limitations)}` : kind === 'style' && result.experiencePlan ? 'Every copy of the leveling hero shares its level and selected style. Support heroes use their assigned Grand Master, Tycoon or Magnate style. Each copy contributes its style bonuses before milestones and synergies.' : kind === 'style' ? 'Grand Master effects from your screenshot. Damage and Kill Gold multiply per copy. Milestone and synergy stacking use separate controls, both defaulting to compound (1.1ⁿ). Each owner receives its attack-speed penalty once.' : kind === 'map' && xpTiles ? 'The milestone and synergy tiles multiply the XP effects emitted by their occupant before rounding. A Skill Power tile strengthens the occupant’s active XP ability. The XP tile increases the kill reward before Veteran shares it.' : kind === 'map' ? 'Snow Fort bonuses apply once. The tile multiplies the placed owner’s milestone or synergy strength before rounding. Milestones use the permanent multiplier and the placed owner’s Milestone Bonus level. Tournament and Prestige upgrades strengthen the effects emitted by the placed owner, including global effects. They apply once. Skill tiles boost the configured Gold abilities and eligible Damage skill effects. The map-wide mastery perk applies to personal profiles matching the nine-GM measurements. In Experience, Skill Power strengthens the occupant’s active mark, aura or Veteran chances. Wave and stack mastery scale with account Mastery Power. Kill Gold and Damage tiles multiply only their occupant’s corresponding stat. The XP tile increases its occupant’s kill reward before Veteran shares it. All heroes are assumed in range.' : 'All unlocked milestones are shown, including every deployed copy of a hero. Amounts include the permanent upgrades, Grand Master and any active milestone tile. Flat units and signed cooldown changes are preserved; named instant skills remain unscored.'}</p><div class="table-scroll"><table><thead><tr><th>Owner</th><th>${kind === 'synergy' ? 'Tier' : 'Level'}</th>${kind === 'synergy' ? '<th>Source partners</th>' : ''}<th>Bonus</th><th class="numeric">Amount</th><th>Scope</th></tr></thead><tbody>${rows || `<tr><td colspan="${kind === 'synergy' ? 6 : 5}" class="table-empty">No matching ${detailTab}.</td></tr>`}</tbody></table></div>`;
+      const rows = effects.map(effect => `<tr><td>${esc(effect.ownerName || (effect.kind === 'map' ? map.name : 'Tile'))}<span class="subline">${effect.kind === 'map' ? 'Applies once to the team' : `Slot ${Number(effect.ownerIndex ?? 0) + 1}${kind === 'style' ? ' · ' + esc(effect.styleName || 'Grand Master') : effect.kind === 'placement' ? ' · placement' : ''}`}</span></td><td class="muted">${kind === 'synergy' ? 'T' + effect.tier : kind === 'style' || kind === 'map' ? '—' : number(effect.level)}</td>${kind === 'synergy' ? `<td class="muted">${(effect.requires || []).map(id => esc(byId.get(id)?.name || id)).join(' / ')}<span class="subline">${effect.partnersNeeded} of ${(effect.requires || []).length} listed partner copies needed</span></td>` : ''}<td>${esc(statName(effect.type))}${!isScoredStat(effect.type) && effect.type !== 'Skill Power (tile)' && !/Milestone Bonus|Synergy Bonus|Synergy.*Tier|Tier.*Synergy/.test(effect.type) ? '<span class="subline">Not included in focus scores</span>' : ''}</td><td class="numeric">${effectFormat(effect)}</td><td><span class="scope-tag ${effect.global ? 'global' : ''}">${effect.global ? 'Global' : 'Personal'}</span></td></tr>`).join('');
+      $('detail-content').innerHTML = `<p class="detail-caption">${kind === 'synergy' ? `Only active links are shown. Amounts include your permanent upgrades. Listed partners come from the source records. The needed count uses each owner’s Synergy Heroes Required level. An owner cannot fill its own partner requirement. ${esc(audit.coverage)} ${esc(audit.corrections)} ${esc(audit.limitations)}` : kind === 'style' && result.experiencePlan ? 'Every copy of the leveling hero shares its level and selected style. Support heroes use their assigned Grand Master, Tycoon or Magnate style. Each copy contributes its style bonuses before milestones and synergies.' : kind === 'style' ? 'Grand Master effects from your screenshot. Damage and Kill Gold multiply per copy. Milestone and synergy stacking use separate controls, both defaulting to compound (1.1ⁿ). Each owner receives its attack-speed penalty once.' : kind === 'map' && xpTiles ? 'The milestone and synergy tiles multiply the XP effects emitted by their occupant before rounding. A Skill Power tile strengthens the occupant’s active XP ability. The XP tile increases the kill reward before Veteran shares it.' : kind === 'map' ? 'Map bonuses apply once. The tile multiplies the placed owner’s milestone or synergy strength before rounding. Milestones use the permanent multiplier and the placed owner’s Milestone Bonus level. Tournament and Prestige upgrades strengthen the effects emitted by the placed owner, including global effects. They apply once. Skill tiles boost the configured Gold abilities and eligible Damage skill effects. Snow Fort’s mastery perk applies to personal profiles matching the nine-GM measurements. In Experience, Skill Power strengthens the occupant’s active mark, aura or Veteran chances. Wave and stack mastery scale with account Mastery Power. Kill Gold and Damage tiles multiply only their occupant’s corresponding stat. The XP tile increases its occupant’s kill reward before Veteran shares it. All heroes are assumed in range.' : 'All unlocked milestones are shown, including every deployed copy of a hero. Amounts include the permanent upgrades, Grand Master and any active milestone tile. Flat units and signed cooldown changes are preserved; named instant skills remain unscored.'}</p><div class="table-scroll"><table><thead><tr><th>Owner</th><th>${kind === 'synergy' ? 'Tier' : 'Level'}</th>${kind === 'synergy' ? '<th>Source partners</th>' : ''}<th>Bonus</th><th class="numeric">Amount</th><th>Scope</th></tr></thead><tbody>${rows || `<tr><td colspan="${kind === 'synergy' ? 6 : 5}" class="table-empty">No matching ${detailTab}.</td></tr>`}</tbody></table></div>`;
     }
   }
   function update(renderAll = true) {
@@ -2694,7 +2793,7 @@
       const panel = comparison();
       const signature = JSON.stringify([panel.attackers[key], panel.teams[key].map(s => [s.id,s.level,s.tile])]);
       if (goldRateTeamSignatures[key] && goldRateTeamSignatures[key] !== signature) {
-        for (const [,field] of rateFields) if (panel[field]) panel[field][key] = null;
+        clearTeamRates(panel, key);
       }
       goldRateTeamSignatures[key] = signature;
     }
@@ -3252,11 +3351,11 @@
     state.settings[key] = next[key];
     edited();
   });
-  $('damage-tile').addEventListener('change', event => { state.settings.damageTile = clamp(event.target.value, 0, 1000000000, defaults.damageTile); edited(); });
+  $('damage-tile').addEventListener('change', event => { setTileBonus('damageTile', clamp(event.target.value, 0, 1000000000, defaults.damageTile)); edited(); });
   $('damage-warden-distance').addEventListener('change', event => { state.settings.damageWardenDistance = clamp(event.target.value, 0, 1000000, 10.7); edited(); });
   $('damage-profile-hero').addEventListener('change', event => { if (damageDefinitions.some(def => def.id === event.target.value)) { damageProfileHero = event.target.value; renderDamageControls(); } });
   $('damage-nine-gm-profiles').addEventListener('click', () => {
-    Object.assign(state.settings, nineGmProfiles, {grandMaster:true, snowFort:false});
+    Object.assign(state.settings, nineGmProfiles, {grandMaster:true, mapId:'none'});
     edited();
     $('suggestion-note').textContent = 'Loaded all nine attacker profiles. Grand Master is on and Snow Fort is off.';
   });
@@ -3292,7 +3391,7 @@
           if (slot.locked || slot.id === leveler || slot.level === level) continue;
           slot.level = level;
           // Observed kill rates describe the old lineup even when Gold isn't visible.
-          if (panel === state.focusTeams.gold) for (const [, field] of rateFields) if (panel[field]) panel[field][key] = null;
+          if (panel === state.focusTeams.gold) clearTeamRates(panel, key);
         }
       }
     }
@@ -3388,23 +3487,40 @@
   });
   for (const [id, field] of rateFields) for (const key of ['a','b']) $(id + '-' + key).addEventListener('change', event => {
     const panel = state.focusTeams.gold;
-    panel[field] ??= {a: null, b: null};
-    panel[field][key] = measuredRate(event.target.value);
+    panel.mapRates ??= {};
+    const rates = panel.mapRates[state.settings.mapId] ??= {};
+    rates[field] ??= {a:null, b:null};
+    rates[field][key] = measuredRate(event.target.value);
     renderMimicFarming();
     save();
   });
-  for (const [id, key] of goldFields) $(id).addEventListener('change', event => { state.settings[key] = key === 'goldCrusaderAttacks' ? Math.floor(clamp(event.target.value, 0, 1000000, defaults[key])) : clamp(event.target.value, 0, 1000000000, defaults[key]); edited(); });
+  for (const [id,key] of goldFields) $(id).addEventListener('change', event => {
+    const value = clamp(event.target.value, 0, key === 'goldCrusaderAttacks' ? 1e6 : 1e9, defaults[key]);
+    if (key === 'goldKillGoldTile') setTileBonus(key, value);
+    else state.settings[key] = key === 'goldCrusaderAttacks' ? Math.floor(value) : value;
+    edited();
+  });
   for (const [id, key, max] of accountSynergyFields) $(id).addEventListener('change', event => { state.settings[key] = clamp(event.target.value, 0, max, defaults[key]); edited(); });
   $('requirement-reduction').addEventListener('change', event => { state.settings.requirementReduction = event.target.checked ? 1 : 0; edited(); });
   $('grand-master').addEventListener('change', event => { state.settings.grandMaster = event.target.checked; edited(); });
   $('grand-master-stacking').addEventListener('change', event => { state.settings.grandMasterStacking = event.target.value; edited(); });
   $('synergy-grand-master-stacking').addEventListener('change', event => { state.settings.synergyGrandMasterStacking = event.target.value; edited(); });
-  $('snow-fort').addEventListener('change', event => { state.settings.snowFort = event.target.checked; edited(); });
-  for (const [id,key,initial] of xpOwnerTiles) $(id).addEventListener('change', event => {
-    state.settings[key] = clamp(event.target.value, 0, 10000, initial);
+  $('map-choice').addEventListener('change', event => {
+    state.settings.mapId = ENGINE.mapIdFor({mapId:event.target.value});
     edited();
   });
-  for (const [id, key, min] of [['map-t56', 'mapT56', 0], ['map-t7', 'mapT7', 0], ['map-mastery', 'mapMastery', 0], ['map-attack-speed', 'mapAttackSpeed', -99.9]]) $(id).addEventListener('change', event => { state.settings[key] = clamp(event.target.value, min, 10000, defaults[key]); edited(); });
+  $('gold-switch-map').addEventListener('click', () => {
+    state.settings.mapId = state.settings.mapId === 'astral' ? 'snowFort' : 'astral';
+    edited();
+  });
+  for (const [id,key,initial] of xpOwnerTiles) $(id).addEventListener('change', event => {
+    setTileBonus(key, clamp(event.target.value, 0, 10000, initial));
+    edited();
+  });
+  for (const [id,key,min=0,max=10000] of mapFields) $(id).addEventListener('change', event => {
+    state.settings[key] = event.target.value === '' ? defaults[key] : clamp(event.target.value, min, max, defaults[key]);
+    edited();
+  });
   $('roster').addEventListener('change', event => { const id = event.target.dataset.roster; if (!id) return; state.allowed = event.target.checked ? [...new Set([...state.allowed, id])] : state.allowed.filter(item => item !== id); clearRoadmap(); renderRoadmap(); renderRoster(); save(); });
   $('roster-search').addEventListener('input', renderRoster);
   $('review-hero').addEventListener('change', renderMilestoneReview);
@@ -3415,8 +3531,8 @@
     panel.levelingTargets.b = panel.levelingTargets.a;
     setLineupAscensions(panel, 'b', panel.ascensionOverrides?.a);
     if (panel.experienceOptions) panel.experienceOptions.b = {...panel.experienceOptions.a};
-    for (const [,field] of rateFields) if (panel[field]) {
-      panel[field].b = panel[field].a;
+    for (const rates of teamRates(panel)) {
+      rates.b = rates.a;
       goldRateTeamSignatures.b = goldRateTeamSignatures.a;
     }
   }
@@ -3432,8 +3548,7 @@
     const builds = comparison().ascensionOverrides;
     if (builds) comparison().ascensionOverrides = {...(builds.a && {b:builds.a}), ...(builds.b && {a:builds.b})};
     if (state.focus === 'gold') {
-      for (const [,field] of rateFields) if (comparison()[field]) {
-        const rates = comparison()[field];
+      for (const rates of teamRates(comparison())) {
         [rates.a, rates.b] = [rates.b, rates.a];
       }
       goldRateTeamSignatures = {};
@@ -3665,7 +3780,7 @@
     pendingGameSave = {...parsed, focus:state.focus, presets};
     $('game-save-result').hidden = true;
     const ranks = Object.keys(parsed.heroRanks || {}).length;
-    $('game-save-description').textContent = `Apply your owned hero copies, ascensions, Snow Fort upgrades, Gold, Energy, crit and XP chances and amounts through Divine across focuses. Found permanent ranks for ${ranks} heroes. Applying account stats keeps your lineups and uses purchased synergy reductions for XP rankings. Skill tooltips, Tag base Skill Power and combat conditions use your calculator settings.`;
+    $('game-save-description').textContent = `Apply your owned hero copies, ascensions, Snow Fort upgrades, Astral tiles, Gold, Energy, crit and XP chances and amounts through Divine across focuses. Found permanent ranks for ${ranks} heroes. Applying account stats keeps your lineups and uses purchased synergy reductions for XP rankings. Skill tooltips, Tag base Skill Power and combat conditions use your calculator settings.`;
     $('game-save-team-fields').hidden = !presets.length;
     $('save-xp-leveler-field').hidden = !xp;
     $('gold-save-apply').textContent = xp ? 'Load XP Team A' : 'Load Gold Team A';
@@ -3691,7 +3806,7 @@
       const goldPreset = data.focus === 'gold' ? preset : null;
       const reference = ENGINE.normalizeChanceReference({
         ...data.accountGold, mode:'preTeam', totals:[data.accountGold.superChance, data.accountGold.ultraChance, data.accountGold.divineChance ?? 0],
-        label:'Game save · Snow Fort account upgrades'
+        label:'Game save · permanent Gold upgrades'
       }, 'gold');
       const accountMapTiles = ENGINE.normalizeAccountMapTiles(data);
       const chances = {...state.settings.chanceReferences, gold:reference};
@@ -3723,7 +3838,7 @@
       Object.assign(state.settings, data.settings, data.experienceSettings, {
         heroAscensions:{...data.heroAscensions}, heroAscensionCounts:{...data.heroAscensionCounts}, heroRanks:{...data.heroRanks},
         heroCopies:{...data.heroCopies},
-        accountMapTiles, accountExperience, accountEnergy, goldGameProfile, chanceReferences:chances,
+        accountMapTiles, astralTiles:ENGINE.normalizeAstralTiles(data.astralTiles), accountExperience, accountEnergy, goldGameProfile, chanceReferences:chances,
         experienceSkillPowerProfile, experienceSkillPowerMode:xpPreset?.experienceSkillPowerIssue ? 'captured' : 'lineup',
         accountSynergyBoosts:true
       });
@@ -3748,7 +3863,7 @@
       }
       chanceReferenceDrafts = {};
       if (preset) {
-        Object.assign(state.settings, {snowFort:true, grandMaster:true, maxTier:9});
+        Object.assign(state.settings, {mapId:'snowFort', grandMaster:true, maxTier:9});
         const panel = state.focusTeams[data.focus];
         panel.teams.a = team;
         panel.names.a = preset.name;
@@ -3763,7 +3878,7 @@
           Object.assign(state.settings, {grandMasterStacking:'multiply', synergyGrandMasterStacking:'multiply', synergyScale:1});
           panel.attackers.a = preset.attackerIndex;
           panel.chooseAttacker = false;
-          for (const [, field] of rateFields) if (panel[field]) panel[field].a = null;
+          clearTeamRates(panel, 'a');
           selectedReportIds.set('gold', 'chance-reference');
         }
       }

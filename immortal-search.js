@@ -100,7 +100,7 @@
 
   function bestPlacements(team, settings, objective) {
     let best = copy(team), high = objective.score(best);
-    if (!settings.snowFort) return objective.result(best,true);
+    if (!settings.map.enabled) return objective.result(best,true);
     function accept(candidate, value) {
       if (objective.compare(value,high)>0) { best = copy(candidate); high = value; }
     }
@@ -201,13 +201,13 @@
     }
     // Small rosters can be solved jointly instead of alternating tile and
     // hero moves. The upper bound includes every placement on every lineup.
-    const searchSize = allowed.length ** open.length * (settings.snowFort ? tiles.length ** team.length : 1);
+    const searchSize = allowed.length ** open.length * (settings.map.enabled ? tiles.length ** team.length : 1);
     if (searchSize <= 12000) {
       const trial = copy(start), counts = {...fixedCounts};
       function fill(position) {
         if (position === open.length) {
           if (requiredHeroes.some(id=>!counts[id])) return;
-          if (settings.snowFort) searchAllTiles(trial,search,accept);
+          if (settings.map.enabled) searchAllTiles(trial,search,accept);
           else accept(trial,search.score(trial));
           return;
         }
@@ -314,7 +314,7 @@
           if (search.compare(value,current)>0) current=value;
           else [a.id,b.id] = [b.id,a.id];
         }
-        if (settings.snowFort) trial=improveTiles(trial,search);
+        if (settings.map.enabled) trial=improveTiles(trial,search);
         current = search.score(trial);
         accept(trial,current);
         if (search.compare(current,before)<=0) break;
