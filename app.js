@@ -213,6 +213,23 @@
   defaults.experienceSkillPowerMode = 'lineup';
   defaults.experienceSkillPowerProfile = null;
   defaults.experienceSkillPowerSpell = false;
+  const xpBonusToggles = [
+    ['xp-trainee', 'experienceTrainee', true],
+    ['xp-trainee-overlap', 'experienceTraineeOverlap', false],
+    ['xp-scale-mastery', 'experienceScaleMastery', true],
+    ['xp-use-run-level', 'experienceUseRunLevel', true]
+  ];
+  const traineeFields = [
+    ['xp-instant-spell-chance', 'experienceInstantSpellChance', 100],
+    ['xp-trainee-duration', 'experienceTraineeDuration', 1e6],
+    ['xp-trainee-cooldown', 'experienceTraineeCooldown', 1e6]
+  ];
+  for (const [,key,enabled] of xpBonusToggles) defaults[key] = enabled;
+  for (const [,key] of traineeFields) defaults[key] = ENGINE.defaults[key];
+  function traineeValue(value, key, max) {
+    if (value == null || typeof value === 'boolean' || String(value).trim() === '') return defaults[key];
+    return clamp(value, 0, max, defaults[key]);
+  }
   for (const [key,, ,value] of experienceSkillFields) defaults[key] = ENGINE.defaults[key] ?? value;
   defaults.experienceBaseRankXp = 100;
   defaults.experienceReference = ENGINE.defaultExperienceReference();
@@ -370,6 +387,8 @@
     clean.settings.experienceSkillPowerMode = s.experienceSkillPowerMode === 'captured' ? 'captured' : 'lineup';
     clean.settings.experienceSkillPowerProfile = ENGINE.normalizeExperienceSkillPowerProfile(s.experienceSkillPowerProfile);
     clean.settings.experienceSkillPowerSpell = s.experienceSkillPowerSpell === true;
+    for (const [,key,enabled] of xpBonusToggles) clean.settings[key] = typeof s[key] === 'boolean' ? s[key] : enabled;
+    for (const [,key,max] of traineeFields) clean.settings[key] = traineeValue(s[key], key, max);
     clean.settings.experienceTile = clamp(s.experienceTile ?? defaults.experienceTile, 0, 1000000000, defaults.experienceTile);
     for (const [,key,initial] of xpOwnerTiles) clean.settings[key] = clamp(s[key] ?? initial, 0, 10000, initial);
     for (const [key,,,fallback,min,max] of experienceSkillFields) clean.settings[key] = clamp(s[key] ?? fallback,min,max,fallback);
@@ -612,15 +631,20 @@
     if (state.focus === 'energy') return /Energy/.test(type) && type !== 'Power Mage Energy';
     if (state.focus === 'powerMageEnergy') return /Energy/.test(type);
     if (state.focus === 'gold') return /Gold/.test(type);
-    if (state.focus === 'experience') return /Exp|Experience/.test(type) || xpUsesSkillPower(type);
+    if (state.focus === 'experience') return /Exp|Experience/.test(type) || xpUsesSkillPower(type) || xpUsesBonus(type);
     return /Damage|Crit|Attack Speed/.test(type);
   }
   const immortalStats = new Set(['Damage','Damage Taken','Ultra Boss Damage','Attack Speed','Triple Shot Damage','Splash Damage','Crit Damage','Super Crit Damage','Ultra Crit Damage','Divine Crit Damage','Crit Chance','Super Crit Chance','Ultra Crit Chance','Divine Crit Chance','Skill Power','Mastery Power','Mastery Skill Power','Skill Power (tile)','Skill Duration']);
   function xpUsesSkillPower(type) {
     return state.focus === 'experience' && state.settings.experienceSkills && state.settings.experienceSkillPowerMode === 'lineup' && (type === 'Skill Power' || type === 'Skill Power (tile)');
   }
-  const isScoredStat = type => isImmortal() ? immortalStats.has(type) : scoredStats.has(type) || xpUsesSkillPower(type) || tagFor(state.focus) && ['Skill Power', 'Skill Power (tile)'].includes(type) || state.focus === 'experience' && ['Boss Exp', 'Rank Exp Multiplier'].includes(type);
-  function bonusFormat(type, value) { if (ENGINE.statMode(type) === 'multiply') return '×' + number(value ?? 1); const total = value ?? 0; return (total >= 0 ? '+' : '') + number(total) + (/Chance/.test(type) ? ' pp' : !isScoredStat(type) ? ' raw' : ''); }
+  function xpUsesBonus(type) {
+    return state.focus === 'experience' && (
+      (state.settings.experienceTrainee && ['Instant Trainee','Instant Spell'].includes(type)) ||
+      (type === 'Mastery Power' && state.settings.experienceSkills && state.settings.experienceScaleMastery));
+  }
+  const isScoredStat = type => isImmortal() ? immortalStats.has(type) : scoredStats.has(type) || xpUsesSkillPower(type) || xpUsesBonus(type) || tagFor(state.focus) && ['Skill Power', 'Skill Power (tile)'].includes(type) || state.focus === 'experience' && ['Boss Exp', 'Rank Exp Multiplier'].includes(type);
+  function bonusFormat(type, value) { if (ENGINE.statMode(type) === 'multiply') return '×' + number(value ?? 1); const total = value ?? 0; return (total >= 0 ? '+' : '') + number(total) + (/Chance/.test(type) || xpUsesBonus(type) && type.startsWith('Instant ') ? ' pp' : !isScoredStat(type) ? ' raw' : ''); }
   function effectFormat(effect) { const unit = effect.unit ? effect.unit === 'percent' ? /Chance/.test(effect.type) ? ' pp' : '%' : '' : /Chance/.test(effect.type) ? ' pp' : ['style', 'map', 'placement'].includes(effect.kind) || ENGINE.statMode(effect.type) === 'multiply' ? '%' : ['Energy Income', 'Rank Exp','Skill Power'].includes(effect.type) ? '' : ' raw'; return (effect.value >= 0 ? '+' : '') + number(effect.value) + unit; }
   function supportMultiplier(value) { return Number.isFinite(value) ? `×${scoreFormat(value)}` : '—'; }
   function parseRankXp(text) {
@@ -1411,7 +1435,7 @@
       const missing = experienceRequiredHeroes.filter(id => !comparison().teams[key].some(slot => slot.id === id));
       return `Team ${key.toUpperCase()}: ${missing.length ? 'missing ' + missing.map(id => byId.get(id).name).join(', ') : 'all three present'}`;
     }).join(' · ');
-    $('universal-required-roster').textContent = `Required for Experience only: at least one Archer, Ballista and Veteran for their XP abilities. ${experienceStatus}. Required heroes remain eligible outside the optional roster; additional copies are allowed. Saved lineups stay unchanged until a suggestion is applied; locked heroes and the selected attacker are preserved. One copy of each hero supplies its XP ability when enabled; duplicate copies remain supports.`;
+    $('universal-required-roster').textContent = `Experience requires at least one Archer, Ballista and Veteran for their XP abilities. ${experienceStatus}. Required heroes remain eligible outside the optional roster. Suggestions preserve locked heroes and the selected attacker. Each named XP ability applies once. With lineup Skill Power, every leveling copy in range can earn XP for the same rank.`;
     const required = focusRequiredHeroes[state.focus];
     if (required) {
       const status = visibleTeamKeys().map(key => {
@@ -1459,6 +1483,17 @@
     $('review-changes').textContent = 'New milestones unlock at 15,000, 20,000 and 25,000. Earlier estimates use the bonuses recorded when the screenshots were taken. A difference alone cannot date a game change.';
     $('review-table').innerHTML = '<div class="table-scroll"><table><thead><tr><th class="numeric">Level</th><th>Effect</th><th>Scope</th><th class="numeric">Current base</th><th>Notes</th><th class="numeric">Previous screenshot</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
   }
+  function xpBoardSummary(plan) {
+    const parts=[];
+    if (plan?.trainee?.enabled) {
+      const {chance,uptime,accountPoints,teamPoints}=plan.trainee;
+      const cap=accountPoints+teamPoints>100?'capped at ':'';
+      parts.push(`Trainee · ${cap}${number(100*chance)}% instant (${number(accountPoints)}% account + ${number(teamPoints)}% team) · ${number(100*uptime)}% uptime`);
+    }
+    if (state.settings.experienceScaleMastery && state.settings.experienceSkills && plan?.masteryScale!=null)
+      parts.push(`${plan.grandMasterCount} Grand Masters · ${number(100*plan.masteryScale)}% of full-board Mastery Power`);
+    return parts.join('<br>');
+  }
   function renderLevelingControl(key) {
     const team = comparison().teams[key], target = comparison().levelingTargets[key], slot = team[target];
     const canPlace = team.length < 10 || team.some(member => !member.locked);
@@ -1479,11 +1514,13 @@
     const own = bestAttack(false), other = bestAttack(true);
     const awards = plan?.recipientCopies > 1 ? ` · XP for ${plan.recipientCopies} copies of ${esc(byId.get(slot.id).name)}` : '';
     const payouts = own ? `Own kills <b>${scoreFormat(own.score)}</b>${other ? ' · ' + (plan.veteranIndex === null ? 'Shared kills need Veteran' : `Best shared kills <b>${scoreFormat(other.score)}</b> (${esc(other.name)}, slot ${other.index + 1})`) : ''}${awards}` : '';
-    return `<div class="leveling-control"><div class="leveling-fields">${targetField}<label class="field target-level-field">Current level<input data-leveling-level="${key}" type="number" min="1" max="1000000" step="1" value="${slot.level}"></label></div>
+    const milestoneHint = state.settings.experienceUseRunLevel ? `Milestones use run level ${number(choices.supportLevel)}. ` : '';
+    const boardSummary = xpBoardSummary(plan);
+    return `<div class="leveling-control"><div class="leveling-fields">${targetField}<label class="field target-level-field">Permanent rank<input data-leveling-level="${key}" type="number" min="1" max="1000000" step="1" value="${slot.level}"></label></div>
       <div class="leveling-fields"><label class="field">Leveler combat style<select data-xp-style="${key}"><option value="auto" ${choices.style === 'auto' ? 'selected' : ''}>Best available</option>${styles}</select></label>
       <label class="field">Boss attacker<select data-xp-attacker="${key}"><option value="best" ${choices.attacker === 'best' ? 'selected' : ''}>Best on team</option><option value="self" ${choices.attacker === 'self' ? 'selected' : ''}>Leveler attacks</option>${attackers}</select></label></div>
       <label class="check-label xp-support-search"><input type="checkbox" data-xp-optimize-support-styles="${key}" ${choices.optimizeSupportStyles ? 'checked' : ''}>Compare support styles in suggestions</label><p class="hint">Search Grand Master, Tycoon and Magnate for support heroes. Turn this off to retain manual styles. Locks preserve hero and level; suggestions may change styles and tiles.</p><p class="hint">Current supports: ${esc(supportStyleSummary(team, target))}.</p>
-      ${plan ? `<p class="xp-decision"><strong>${esc(styleName(plan.styleId))}</strong> · Synergies through tier ${plan.tier}<br>${role}${tileStatus}</p><p class="xp-payouts">${payouts}</p>` : ''}<p class="hint">All copies of ${esc(byId.get(slot.id).name)} share this level and combat style. Best available includes Tycoon at 1,250 and Magnate at 4,000; their global XP and synergy bonuses can help a separate attacker.</p></div>`;
+      ${plan ? `<p class="xp-decision"><strong>${esc(styleName(plan.styleId))}</strong> · Synergies through tier ${plan.tier}<br>${role}${tileStatus}${boardSummary ? '<br>'+boardSummary : ''}</p><p class="xp-payouts">${payouts}</p>` : ''}<p class="hint">${milestoneHint}All copies of ${esc(byId.get(slot.id).name)} share this rank and combat style. Best available includes Tycoon at 1,250 and Magnate at 4,000.</p></div>`;
   }
   function syncLevelingCopies(panel, key) {
     const team = panel.teams[key], target = team[panel.levelingTargets[key]];
@@ -1620,9 +1657,47 @@
     return conflict+swaps+' hero swap'+(swaps===1?'':'s')+' across the climb · Original plan '+original+
       ' · Highest XP loss '+(peak>0 && peak<0.01?'<0.01%':number(peak)+'%')+' per boss';
   }
+  function renderVeteranSwitches(groups,target) {
+    const strip=$('xp-veteran-switches');
+    strip.hidden=target?.id!=='veteran' || !groups.length || !groups[0].stages[0].experiencePlan.sharedRankPool;
+    if (strip.hidden) { strip.innerHTML=''; return; }
+    // A style, placement or killer change need not change the copy count.
+    const spans=[];
+    for (const group of groups) {
+      const count=group.stages[0].experiencePlan.levelerCount;
+      if (spans.at(-1)?.count===count) spans.at(-1).to=group.to;
+      else spans.push({count,from:group.from,to:group.to});
+    }
+    strip.innerHTML=spans.map(({count,from,to})=>{
+      const current=target.level>=from && target.level<=to;
+      return `<div role="listitem"${current?' aria-current="step"':''}>Rank ${number(from)}–${number(to)}<strong>${count}× Veteran</strong></div>`;
+    }).join('');
+  }
+  function renderVeteranChoices(range,level) {
+    const choices=range.veteranChoices;
+    if (!choices?.length) return '';
+    const withSpell=range.experiencePlan.trainee?.enabled;
+    const withMastery=state.settings.experienceScaleMastery && state.settings.experienceSkills;
+    const best=Math.max(...choices.map(c=>c.score));
+    const rows=choices.map(c=>{
+      const attacker=byId.get(c.team[c.attackerIndex].id).name;
+      const share=best>0 ? number(c.score/best*100)+'%' : '—';
+      return `<tr${c.score===best?' class="xp-best-count"':''}><th scope="row">${c.copies}× Veteran</th><td>${esc(styleName(c.style))}</td><td>${esc(attacker)}</td>
+        ${withMastery?`<td class="numeric">${c.grandMasterCount}</td><td class="numeric">${number(100*c.masteryScale)}%</td>`:''}
+        ${withSpell?`<td class="numeric">${number(100*c.instantChance)}%</td><td class="numeric">${number(100*c.traineeUptime)}%</td>`:''}
+        <td class="numeric">${scoreFormat(c.score)}</td><td class="numeric">${share}</td></tr>`;
+    }).join('');
+    return `<h3>Veteran copies at rank ${number(level)}</h3>
+      <div class="xp-payout-table" role="region" tabindex="0" aria-label="Veteran copy comparison"><table><thead><tr><th>Copies</th><th>Style</th><th>Boss killer</th>
+      ${withMastery?'<th class="numeric">GMs</th><th class="numeric">Mastery power</th>':''}
+      ${withSpell?'<th class="numeric">Instant</th><th class="numeric">Uptime</th>':''}<th class="numeric">XP / boss</th><th class="numeric">Of best</th></tr></thead><tbody>${rows}</tbody></table></div>
+      <p class="hint">Each count uses its own supports and tiles. The plan also applies your minimum gain and lineup preferences.</p>`;
+  }
   function renderBossComparison(range, index, group, level) {
     const start=group.stages[0];
     const comparison = range.attackerComparison;
+    const boardSummary=xpBoardSummary(range.experiencePlan);
+    const active=!!range.experiencePlan.trainee?.uptime;
     const rows = comparison.rows;
     const strongest = candidates => candidates.reduce((best, row) => !best || row.score > best.score ? row : best, null);
     const self = strongest(rows.filter(row => !row.shared));
@@ -1663,6 +1738,8 @@
       ${group.stages.length > 1 ? `<label>Compare at level <input data-xp-preview="${index}" type="number" min="${group.from}" max="${group.to}" value="${level}" step="1"></label>` : ''}</div><p>${summary}</p>
       ${index ? `<p class="xp-loss-detail">${gainSummary(start)} <strong>${gainLabel(start)}</strong></p>` : ''}
       ${range.bestScore==null ? '' : `<p class="xp-loss-detail">XP per boss · This plan ${scoreFormat(range.score)} · Best found ${scoreFormat(range.bestScore)} · XP loss ${lossLabel(range.xpLoss)}</p>`}
+      ${renderVeteranChoices(range,level)}
+      ${boardSummary?`<p class="xp-decision">${boardSummary}</p>`:''}
       <div class="xp-payout-table" role="region" tabindex="0" aria-label="Payout factors by attacker"><table aria-label="XP received per boss on this lineup"><thead><tr><th scope="col">Payout factor</th>${headers}</tr></thead><tbody>
       ${td('Personal Boss XP', row => `<strong>${factor(row.personalBossFactor)}</strong><span class="subline">${row.bossSources.map(bossSource).join(' · ')}</span>`)}
       ${td('Total Boss XP', row => factor(row.bossFactor))}
@@ -1671,11 +1748,14 @@
       ${td('Attacker’s XP tile', row => factor(row.attackerTileFactor ?? 1))}
       ${td('Super / Ultra / Divine XP amount', row => `${factor(row.superAmountFactor)} / ${factor(row.ultraAmountFactor)} / ${factor(row.divineAmountFactor)}`)}
       ${td('Personal EXP chance', row => `Super +${number(row.personalSuperChance)} pp · Ultra +${number(row.personalUltraChance)} pp · Divine +${number(row.personalDivineChance)} pp`)}
-      ${td('Total Super / Ultra / Divine EXP chance', row => `${number(row.totalSuperChance)}% / ${number(row.totalUltraChance)}% / ${number(row.totalDivineChance)}%`)}
-      ${td('Super / Ultra / Divine overflow', row => `${factor(row.superOverflowFactor)} / ${factor(row.ultraOverflowFactor)} / ${factor(row.divineOverflowFactor)}`)}
-      ${td('Normal / Super only / Ultra only / Divine', row => [row.normalProbability,row.superProbability,row.ultraProbability,row.divineProbability].map(p => number(100*p) + '%').join(' / '))}
+      ${td(active?'Super / Ultra / Divine chance without Trainee':'Total Super / Ultra / Divine EXP chance', row => `${number(row.totalSuperChance)}% / ${number(row.totalUltraChance)}% / ${number(row.totalDivineChance)}%`)}
+      ${td('Super / Ultra / Divine overflow'+(active?' without Trainee':''), row => `${factor(row.superOverflowFactor)} / ${factor(row.ultraOverflowFactor)} / ${factor(row.divineOverflowFactor)}`)}
+      ${td('Normal / Super only / Ultra only / Divine'+(active?' without Trainee':''), row => [row.normalProbability,row.superProbability,row.ultraProbability,row.divineProbability].map(p => number(100*p) + '%').join(' / '))}
       ${comparison.baseOverflow ? td('Additional XP multiplier', row => factor(row.extraOverflowFactor)) : ''}
-      ${td('Expected tier payout', row => factor(row.expectedRollFactor))}
+      ${active ? td('Super / Ultra / Divine chance with Trainee', row => `${number(row.traineeRoll.totalSuperChance)}% / ${number(row.traineeRoll.totalUltraChance)}% / ${number(row.traineeRoll.totalDivineChance)}%`)
+        +td('Tier payout without Trainee', row=>factor(row.inactiveRollFactor))
+        +td('Tier payout with Trainee (includes ×4.75)', row=>factor(row.activeRollFactor)) : ''}
+      ${td(active?'Expected tier payout at this uptime':'Expected tier payout', row => factor(row.expectedRollFactor))}
       ${self.recipientCopies > 1 ? td('Awards to the shared rank', row => factor(row.recipientFactor)) : ''}
       ${td('XP received per boss', row => `<strong title="${precise(row.score)}">${scoreFormat(row.score)}</strong>`)}
       </tbody></table></div><p class="hint">Ultra rolls on Super kills and Divine rolls on Ultra kills. Each tier pays a base ×3 on success and gains ${number(comparison.overflowRate)}% per chance point above its own 100% cap. The expected tier payout weights all four outcomes and uses an unboosted guaranteed Ultra kill as ×1.${comparison.reference ? ` Rank XP and chances use changes from ${esc(comparison.reference.label || 'the recorded team')}.` : ''}</p>
@@ -1721,7 +1801,7 @@
     const shareChance = state.settings.experienceSkillPowerMode === 'lineup' ? 'Veteran’s share chance uses each lineup’s Skill Power.'
       : `Veteran’s captured share chance is ${number(state.settings.experienceVeteranShareChance)}% before tiles.`;
     $('xp-plan-assumptions').textContent = state.settings.experienceSkills
-      ? `XP auras and EXP Share are active and all heroes are in range. ${shareChance} A successful share awards the attacker’s XP once.`
+      ? `XP auras are active. ${shareChance} ${state.settings.experienceSkillPowerMode==='lineup'?'Each in-range copy contributes to the same rank on a successful share.':'Captured tooltips compare one recipient.'}`
       : 'XP skills and EXP Share are disabled. The leveler must make the kill to earn its own payout.';
     $('xp-rank-base').value = formatRankXp(state.settings.experienceBaseRankXp);
     renderExperienceReference();
@@ -1736,6 +1816,7 @@
       : roadmap?.route ? routeSummary()
       : groups.length ? `${groups.length} recommendation${groups.length === 1 ? '' : 's'} · Relative XP received per boss at the same kill rate.`
       : slot ? '' : `Choose a hero to level in Team ${key.toUpperCase()}.`);
+    renderVeteranSwitches(roadmap?.running || roadmap?.error || (minimize && !roadmap?.route) ? [] : groups,slot);
     if (!roadmap?.rows.length || !slot || (minimize && !roadmap.route)) { $('xp-plan-results').innerHTML = ''; return; }
     const container = $('xp-plan-results');
     const openLineups = new Set(Array.from(container.querySelectorAll?.('details[open]') || [], details => Number(details.dataset.range)));
@@ -1757,9 +1838,17 @@
         return replacement ? esc(replacement) : 'Support setup';
       }).join(' · ');
       const name = i => esc(byId.get(row.team[i].id).name);
-      const lineup = row.team.map((member, i) => `<li><strong>${name(i)}</strong>${member.id === row.team[leveler].id ? ' · leveler' : ''}${i === row.attackerIndex ? ' · attacker' : ''}<span>${tileNames[member.tile]} tile${member.id === row.team[leveler].id ? '' : ' · ' + esc((member.combatStyle || 'grandMaster') === 'grandMaster' && !state.settings.grandMaster ? 'No style' : supportStyleNames[member.combatStyle || 'grandMaster'])}</span></li>`).join('');
+      const plan=row.experiencePlan;
+      const copies=slot.id==='veteran' && plan.sharedRankPool ? `<strong class="xp-copy-count">${plan.levelerCount}× Veteran</strong>` : '';
+      const uptime=plan.trainee?.enabled ? `<span class="subline">Trainee ${number(100*plan.trainee.uptime)}% uptime</span>` : '';
+      const lineup = row.team.map((member, i) => {
+        const leveling = member.id === row.team[leveler].id;
+        const style = plan.supportStyles?.[member.id] || member.combatStyle || 'grandMaster';
+        const support = style === 'grandMaster' && !state.settings.grandMaster ? 'No style' : supportStyleNames[style] || 'No style';
+        return `<li><strong>${name(i)}</strong>${leveling ? ' · leveler' : ''}${i === row.attackerIndex ? ' · attacker' : ''}<span>${tileNames[member.tile]} tile${leveling ? '' : ' · ' + esc(support)}</span></li>`;
+      }).join('');
       return `<tr role="row"${current ? ' class="xp-current" aria-current="step"' : ''}><th role="rowheader" scope="row"><span class="xp-range-label" aria-hidden="true">Levels </span>${number(group.from)}–${number(group.to)}${changes ? `<span class="subline">Changed · ${changes}</span>` : ''}${gain}</th>
-        <td><span class="xp-range-label" aria-hidden="true">Leveler style</span>${esc(styleName(row.style))}</td><td><span class="xp-range-label" aria-hidden="true">Boss attacker</span>${name(row.attackerIndex)}<span class="subline">${(row.experiencePlan.shared ?? (row.attackerIndex !== leveler)) ? 'Via Veteran’s Exp Share' : 'Leveler attacks'}</span></td>
+        <td><span class="xp-range-label" aria-hidden="true">Leveler style</span>${copies}${esc(styleName(row.style))}${uptime}</td><td><span class="xp-range-label" aria-hidden="true">Boss attacker</span>${name(row.attackerIndex)}<span class="subline">${(row.experiencePlan.shared ?? (row.attackerIndex !== leveler)) ? 'Via Veteran’s Exp Share' : 'Leveler attacks'}</span></td>
         <td class="numeric"><span class="xp-range-label" aria-hidden="true">XP / boss</span>${payout}<button class="text-button xp-compare-button" data-xp-compare="${index}" aria-expanded="${expanded}"${expanded ? ` aria-controls="xp-payout-${index}"` : ''}>Compare payouts</button></td>${roadmap.route ? renderXpLoss(group) : ''}<td><details data-range="${group.from}" ${openLineups.has(group.from) ? 'open' : ''}><summary>View lineup</summary><ol>${lineup}</ol></details></td>
         <td><button class="button ghost small" data-xp-apply="${index}" aria-label="Use levels ${group.from} to ${group.to} lineup for Team ${key.toUpperCase()}">Use in ${key.toUpperCase()}</button></td></tr>${expanded ? renderBossComparison(row, index, group, level) : ''}`;
     }).join('');
@@ -1823,7 +1912,7 @@
     window.setTimeout(next, 0);
   }
   function supportStyleRequirement(style) {
-    return style === 'grandMaster' && state.settings.accountExperience ? 4500 : supportStyleLevels[style];
+    return style === 'grandMaster' && (state.settings.accountExperience || state.settings.experienceUseRunLevel) ? 4500 : supportStyleLevels[style];
   }
   function supportStyleRank(team, id) {
     return (state.settings.accountExperience && state.settings.heroRanks[id]) || Math.min(...team.filter(slot => slot.id === id).map(slot => slot.level));
@@ -1981,7 +2070,7 @@
             <span class="hero-number" title="Slot ${index + 1}${isCaster ? ' · Tag caster' : isAttacker ? ' · Attacker' : ''}">${String(index + 1).padStart(2, '0')}</span>
             <div class="hero-identity">${renderHeroPicker(key,index,byId.get(slot.id))}${renderSupportStyle(key,index)}</div>
           </div>
-          <label class="slot-field slot-level-field"><span>Level</span><input class="hero-level" data-level="${address}" type="number" inputmode="numeric" min="0" max="1000000" step="1" value="${slot.level}" aria-label="${label} hero level"></label>
+          <label class="slot-field slot-level-field"><span>${isLeveler?'Rank':'Level'}</span><input class="hero-level" data-level="${address}" type="number" inputmode="numeric" min="0" max="1000000" step="1" value="${slot.level}" aria-label="${label} hero ${isLeveler?'rank':'level'}"></label>
           <label class="slot-field slot-tile-field"><span>Tile</span><select class="tile-select" data-tile="${address}" aria-label="${label} placement tile" title="Up to three milestone, synergy and Skill Power tiles each. One Kill Gold, Damage and XP tile each. The XP tile boosts kills made by its occupant.">${tiles}</select></label>
           <button data-lock="${address}" class="icon-button lock-button ${slot.locked ? 'active' : ''}" aria-label="${slot.locked ? 'Unlock' : 'Lock'} team ${key.toUpperCase()} slot ${index + 1}" aria-pressed="${slot.locked}" title="Keep this hero during suggestions; its tile may change"><span class="slot-action-icon">${slot.locked ? '▣' : '□'}</span><span class="slot-action-text">${slot.locked ? 'Locked' : 'Lock'}</span></button>
           <button data-remove="${address}" class="icon-button remove-button" aria-label="Remove team ${key.toUpperCase()} slot ${index + 1}" title="Remove hero"><span class="slot-action-icon">×</span><span class="slot-action-text">Remove</span></button>
@@ -2222,6 +2311,12 @@
   function renderExperienceSkillControls() {
     const settings = state.settings, profile = settings.experienceSkillPowerProfile;
     const lineup = settings.experienceSkillPowerMode === 'lineup';
+    $('xp-trainee-settings').hidden = state.focus !== 'experience';
+    for (const [id,key] of xpBonusToggles) $(id).checked = settings[key];
+    for (const [id,key] of traineeFields) $(id).value = settings[key];
+    $('xp-trainee-fields').hidden = !settings.experienceTrainee;
+    const gap = Math.max(0, settings.experienceTraineeCooldown - (settings.experienceTraineeOverlap ? settings.experienceTraineeDuration : 0));
+    $('xp-trainee-gap').textContent = `On a missed reset, Trainee stays off for ${number(gap)} s.`;
     $('xp-skills').checked = settings.experienceSkills;
     $('xp-skill-power-mode').value = settings.experienceSkillPowerMode;
     $('xp-skill-power-mode').disabled = !settings.experienceSkills;
@@ -2780,7 +2875,7 @@
       const audit = synergyAuditSummary();
       const effects = result.effects.filter(effect => (effect.kind === kind || kind === 'map' && effect.kind === 'placement') && (!focusOnly || related(effect.type)) && (!query || `${effect.ownerName} ${effect.type} ${statName(effect.type)} ${(effect.requires || []).map(id => byId.get(id)?.name || id).join(' ')}`.toLowerCase().includes(query)));
       const rows = effects.map(effect => `<tr><td>${esc(effect.ownerName || (effect.kind === 'map' ? map.name : 'Tile'))}<span class="subline">${effect.kind === 'map' ? 'Applies once to the team' : `Slot ${Number(effect.ownerIndex ?? 0) + 1}${kind === 'style' ? ' · ' + esc(effect.styleName || 'Grand Master') : effect.kind === 'placement' ? ' · placement' : ''}`}</span></td><td class="muted">${kind === 'synergy' ? 'T' + effect.tier : kind === 'style' || kind === 'map' ? '—' : number(effect.level)}</td>${kind === 'synergy' ? `<td class="muted">${(effect.requires || []).map(id => esc(byId.get(id)?.name || id)).join(' / ')}<span class="subline">${effect.partnersNeeded} of ${(effect.requires || []).length} listed partner copies needed</span></td>` : ''}<td>${esc(statName(effect.type))}${!isScoredStat(effect.type) && effect.type !== 'Skill Power (tile)' && !/Milestone Bonus|Synergy Bonus|Synergy.*Tier|Tier.*Synergy/.test(effect.type) ? '<span class="subline">Not included in focus scores</span>' : ''}</td><td class="numeric">${effectFormat(effect)}</td><td><span class="scope-tag ${effect.global ? 'global' : ''}">${effect.global ? 'Global' : 'Personal'}</span></td></tr>`).join('');
-      $('detail-content').innerHTML = `<p class="detail-caption">${kind === 'synergy' ? `Only active links are shown. Amounts include your permanent upgrades. Listed partners come from the source records. The needed count uses each owner’s Synergy Heroes Required level. An owner cannot fill its own partner requirement. ${esc(audit.coverage)} ${esc(audit.corrections)} ${esc(audit.limitations)}` : kind === 'style' && result.experiencePlan ? 'Every copy of the leveling hero shares its level and selected style. Support heroes use their assigned Grand Master, Tycoon or Magnate style. Each copy contributes its style bonuses before milestones and synergies.' : kind === 'style' ? 'Grand Master effects from your screenshot. Damage and Kill Gold multiply per copy. Milestone and synergy stacking use separate controls, both defaulting to compound (1.1ⁿ). Each owner receives its attack-speed penalty once.' : kind === 'map' && xpTiles ? 'The milestone and synergy tiles multiply the XP effects emitted by their occupant before rounding. A Skill Power tile strengthens the occupant’s active XP ability. The XP tile increases the kill reward before Veteran shares it.' : kind === 'map' ? 'Map bonuses apply once. The tile multiplies the placed owner’s milestone or synergy strength before rounding. Milestones use the permanent multiplier and the placed owner’s Milestone Bonus level. Tournament and Prestige upgrades strengthen the effects emitted by the placed owner, including global effects. They apply once. Skill tiles boost the configured Gold abilities and eligible Damage skill effects. Snow Fort’s mastery perk applies to personal profiles matching the nine-GM measurements. In Experience, Skill Power strengthens the occupant’s active mark, aura or Veteran chances. Wave and stack mastery scale with account Mastery Power. Kill Gold and Damage tiles multiply only their occupant’s corresponding stat. The XP tile increases its occupant’s kill reward before Veteran shares it. All heroes are assumed in range.' : 'All unlocked milestones are shown, including every deployed copy of a hero. Amounts include the permanent upgrades, Grand Master and any active milestone tile. Flat units and signed cooldown changes are preserved; named instant skills remain unscored.'}</p><div class="table-scroll"><table><thead><tr><th>Owner</th><th>${kind === 'synergy' ? 'Tier' : 'Level'}</th>${kind === 'synergy' ? '<th>Source partners</th>' : ''}<th>Bonus</th><th class="numeric">Amount</th><th>Scope</th></tr></thead><tbody>${rows || `<tr><td colspan="${kind === 'synergy' ? 6 : 5}" class="table-empty">No matching ${detailTab}.</td></tr>`}</tbody></table></div>`;
+      $('detail-content').innerHTML = `<p class="detail-caption">${kind === 'synergy' ? `Only active links are shown. Amounts include your permanent upgrades. Listed partners come from the source records. The needed count uses each owner’s Synergy Heroes Required level. An owner cannot fill its own partner requirement. ${esc(audit.coverage)} ${esc(audit.corrections)} ${esc(audit.limitations)}` : kind === 'style' && result.experiencePlan ? 'Every copy of the leveling hero shares its level and selected style. Support heroes use their assigned Grand Master, Tycoon or Magnate style. Each copy contributes its style bonuses before milestones and synergies.' : kind === 'style' ? 'Grand Master effects from your screenshot. Damage and Kill Gold multiply per copy. Milestone and synergy stacking use separate controls, both defaulting to compound (1.1ⁿ). Each owner receives its attack-speed penalty once.' : kind === 'map' && xpTiles ? 'The milestone and synergy tiles multiply the XP effects emitted by their occupant before rounding. A Skill Power tile strengthens the occupant’s active XP ability. The XP tile increases the kill reward before Veteran shares it.' : kind === 'map' ? 'Map bonuses apply once. The tile multiplies the placed owner’s milestone or synergy strength before rounding. Milestones use the permanent multiplier and the placed owner’s Milestone Bonus level. Tournament and Prestige upgrades strengthen the effects emitted by the placed owner, including global effects. They apply once. Skill tiles boost the configured Gold abilities and eligible Damage skill effects. Snow Fort’s mastery perk applies to personal profiles matching the nine-GM measurements. In Experience, Skill Power strengthens the occupant’s active mark, aura or Veteran chances. Wave and stack mastery scale with account Mastery Power. Kill Gold and Damage tiles multiply only their occupant’s corresponding stat. The XP tile increases its occupant’s kill reward before Veteran shares it. All heroes are assumed in range.' : 'All unlocked milestones are shown, including every deployed copy of a hero. Amounts include the permanent upgrades, Grand Master and any active milestone tile. Instant Trainee and Instant Spell contribute to Trainee uptime when enabled. Other named instant bonuses are shown for reference.'}</p><div class="table-scroll"><table><thead><tr><th>Owner</th><th>${kind === 'synergy' ? 'Tier' : 'Level'}</th>${kind === 'synergy' ? '<th>Source partners</th>' : ''}<th>Bonus</th><th class="numeric">Amount</th><th>Scope</th></tr></thead><tbody>${rows || `<tr><td colspan="${kind === 'synergy' ? 6 : 5}" class="table-empty">No matching ${detailTab}.</td></tr>`}</tbody></table></div>`;
     }
   }
   function update(renderAll = true) {
@@ -2906,6 +3001,14 @@
     edited();
   });
   $('xp-skills').addEventListener('change', event => { state.settings.experienceSkills = event.target.checked; edited(); });
+  for (const [id,key] of xpBonusToggles) $(id).addEventListener('change', event => {
+    state.settings[key] = event.target.checked;
+    edited();
+  });
+  for (const [id,key,max] of traineeFields) $(id).addEventListener('change', event => {
+    state.settings[key] = traineeValue(event.target.value, key, max);
+    edited();
+  });
   $('xp-skill-power-mode').addEventListener('change', event => {
     state.settings.experienceSkillPowerMode = event.target.value === 'captured' ? 'captured' : 'lineup';
     edited();

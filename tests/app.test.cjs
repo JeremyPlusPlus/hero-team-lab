@@ -218,10 +218,13 @@ function load(candidate, rankLevelers, rankClimb, {WorkerClass, stepThroughClimb
   };
 }
 
+// Preserve the scoring assumptions of the fixed XP replays and isolated roll tests.
+const fixedXpSettings = {experienceTrainee:false,experienceScaleMastery:false,experienceUseRunLevel:false};
 function fixture() {
   const saved = load().state();
   saved.settings = {...saved.settings, goldMimicFarming:false, milestoneScale: 1, synergyScale: 1, accountSynergyBoosts: false,
     grandMaster: false, mapId: 'none', maxTier: 1, tournamentMilestoneBonus:0, prestigeSynergyBonus:0, experienceReference: null, chanceReferences: {gold:null,damage:null,damageBuffSwap:null},
+    ...fixedXpSettings,
     experienceSkills:true,experienceSkillPowerMode:'captured',experienceArcherBonus:0,experienceArcherMasteryPerWave:0,experienceArcherCoverage:0,
     experienceBallistaBonus:0,experienceBallistaMasteryPerStack:0,experienceBallistaStacks:0,
     experienceVeteranSuperChance:106.2,experienceVeteranShareChance:258,experienceVeteranSuperAmountPerStack:16.3};
@@ -1745,6 +1748,113 @@ test('new and older setups default to lineup Skill Power and keep editable captu
   assert.deepEqual(upgraded.immortal.teams, old.immortal.teams);
 });
 
+test('Trainee and mastery defaults apply to new and older setups and respect a zero reset chance', async () => {
+  const defaults={experienceTrainee:true,experienceInstantSpellChance:20,experienceTraineeDuration:45,experienceTraineeCooldown:47,
+    experienceTraineeOverlap:false,experienceScaleMastery:true,experienceUseRunLevel:true};
+  const old=levelingFixture();
+  for(const key of Object.keys(defaults)) delete old.settings[key];
+  const fresh=load(), restored=load(old);
+  for(const app of [fresh,restored]) {
+    const {settings}=app.state();
+    for(const [key,value] of Object.entries(defaults)) assert.equal(settings[key],value,key);
+    assert.equal(Number(app.elements.get('xp-instant-spell-chance').value),20);
+    assert.equal(app.elements.get('xp-trainee').checked,true);
+    assert.equal(app.elements.get('xp-scale-mastery').checked,true);
+    assert.equal(app.elements.get('xp-use-run-level').checked,true);
+    assert.match(app.elements.get('xp-trainee-gap').textContent,/47 s/);
+  }
+  await restored.check('xp-trainee-overlap',true);
+  assert.match(restored.elements.get('xp-trainee-gap').textContent,/2 s/);
+  await restored.change('xp-trainee-duration',null,50);
+  assert.match(restored.elements.get('xp-trainee-gap').textContent,/0 s/);
+  await restored.change('xp-instant-spell-chance',null,110);
+  assert.equal(restored.state().settings.experienceInstantSpellChance,100);
+  await restored.change('xp-instant-spell-chance',null,0);
+  await restored.change('xp-trainee-duration',null,'');
+  const reloaded=load(restored.state());
+  assert.equal(reloaded.state().settings.experienceInstantSpellChance,0);
+  assert.equal(reloaded.state().settings.experienceTraineeDuration,45);
+});
+
+test('Tycoon Veterans at rank 1250 share one account spell bonus and each replace one Grand Master', async () => {
+  const saved=load().state(), panel=saved.focusTeams.experience;
+  saved.focus='experience';
+  saved.settings.defaultMilestoneLevel=5;
+  panel.showTeamB=panel.teamAReady=true;
+  panel.attackers.b=panel.levelingTargets.b=0;
+  Object.assign(panel.experienceOptions.b,{style:'tycoon',supportLevel:15000});
+  for(const copies of [1,2,3]) {
+    const supports=['archer','ballista','wizard','templar','viking','ranger','forester','scout','ranger'];
+    panel.teams.b=[slot('veteran',1250), ...supports.map((id,i)=>i<10-copies?slot(id,15000):slot('veteran',1250))];
+    const app=load(saved), plan=()=>app.evaluationCalls.at(-1).result.experiencePlan;
+    assert.equal(plan().recipientCopies,copies);
+    assert.equal(plan().grandMasterCount,10-copies);
+    assert.equal(plan().masteryScale,1.05**(-copies));
+    assert.equal(plan().trainee.chance,[0.58,0.90,1][copies-1]);
+    assert.match(app.elements.get('teams').innerHTML,/20% account/);
+    await app.check('xp-use-run-level',false);
+    assert.equal(plan().trainee.chance,0.20);
+    await app.check('xp-scale-mastery',false);
+    assert.equal(plan().masteryScale,1);
+  }
+});
+
+test('Veteran switch summary, payout comparison and minimized route retain the legal copy choices', async () => {
+  const saved=levelingFixture(), panel=saved.focusTeams.experience;
+  Object.assign(saved.settings,{experienceTrainee:true,experienceUseRunLevel:true,experienceScaleMastery:true,
+    experienceSkillPowerMode:'lineup',experienceReference:null,defaultMilestoneLevel:5});
+  panel.teams.b=[slot('veteran',1250),slot('archer',15000,true),slot('ballista',15000,true),
+    slot('militia',15000),slot('militia',15000)];
+  panel.levelingTargets.b=0;
+  panel.experienceOptions.b.supportLevel=15000;
+  const app=load(saved), switches=app.elements.get('xp-veteran-switches'), results=app.elements.get('xp-plan-results');
+  await app.click('xp-plan-build'); await app.flush();
+  assert.equal(switches.hidden,false);
+  assert.match(switches.innerHTML,/Rank 1–/);
+  assert.match(switches.innerHTML,/–4,500/);
+  assert.equal((switches.innerHTML.match(/aria-current="step"/g)||[]).length,1);
+  for (const minimize of [false,true]) {
+    if (minimize) await app.check('xp-minimize-changes',true);
+    await app.click('xp-plan-results',{xpCompare:'0'});
+    assert.match(results.innerHTML,/Veteran copies at rank /);
+    assert.match(results.innerHTML,/Mastery power/);
+    assert.match(results.innerHTML,/Tier payout with Trainee/);
+    for (const copies of [1,2,3]) assert.ok(results.innerHTML.includes('<th scope="row">'+copies+'× Veteran</th>'));
+  }
+  await app.change('xp-instant-spell-chance',null,0);
+  assert.equal(switches.hidden,true);
+});
+
+test('Trainee settings invalidate plans, remain independent of XP skills and survive setup exchange', async () => {
+  const app=load(levelingFixture());
+  const result=()=>app.evaluationCalls.at(-1).result;
+  await app.click('xp-plan-build'); await app.flush();
+  assert.match(app.elements.get('xp-plan-results').innerHTML,/data-xp-apply/);
+  await app.check('xp-trainee',true);
+  assert.equal(app.elements.get('xp-plan-results').innerHTML,'');
+  await app.check('xp-skills',false);
+  await app.change('xp-instant-spell-chance',null,17.5);
+  await app.change('xp-trainee-duration',null,40);
+  await app.change('xp-trainee-cooldown',null,50);
+  const before=result().metrics.experience;
+  await app.check('xp-trainee-overlap',true);
+  assert.ok(result().metrics.experience>before);
+  assert.equal(app.elements.get('xp-trainee-fields').hidden,false);
+  await app.check('xp-scale-mastery',true);
+  await app.check('xp-use-run-level',true);
+  const expected={experienceSkills:false,experienceTrainee:true,experienceTraineeOverlap:true,experienceInstantSpellChance:17.5,
+    experienceTraineeDuration:40,experienceTraineeCooldown:50,experienceScaleMastery:true,experienceUseRunLevel:true};
+  await app.click('teams',{suggestTiles:'b'}); await app.flush();
+  const exported=await app.export(), imported=load(); await imported.import(exported);
+  for(const settings of [app.optimizationCalls.at(-1).settings,imported.state().settings,load(exported).state().settings]){
+    for(const [key,value] of Object.entries(expected)) assert.equal(settings[key],value,key);
+  }
+  await app.check('xp-trainee',false);
+  assert.equal(app.elements.get('xp-trainee-fields').hidden,true);
+  assert.equal(app.state().settings.experienceInstantSpellChance,17.5);
+  assert.equal(app.state().settings.experienceScaleMastery,true);
+});
+
 test('XP profile edits persist globally and reach current-level team and tile suggestions', async () => {
   const app = load(levelingFixture());
   const edits = {experienceArcherBonus:12000,experienceArcherMasteryPerWave:0.5,experienceWave:12345,experienceArcherCoverage:75,
@@ -1780,7 +1890,7 @@ test('XP contribution summary identifies one ability copy and leaves duplicates 
     assert.ok(text.includes(`${name} (ability: slot ${index})`));
     assert.equal((text.match(new RegExp(name + ' \\(ability:', 'g')) || []).length, 1);
   }
-  assert.match(app.elements.get('universal-required-roster').textContent, /duplicate copies remain supports/);
+  assert.match(app.elements.get('universal-required-roster').textContent, /Each named XP ability applies once.*every leveling copy in range/);
   assert.equal(app.evaluationCalls.at(-1).result.experienceSkills.skills.length, 3);
   await app.check('xp-skills', false);
   assert.match(app.elements.get('xp-skill-summary').textContent, /XP skills are disabled/);
@@ -2580,6 +2690,7 @@ test('the leveling plan carries a skipped swap into previews and Apply, then sho
 
 test('Ballista keeps the previous Veteran and Wizard tiles when a move gains less than 5% at 3500', async () => {
   const saved=load().state(), panel=saved.focusTeams.experience;
+  Object.assign(saved.settings,fixedXpSettings);
   saved.focus='experience';
   panel.showTeamB=panel.teamAReady=true;
   panel.attackers.b=panel.levelingTargets.b=6;
@@ -2666,7 +2777,7 @@ test('Viking shows the loss for each unlock, reuses the search, and applies the 
   // the actual supports and tiles and chooses the style and killer at each level.
   const saved = load().state(), panel = saved.focusTeams.experience;
   saved.focus = 'experience';
-  Object.assign(saved.settings, {heroSynergyDefault:25, defaultMilestoneLevel:5, requirementReduction:1, milestoneRunLevel:15000, experienceWave:75000});
+  Object.assign(saved.settings, fixedXpSettings, {heroSynergyDefault:25, defaultMilestoneLevel:5, requirementReduction:1, milestoneRunLevel:15000, experienceWave:75000});
   const support = (id, tile) => slot(id,15000,false,tile);
   const start = [
     support('ballista','skill'), slot('viking',350), support('ranger','milestone'), support('ranger','milestone'),

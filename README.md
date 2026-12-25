@@ -29,7 +29,7 @@ Choose **Apply account stats** to refresh scores and rankings without changing y
 
 In **Set your progression → Milestones reached**, new setups start at **10k**. Check **15k**, **20k** or **25k** to include every milestone through that level. Click **10k** to reset. The calculator includes all 840 milestones for the 42 heroes in game version 17.10.
 
-- The preset updates unlocked heroes on both teams across all focuses, support rankings and the XP planner. Locked heroes and the hero being leveled keep their levels. For a mixed team, edit individual levels after choosing a preset.
+- The preset updates unlocked heroes on both teams across all focuses, support rankings and the XP planner. Locked supports keep their levels. The XP target keeps its permanent rank and uses the selected run level for milestones by default. For a mixed team, edit individual levels after choosing a preset.
 - Enable **Suggest Team A on change** to search automatically when you pick a preset. This replaces Team A only in the current focus. It starts off so you can review your own lineup first. You can always choose **Suggest team A** or **Suggest team B** directly.
 - When you reopen an older setup, it keeps its saved levels. Apply a preset once to switch to one of the new thresholds.
 
@@ -78,6 +78,15 @@ Changing either percentage updates the plan without repeating the team search. Y
 **XP per boss** averages the payouts for Normal, Super only, Ultra only and Divine. Gold, Energy and XP roll Super first, then Ultra on a Super success, then Divine on an Ultra success. Damage begins with an additional Crit roll. At 50% each for Super, Ultra and Divine, the XP outcomes are 50% Normal, 25% Super only, 12.5% Ultra only and 12.5% Divine. Each chance point above 100% adds 5% to that tier’s amount by default. Later successes carry the earlier amount forward. If you capture your in-game totals with a team deployed, Team Lab uses the change from that team when comparing candidates.
 
 On a phone, use **Choose your focus** at the top, then tap **Teams**, **Rankings**, **Progression**, or **Bonuses**. Teams opens first with Team A. Once you’ve added a challenger, select **Team A** or **Team B** above the lineup to edit it. To try a new Hunter ascension, enter the trial under **Progression → My ascensions → Team B build**, then tap **Teams** to see the comparison.
+
+### When to add another Veteran
+
+1. In **Experience**, choose **Veteran** as the hero to level and enter the **Permanent rank**. Choose the bought level under **Milestones reached**. A rank-1,250 Veteran at run level 15,000 can use Tycoon and the level-7,500 Instant Trainee milestone. The tier IX Ultra EXP Amount synergy still needs rank 1,500 and enough partners.
+2. Under **Archer, Ballista and Veteran XP skills**, keep **Recalculate for each lineup** and Exp Share enabled. In **Trainee and XP mastery**, enter your account’s **Instant Spell** chance before any hero bonuses. It starts at **20%**. If you record deployed XP totals, capture them while Trainee is inactive.
+3. Run the **Leveling plan**. It compares the legal one-, two- and three-Veteran lineups at each unlock. Leave extra copies unlocked so the planner can remove them. All in-range copies share XP toward the same rank. Only one Exp Share ability applies.
+4. Read the copy counts above the plan for the switch ranks. Choose **Compare payouts** on a row to compare Grand Masters, Mastery Power, instant chance, Trainee uptime and XP per boss for each available copy count at that rank.
+
+For example, if each of three Veterans gives 32% Instant Trainee, the account’s 20% brings the reset chance to 116%, capped at 100%. A Milestone tile can then go to another hero without losing uptime. Adding a Veteran can displace a Grand Master, so the calculator also recomputes the strength of milestones, skills and mastery bonuses. The best switch depends on your roster and levels. [Trainee timing and Mastery Power assumptions](docs/calculator-reference.md#trainee-uptime-and-mastery-power)
 
 ## Pick a focus and read its score
 

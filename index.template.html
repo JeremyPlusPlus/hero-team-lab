@@ -150,6 +150,25 @@
         <p id="ascension-impact" class="hint" aria-live="polite"></p>
         <details class="ascension-roster"><summary id="ascension-roster-count">Recorded heroes</summary><div id="ascension-roster"></div></details>
       </div></details>
+      <details id="xp-trainee-settings" class="sidebar-section skill-settings" hidden>
+        <summary>Trainee and XP mastery</summary>
+        <label class="check-label setting-check"><input id="xp-trainee" type="checkbox" checked>Include Trainee (Lv. 25)</label>
+        <div id="xp-trainee-fields">
+          <p class="hint">While active, Trainee adds 375% XP, 25 points of Super XP chance and 10 points of Ultra XP chance.</p>
+          <label class="field">Account Instant Spell chance (%)<input id="xp-instant-spell-chance" type="number" min="0" max="100" step="any" aria-describedby="xp-instant-spell-help"></label>
+          <p id="xp-instant-spell-help" class="hint">Enter the bonus from Spells → Instant Chance before team bonuses. It adds to Instant Trainee and Magnate once, up to 100%.</p>
+          <div class="account-tier-grid">
+            <label class="field">Duration (s)<input id="xp-trainee-duration" type="number" min="0" max="1000000" step="any"></label>
+            <label class="field">Cooldown (s)<input id="xp-trainee-cooldown" type="number" min="0" max="1000000" step="any"></label>
+          </div>
+          <label class="check-label setting-check"><input id="xp-trainee-overlap" type="checkbox" aria-describedby="xp-trainee-gap">Cooldown runs during Trainee</label>
+          <p id="xp-trainee-gap" class="hint" aria-live="polite"></p>
+        </div>
+        <label class="check-label setting-check"><input id="xp-scale-mastery" type="checkbox" checked>Scale Mastery Power with Grand Masters</label>
+        <p class="hint">Each Grand Master multiplies XP mastery bonuses by 1.05. Enter mastery values for ten Grand Masters below, or turn scaling off to keep those values fixed.</p>
+        <label class="check-label setting-check"><input id="xp-use-run-level" type="checkbox" checked>Use run level for leveler milestones</label>
+        <p class="hint">Veteran can reach the 7,500 Instant Trainee milestone while his permanent rank is low. Rank still unlocks styles, synergies and mastery.</p>
+      </details>
       <details id="experience-skill-settings" class="sidebar-section skill-settings"><summary>Archer, Ballista and Veteran XP skills</summary><label class="check-label"><input id="xp-skills" type="checkbox" checked>Include active XP skills and EXP Share</label>
         <label class="field">Active Skill Power<select id="xp-skill-power-mode"><option value="lineup">Recalculate for each lineup</option><option value="captured">Use captured tooltips</option></select></label>
         <p id="xp-skill-power-source" class="hint"></p>
@@ -394,8 +413,9 @@
           </div>
           <div class="xp-plan-settings"><label>XP account context <select id="xp-reference-mode"><option value="reference">Recorded team totals</option><option id="xp-baseline-option" value="manual">Manual pre-team baseline</option></select></label><label id="xp-rank-base-field">Base Rank XP before team bonuses <input id="xp-rank-base" type="text" value="100" aria-describedby="xp-plan-assumptions"></label><label>Veteran mastery kill stacks <input id="xp-veteran-stacks" type="number" min="0" max="100" step="1" value="100"></label><span id="xp-plan-assumptions">Exp Share is active and all heroes are in range. On a successful share, each hero receives the attacker’s kill reward, including the XP tile bonus if the attacker occupies it.</span></div>
           <p id="xp-imported-baseline" class="hint" hidden></p>
-          <div id="xp-reference-fields"><div class="xp-plan-settings"><label>Displayed Rank EXP bonus (+) <input id="xp-reference-rank" type="text" value="66M"></label><label>Displayed Super EXP chance (%) <input id="xp-reference-super" type="number" min="0" max="1000000000" step="any" value="260"></label><label>Displayed Ultra EXP chance (%) <input id="xp-reference-ultra" type="number" min="0" max="1000000000" step="any" value="450"></label><label>Displayed Divine EXP chance (%) <input id="xp-reference-divine" type="number" min="0" max="1000000000" step="any" value="0"></label></div><p class="hint">Enter the total stats displayed with the reference team deployed. The comparison uses changes from that team, so its bonuses are not added twice. Capture the team with the same level, style, attacker and tiles used for those totals.</p><label class="check-label"><input id="xp-reference-all-gm" type="checkbox" checked>Reference team uses Grand Master on all heroes</label><p class="hint">This describes the recorded capture only. The leveling plan still chooses the leveler’s unlocked style.</p><div class="xp-plan-settings"><button id="xp-reference-a" class="button ghost small">Use Team A as reference</button><button id="xp-reference-b" class="button ghost small">Use Team B as reference</button></div><p id="xp-reference-context" class="hint"></p><p id="xp-reference-warning" class="hint" role="status"></p></div>
+          <div id="xp-reference-fields"><div class="xp-plan-settings"><label>Displayed Rank EXP bonus (+) <input id="xp-reference-rank" type="text" value="66M"></label><label>Displayed Super EXP chance (%) <input id="xp-reference-super" type="number" min="0" max="1000000000" step="any" value="260"></label><label>Displayed Ultra EXP chance (%) <input id="xp-reference-ultra" type="number" min="0" max="1000000000" step="any" value="450"></label><label>Displayed Divine EXP chance (%) <input id="xp-reference-divine" type="number" min="0" max="1000000000" step="any" value="0"></label></div><p class="hint">Enter the total stats displayed with the reference team deployed and Trainee inactive. The comparison uses changes from that team, so its bonuses are not added twice. Capture the team with the same level, style, attacker and tiles used for those totals.</p><label class="check-label"><input id="xp-reference-all-gm" type="checkbox" checked>Reference team uses Grand Master on all heroes</label><p class="hint">This describes the recorded capture only. The leveling plan still chooses the leveler’s unlocked style.</p><div class="xp-plan-settings"><button id="xp-reference-a" class="button ghost small">Use Team A as reference</button><button id="xp-reference-b" class="button ghost small">Use Team B as reference</button></div><p id="xp-reference-context" class="hint"></p><p id="xp-reference-warning" class="hint" role="status"></p></div>
           <p id="xp-plan-status" role="status" aria-live="polite"></p>
+          <div id="xp-veteran-switches" role="list" aria-label="Recommended Veteran copies by permanent rank" hidden></div>
           <div id="xp-plan-results"></div>
         </section>
         <section id="tag-power-report" class="gold-comparison" role="tabpanel" data-report-tab="Tag Skill Power" tabindex="0" hidden></section>

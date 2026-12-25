@@ -99,6 +99,11 @@
 #chance-reference-fields > .inline-actions { margin: 0 20px 14px; flex-wrap: wrap; }
 #chance-reference-warning { color: var(--warning); }
 #xp-plan-status:not(:empty) { padding: 4px 20px 14px; color: var(--teal); }
+#xp-veteran-switches:not([hidden]) { display: grid; grid-template-columns: repeat(auto-fit,minmax(135px,1fr)); gap: 6px; padding: 0 20px 16px; }
+#xp-veteran-switches > div { padding: 9px 12px; border: 1px solid var(--border); border-radius: 6px; color: var(--muted); font-size: 11px; }
+#xp-veteran-switches strong { display: block; margin-top: 3px; color: var(--text); font-size: 14px; }
+#xp-veteran-switches [aria-current] { border-color: var(--teal); }
+#xp-veteran-switches [aria-current] strong { color: var(--teal); }
 .xp-roadmap table { min-width: 680px; width: 100%; }
 .xp-roadmap th[scope=row] { background: transparent; position: static; font-size: 12px; font-weight: 600; letter-spacing: 0; color: var(--text); text-transform: none; }
 .xp-roadmap th[scope=row] .subline { display: block; margin-top: 2px; color: var(--muted); font-size: 10px; font-weight: 400; white-space: normal; }
@@ -152,6 +157,8 @@
   .immortal-totals small { display: block; }
 }
 .xp-compare-button { display: block; margin: 4px 0 0 auto; font-size: 11px; white-space: nowrap; }
+.xp-copy-count { display: block; color: var(--teal); margin-bottom: 4px; }
+.xp-compare-panel p + h3 { margin-top: 16px; }
 .xp-roadmap .xp-compare-panel { background: #142029; white-space: normal; padding: 14px 20px; }
 .xp-compare-panel h3 { color: var(--text); }
 .xp-compare-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; }
@@ -162,6 +169,7 @@
 .xp-compare-panel th, .xp-compare-panel td { padding: 5px 14px 5px 0; }
 .xp-compare-panel th .subline { display: block; text-transform: none; letter-spacing: normal; color: var(--muted); }
 .xp-compare-panel th[scope=row] { color: var(--muted); font-weight: 400; text-transform: none; }
+.xp-compare-panel .xp-best-count :is(th[scope=row],td) { color: var(--teal); font-weight: 600; }
 @media (max-width: 800px) {
   .xp-plan-heading { flex-wrap: wrap; }
   .xp-plan-settings { grid-template-columns: 1fr 1fr; gap: 10px; }
@@ -303,6 +311,11 @@
 .progression-column details[open] > summary:after { content: "−"; }
 .progression-column .skill-settings[open] > p { margin-block: 8px; font-size: 11px; color: var(--muted); }
 .progression-column .skill-settings .xp-plan-settings { grid-template-columns: minmax(0, 1fr); padding: 6px 0; gap: 9px; }
+#xp-trainee-settings .setting-check { color: var(--text); }
+#xp-trainee-settings > .setting-check:not(:first-of-type) { border-top: 1px solid var(--border); padding-top: 12px; margin-top: 12px; }
+#xp-trainee-fields .field { margin-bottom: 6px; }
+#xp-trainee-fields .hint:first-child { margin-bottom: 10px; }
+#xp-trainee-gap { color: var(--teal); }
 .lab-workspace:not(:has([data-focus="experience"][aria-pressed="true"])) .xp-tier-help,
 .lab-workspace:not(:has([data-focus="experience"][aria-pressed="true"])):not(:has(#show-other-scores:checked)) #experience-skill-settings,
 .lab-workspace:has([data-focus="immortal"][aria-pressed="true"]) #experience-skill-settings { display: none; }

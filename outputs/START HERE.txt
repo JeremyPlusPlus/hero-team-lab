@@ -1,5 +1,5 @@
 HERO TEAM LAB - QUICK START
-Updated December 23, 2026 for Idle Hero TD 17.10
+Updated December 24, 2026 for Idle Hero TD 17.10
 
 1. Extract this ZIP to a folder.
 2. Open hero-team-lab.html in your desktop web browser.
@@ -17,8 +17,9 @@ MILESTONES REACHED
 New setups start at 10k. Check 15k, 20k or 25k to include all milestones
 up to that level. Choose 10k to reset. The preset updates unlocked heroes
 on both teams across every focus, support rankings and the XP planner.
-Locked heroes and the XP target keep their levels. Older setups keep
-their saved levels until you choose a preset. You can edit each slot.
+Locked supports keep their levels. The XP target keeps its permanent
+rank and uses the selected run level for milestones by default.
+Older setups keep their saved levels until you choose a preset.
 
 Check Suggest Team A on change to search when you select a milestone
 level. It starts off and replaces only Team A in the current focus.
@@ -94,12 +95,13 @@ Tag to strengthen Hunter's Gold Lust. Enter the hero's Skill Power with no
 team deployed if you know it. Team suggestions search supports and tiles
 for the highest Skill Power on one copy of the tagging hero.
 
-For Experience, select the hero to level. All copies of that hero share its
-level and combat style. Plan levels 1-4,500 compares teams, styles, attackers
-and tiles across the climb. Load a range into A, or B during a comparison.
-Best available compares Tycoon from level 1,250 and Magnate from 4,000,
+For Experience, select the hero to level and enter its permanent rank.
+All copies share that rank and combat style. Plan levels 1-4,500 compares
+teams, styles, attackers and tiles across the climb. Load a range into
+A, or B during a comparison.
+Best available compares Tycoon from rank 1,250 and Magnate from 4,000,
 including their global Rank EXP and synergy boosts when another hero attacks.
-The plan checks Magnate for levels 4,000-4,500. You can also pin it manually.
+The plan checks Magnate for ranks 4,000-4,500. You can also pin it manually.
 Experience supports have their own Grand Master, Tycoon or Magnate choices.
 Each team has a Compare support styles in suggestions checkbox, enabled by
 default. Suggestions can then compare mixed support styles; turn it off to
@@ -113,6 +115,37 @@ kills off the tile, standing the leveling hero on it adds no XP to that kill.
 The attacker tile table compares XP, Normal, Milestone, Synergy and Skill
 power. Suggest tiles and the leveling plan also compare other placements.
 Changing the leveling target keeps the tile on its current occupant.
+
+LEVELING VETERAN
+1. Choose Veteran in Experience. Enter Permanent rank and choose the
+   bought level under Milestones reached. At rank 1,250 and run level
+   15,000, Veteran has Tycoon and the 7,500 Instant Trainee milestone.
+   The tier IX Ultra EXP Amount synergy still needs rank 1,500.
+2. Under Archer, Ballista and Veteran XP skills, choose Recalculate
+   for each lineup and enable Exp Share. Leave extra copies unlocked.
+   In Trainee and XP mastery, enter Account Instant Spell chance (%)
+   before any hero bonuses. It starts at 20% for the whole account.
+3. Open Leveling plan and choose Plan levels 1-4,500. The planner
+   compares one, two and three Veterans when your cards and locks allow.
+   Each copy in range can earn XP for the same rank. A second copy
+   costs a support slot and can reduce the team's Mastery Power.
+   Set Minimum XP gain (%) to 0 to see even small improvements.
+4. The summary above the plan shows when to switch copy counts. Choose
+   Compare payouts to see the Grand Masters, Mastery Power, instant
+   chance, Trainee uptime and XP per boss for each copy count.
+
+While active, level 25 Trainee grants +375% XP, +25 points of Super
+chance and +10 points of Ultra chance. The default timing is 45 seconds
+active, then 47 seconds off unless the cooldown resets to 0.01 seconds.
+Check Cooldown runs during Trainee if a miss leaves only a 2-second gap.
+Instant chance adds the account bonus once plus every eligible hero's
+bonus. Three 32% milestones and a 20% account bonus reach the 100% cap.
+
+Scale Mastery Power with Grand Masters estimates +5% per Grand Master
+for Archer, Ballista and Veteran mastery. The rates assume ten Grand
+Masters. Turn off scaling to keep the rates fixed across teams.
+Use run level for leveler milestones is on by default. Turn it off to
+limit the target's milestones to its permanent rank.
 
 For any hero, open Experience > Leveling plan and check Minimize lineup
 changes. This optional setting minimizes hero replacements across the
@@ -194,8 +227,8 @@ Gold, Damage and Buff swap save separate references.
 
 The Experience reference is +66,000,000 Rank EXP, about 260% Super / 450% Ultra
 EXP chance on the recorded Wizard/Viking team with Archer level 5,000 and
-ten Grand Masters. Replace these with your own measured totals and capture
-the matching team. Other reference settings are assumptions shown in the app.
+ten Grand Masters. Record your own totals with Trainee inactive and capture
+the matching team. This keeps the spell bonuses from counting twice.
 The all-Grand-Master checkbox describes the captured lineup. Later team edits
 adjust the recorded chances by the difference in team contributions.
 
@@ -214,12 +247,12 @@ defaults to wave 85,000 with full boss-tag coverage. Ballista gets +3,865%
 plus 6.5% per mastery stack. Veteran gets
 +149.2 Super EXP chance points and +1,626% Super EXP amount at 100 stacks.
 Default mastery stacks are 100 for warmed-up farming.
-Change Ballista to 68 stacks to reproduce the screenshot's +442% mastery.
+With fixed rates and full mastery, 68 Ballista stacks give +442%.
 The XP tile search compares the killer's XP tile and all three
 named skills with milestone/synergy tiles.
-Each named ability supplies once; copies still provide milestones/synergies.
-Duplicate XP heroes are support copies. Immortal remains a separate model
-where multiple Champions can cast Lightning Storm, as requested.
+Each named ability applies once. Every copy still contributes its own
+milestones and active synergies. The captured tooltip mode scores a single
+recipient. Choose Recalculate for each lineup to pool XP across copies.
 
 On tagged bosses, Archer's wave mastery multiplies its whole mark. The
 Skill Power tile boosts the active mark. Wave mastery and the mastery stacks
